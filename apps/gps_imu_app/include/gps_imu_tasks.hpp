@@ -259,20 +259,38 @@ inline Task<void> gps_producer_task(UbloxGps& gps) {
 
 // ============================================================================
 // Multi-Rate Sensor Fusion & AHRS Filter Coroutine
+// Time step of one IMU sample ([SPEC-APP-04]): the difference of the samples' own timestamps.
+// The time the sample was taken out of the queue was used before; several samples drained in one
+// pass then got steps of a few microseconds, and the D term divides by the step.
+// No usable sample timestamp (0, not increasing, gap over 50 ms): the processing time, and if that
+// is unusable too, 1 ms.
+inline float imu_sample_dt(uint64_t sample_us, uint64_t now_us, uint64_t& last_sample_us,
+                           uint64_t& last_now_us) noexcept {
+    float dt = 0.0f;
+    if (sample_us != 0 && last_sample_us != 0 && sample_us > last_sample_us &&
+        sample_us - last_sample_us <= 50'000U) {
+        dt = static_cast<float>(sample_us - last_sample_us) * 1e-6f;
+    } else {
+        dt = static_cast<float>(now_us - last_now_us) * 1e-6f;
+        if (now_us <= last_now_us || dt > 0.05f || dt < 0.00002f) dt = 0.001f;
+    }
+    last_sample_us = sample_us;
+    last_now_us = now_us;
+    return dt;
+}
+
 // ============================================================================
 // @impl [SPEC-APP-02] [SPEC-APP-03] [SPEC-ARCH-02] [SPEC-APP-10] apps/gps_imu_app/SPECIFICATION.md
 inline Task<void> sensor_fusion_task(hal::ITimer& timer, AttitudeFilter& filter) {
     uint32_t seq = 0;
     uint64_t last_time_us = timer.get_time_us();
+    uint64_t last_sample_us = 0;
 
     while (true) {
         // 1. Asynchronously await next high-rate IMU sample as the primary pacing clock
         ImuSample imu = co_await g_imu_channel.pop();
 
-        uint64_t now_us = timer.get_time_us();
-        float dt = static_cast<float>(now_us - last_time_us) * 1e-6f;
-        if (dt <= 0.0f || dt > 0.05f) dt = 0.001f;
-        last_time_us = now_us;
+        const float dt = imu_sample_dt(imu.timestamp_us, timer.get_time_us(), last_sample_us, last_time_us);
 
         // 2. High-rate Gyro integration & Accel gravity tilt correction
         filter.update_imu(imu, dt);

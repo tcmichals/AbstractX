@@ -55,6 +55,7 @@ struct FlightAttitude {
     MotorMix   motors{};                // Real-Time Motor Mixer Outputs
     uint32_t   imu_updates{0};
     uint32_t   mag_updates{0};
+    uint32_t   mag_timeouts{0};   // compass went silent (kMagMaxAgeS)
     uint32_t   gps_updates{0};
     uint64_t   timestamp_us{0};
 };
@@ -65,6 +66,8 @@ struct FlightAttitude {
  */
 class AttitudeFilter {
 public:
+    static constexpr float kMagMaxAgeS = 0.5f;   // 25 missed samples at 50 Hz
+
     AttitudeFilter(float kp = 2.0f, float ki = 0.005f)
         : kp_(kp), ki_(ki) {}
 
@@ -109,7 +112,15 @@ public:
             ez = (ax * vy - ay * vx);
         }
 
-        // Add magnetometer error if valid
+        // [SPEC-APP-04]: a compass that stopped answering must not keep steering the yaw. Its
+        // last error is fixed in the body frame, so applying it for ever turns the estimate.
+        if (has_mag_) {
+            mag_age_s_ += dt;
+            if (mag_age_s_ > kMagMaxAgeS) {
+                has_mag_ = false;
+                state_.mag_timeouts++;
+            }
+        }
         if (has_mag_) {
             ex += mag_error_[0];
             ey += mag_error_[1];
@@ -191,6 +202,7 @@ public:
 
         state_.mag_heading_deg = mag.heading_deg;
         has_mag_ = true;
+        mag_age_s_ = 0.0f;
         state_.mag_updates++;
     }
 
@@ -226,7 +238,11 @@ public:
 
         int16_t roll_cdeg  = static_cast<int16_t>(a.roll_deg * 100.0f);
         int16_t pitch_cdeg = static_cast<int16_t>(a.pitch_deg * 100.0f);
-        uint16_t yaw_cdeg  = static_cast<uint16_t>(a.yaw_deg * 100.0f);
+        // yaw is -180..180 from the quaternion: a negative float to uint16_t is undefined
+        float yaw_pos = std::fmod(a.yaw_deg, 360.0f);
+        if (yaw_pos < 0.0f) yaw_pos += 360.0f;
+        if (!(yaw_pos >= 0.0f && yaw_pos < 360.0f)) yaw_pos = 0.0f;   // NaN
+        uint16_t yaw_cdeg  = static_cast<uint16_t>(yaw_pos * 100.0f);
         int32_t alt_mm     = static_cast<int32_t>(a.altitude_m * 1000.0f);
         uint16_t spd_cm_s  = static_cast<uint16_t>(a.ground_speed_m_s * 100.0f);
 
@@ -237,6 +253,8 @@ public:
         std::memcpy(&tlp.wire.payload[10], &spd_cm_s,  sizeof(spd_cm_s));
         std::memcpy(&tlp.wire.payload[12], &a.motors.m1, sizeof(uint16_t));
         std::memcpy(&tlp.wire.payload[14], &a.motors.m2, sizeof(uint16_t));
+        std::memcpy(&tlp.wire.payload[16], &a.motors.m3, sizeof(uint16_t));   // in the schema, never sent before
+        std::memcpy(&tlp.wire.payload[18], &a.motors.m4, sizeof(uint16_t));
 
         return tlp;
     }
@@ -332,6 +350,7 @@ private:
     float mag_error_[3]{0.0f, 0.0f, 0.0f};
     float last_rate_err_[3]{0.0f, 0.0f, 0.0f};
     bool  has_mag_{false};
+    float mag_age_s_{0.0f};
 };
 
 } // namespace abstractx::fusion

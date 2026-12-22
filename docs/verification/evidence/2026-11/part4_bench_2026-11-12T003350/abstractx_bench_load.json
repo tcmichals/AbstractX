@@ -1,0 +1,70 @@
+{
+ "check": "board:e906:bench",
+ "time": "2026-11-12T00:34:17",
+ "uname": "7.1.0-cpufreq",
+ "n": 1000,
+ "echo": [
+  {
+   "size": 16,
+   "mismatches": 0,
+   "throughput_Bps": 22472,
+   "n": 1000,
+   "min_us": 205.2,
+   "median_us": 256.5,
+   "p99_us": 12670.0,
+   "max_us": 19074.8
+  },
+  {
+   "size": 256,
+   "mismatches": 0,
+   "throughput_Bps": 502616,
+   "n": 1000,
+   "min_us": 266.3,
+   "median_us": 319.3,
+   "p99_us": 5915.0,
+   "max_us": 9507.8
+  },
+  {
+   "size": 496,
+   "mismatches": 0,
+   "throughput_Bps": 460016,
+   "n": 1000,
+   "min_us": 377.6,
+   "median_us": 508.3,
+   "p99_us": 14061.8,
+   "max_us": 44664.5
+  }
+ ],
+ "suite": {
+  "platform": "baremetal",
+  "yield_runs": 10000,
+  "yield_cycles_min": 3852,
+  "yield_cycles_avg": 3931,
+  "yield_cycles_max": 4919,
+  "softirq_runs": 1000,
+  "softirq_isr_cycles_min": 223,
+  "softirq_isr_cycles_avg": 234,
+  "softirq_isr_cycles_max": 238,
+  "softirq_wake_cycles_min": 4739,
+  "softirq_wake_cycles_avg": 4807,
+  "softirq_wake_cycles_max": 5714,
+  "idle": "not-instrumented",
+  "dropped_resumes": 0,
+  "coro_pool_high_water": 512,
+  "rx_msgs": 3001,
+  "rx_dropped": 0,
+  "tx_fail": 0,
+  "end": 1
+ },
+ "suite_ns": {
+  "yield_ns_min": 19260.0,
+  "yield_ns_avg": 19655.0,
+  "yield_ns_max": 24595.0,
+  "softirq_isr_ns_min": 1115.0,
+  "softirq_isr_ns_avg": 1170.0,
+  "softirq_isr_ns_max": 1190.0,
+  "softirq_wake_ns_min": 23695.0,
+  "softirq_wake_ns_avg": 24035.0,
+  "softirq_wake_ns_max": 28570.0
+ }
+}

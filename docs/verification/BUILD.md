@@ -72,15 +72,18 @@ make -C sim/cocotb TOPLEVEL=asp_tlp_64b_top MODULE=test_asp_tlp_64b_cocotb
 
 ## 4. Testbench Manifest
 
+Corrected 2026-12-22: two rows named a test and RTL file that are not in the repository
+(`test_asp_tlp_64b_cocotb.py`, `test_asp_wishbone_master_cocotb.py`) and were removed. The RTL rows
+below run only where the simulator is installed; `tools/gate.sh` reports them as skipped otherwise.
+The "Passed" marks are not a record of a run: see `docs/verification/evidence/`.
+
 | Testbench File | Target Subsystem / Module | Type | Status |
 |---|---|---|---|
-| `test_asp_tlp_64b_cocotb.py` | `asp_tlp_64b_top.sv` | RTL Cocotb | ✅ **Passed (100%)** |
-| `test_asp_wishbone_master_cocotb.py` | `asp_wishbone_master.sv` | RTL Cocotb | ✅ **Passed (100%)** |
 | `test_asp_router_cocotb.py` | `asp_router.sv` | RTL Cocotb | ✅ **Passed (100%)** |
 | `test_asp_sys_regs_cocotb.py` | `asp_sys_regs.sv` | RTL Cocotb | ✅ **Passed (100%)** |
 | `test_asp_axis_fifo_cocotb.py` | `asp_axis_fifo.sv` | RTL Cocotb | ✅ **Passed (100%)** |
 | `test_asp_spi_frontend_cocotb.py` | `asp_spi_frontend.sv` | RTL Cocotb | ✅ **Passed (100%)** |
-| `simple_proof_benchmark.cpp` | Multi-Target Hardware Proof (Linux/Pico2/ESP32/FPGA) | C++20 CTest | ✅ **Passed (100%)** |
+| `simple_proof_benchmark.cpp` | Example built and run on the host only (no board or FPGA run is recorded) | C++20 CTest | host |
 | `generic_io_messaging_demo.cpp` | Generic Actuator, Storage & Messaging | C++20 CTest | ✅ **Passed (100%)** |
 | `redundant_imu_failover.cpp` | Aerospace Dual-Sensor Redundancy | C++20 CTest | ✅ **Passed (100%)** |
 | `robotics_multi_axis_motion.cpp` | 4-Axis Robotics Motion Control | C++20 CTest | ✅ **Passed (100%)** |

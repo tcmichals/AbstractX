@@ -4590,3 +4590,23 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
   stops; `dt` is taken at processing time; telemetry does not match `trace_schema.json`; pushes into
   full rings are not counted.
 * Nothing here ran on a board.
+
+## [2026-12-22] - Review, second batch: silent compass, time step, AHRS telemetry, docs
+
+### What was done
+* `[SPEC-APP-04]`: the compass correction is dropped when the last compass sample is older than 0.5 s
+  (`kMagMaxAgeS`, counted in `mag_timeouts`). Before, the last error vector was applied for ever.
+* The IMU time step is the difference of the sample timestamps (`imu_sample_dt`), with the processing
+  time and then 1 ms as fallbacks. A burst drained in one pass no longer gets microsecond steps.
+* The AHRS TLP sends yaw as 0..360 deg (a negative float was cast to `uint16_t`) and motors 3 and 4
+  (in the schema and read by Studio, never written).
+* Test `sim/test_attitude_filter_faults.cpp`; it fails with the age limit disabled.
+* Docs: `docs/verification/BUILD.md` listed two test benches that do not exist as passed; the bus API
+  status table (2026-10-22) said no target implemented anything; the A7A column of the MicroPython
+  README; the ESP32-P4 HOWTO now says the target is a stub.
+
+### Not checked
+* The 0.5 s limit is a choice, not a measured value. Nothing ran on a board.
+* One gate run aborted `sim_test_abstractx_runtime` under the thread sanitizer (0.28 s, output lost).
+  It did not repeat in 4 more full thread-sanitizer runs or 790 single runs under load. The files of
+  that test were not changed. Open: cause unknown.

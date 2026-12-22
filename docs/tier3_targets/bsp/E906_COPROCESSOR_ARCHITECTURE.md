@@ -1,6 +1,6 @@
 # Allwinner XuanTie E906 Co-Processor Architecture
 
-This document describes the heterogeneous co-processor execution architecture for the **Allwinner XuanTie E906 RISC-V 32-bit core** (Allwinner T527 / A733 SoCs), integrating with Linux ARM64 host flight stacks via `remoteproc`, shared SRAM, and hardware MSGBox.
+This document describes the heterogeneous co-processor execution architecture for the **Allwinner XuanTie E906 RISC-V 32-bit core** (Allwinner T527; the A733 has an E902, see `targets/allwinner_e902/SPECIFICATION.md`), integrating with Linux ARM64 host flight stacks via `remoteproc`, shared SRAM, and hardware MSGBox.
 
 ---
 

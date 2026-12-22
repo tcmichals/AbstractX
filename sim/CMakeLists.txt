@@ -133,6 +133,10 @@ target_link_libraries(test_gps_imu_coro_pool PRIVATE abstractx_drivers)
 add_abstractx_sim(test_gps_imu_ingress     test_gps_imu_ingress.cpp)
 target_include_directories(test_gps_imu_ingress PRIVATE ${PROJECT_SOURCE_DIR}/apps/gps_imu_app/include)
 target_link_libraries(test_gps_imu_ingress PRIVATE abstractx_drivers)
+# [SPEC-APP-04] silent compass, time step from sample timestamps, AHRS telemetry fields
+add_abstractx_sim(test_attitude_filter_faults test_attitude_filter_faults.cpp)
+target_include_directories(test_attitude_filter_faults PRIVATE ${PROJECT_SOURCE_DIR}/apps/gps_imu_app/include)
+target_link_libraries(test_attitude_filter_faults PRIVATE abstractx_drivers)
 
 # E906 RPMsg core and trace transport, run on the host against fake vrings
 # and a fake message box ([SPEC-E906-IPC-04]).

@@ -181,9 +181,15 @@ Auxiliary medium-rate (Mag) and low-rate (GPS) sensor channels MUST be drained n
 
 ### `[SPEC-APP-04]` 9-DoF Mahony Quaternion AHRS
 Orientation MUST be maintained via unit quaternion differential kinematics ($\dot{\mathbf{q}} = \frac{1}{2}\mathbf{q}\otimes\boldsymbol{\omega}$) corrected by cross-product gravity and geomagnetic error vectors.
+* **Requirement (compass silent, 2026-12-22)**: the compass correction is applied only while the last
+  compass sample is younger than 0.5 s (`kMagMaxAgeS`); after that the yaw is held by the gyro and
+  `mag_timeouts` counts the event. Before, the last error vector was applied for ever and turned the yaw.
+* **Requirement (time step, 2026-12-22)**: the step of an IMU sample is the difference of the sample
+  timestamps (`imu_sample_dt`), not the time the sample was processed.
+* **Requirement (telemetry)**: the AHRS TLP carries yaw as 0..360 deg and all four motor values.
 * **Refines**: `[SPEC-ARCH-01]`
 * **Method**: `Test`
-* **Verified by**: `host-tests` (`tests/test_sitl_fusion.cpp`)
+* **Verified by**: `host-tests` (`tests/test_sitl_fusion.cpp`, `sim/test_attitude_filter_faults.cpp`)
 
 ### `[SPEC-APP-05]` Cascaded Angle and Rate PID
 Flight control MUST implement a cascaded control architecture where attitude angle error drives target angular rate, and rate error drives motor torque demands.

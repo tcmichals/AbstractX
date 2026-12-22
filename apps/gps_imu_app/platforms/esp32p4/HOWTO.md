@@ -2,6 +2,10 @@
 
 This guide details how to build, flash, debug via JTAG, and visualize live flight telemetry from **`gps_imu_app`** on the **Espressif ESP32-P4** dual-core 400 MHz RISC-V SoC.
 
+> **Status (2026-12-22): not implemented.** `targets/esp32p4` is a stub: there is no ESP-IDF project,
+> no Kconfig menu and no debug configuration in this repository. The `idf.py`, menuconfig and JTAG
+> steps below describe a plan, not something that can be run today.
+
 ---
 
 ## 1. Platform Architecture: Dual 400 MHz RISC-V Cores

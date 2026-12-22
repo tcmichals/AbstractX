@@ -1260,20 +1260,20 @@ sequenceDiagram
   `tests/test_sitl_gps.cpp`, `sim/test_gps_imu_coro_pool.cpp`), `spec-change-review`
 * **Implementation Target**: `include/abstractx/hal/spi.hpp`, `include/abstractx/hal/i2c.hpp`, `include/abstractx/hal/uart.hpp`
 
-### Bus API status per target (2026-10-22)
+### Bus API status per target (2026-12-22)
 
-No target driver implements [SPEC-HAL-08], [SPEC-HAL-09], [SPEC-HAL-10], [SPEC-HAL-12], [SPEC-HAL-13]
-or an `abort_active_from_isr` yet; each reports no capabilities and so refuses the new calls with
-`NotSupported`. The bus lock ([SPEC-HAL-14]) works on every target because it lives in the shared
-awaiters. Cancel of queued
-requests ([SPEC-HAL-07]) works on every target because it lives in the shared driver base.
+A driver that does not implement a call reports no capability for it and refuses it with
+`NotSupported`. The bus lock ([SPEC-HAL-14]) and cancel of queued requests ([SPEC-HAL-07]) work on
+every target because they live in the shared awaiters and driver base. The table before this date
+said no target implemented anything; that was out of date.
 
-| Target | SPI transactions | I2C messages / recovery | UART receive ring | Abort in-flight |
-|---|---|---|---|---|
-| Allwinner E906 | not implemented (needs per-segment FIFO/DMA, dual I/O, CS per device) | not implemented (HAL TWI ISR not wired, review F-7) | not implemented (circular DMA, [SPEC-E906-HAL-02]) | no |
-| Pico 2 W | not implemented (dual/quad would need PIO) | not implemented | not implemented | no |
-| Linux / Zynq | not implemented (spidev `SPI_IOC_MESSAGE(n)` with `tx_nbits`/`rx_nbits`) | not implemented (`I2C_RDWR`) | not implemented | no |
-| ESP32-P4 | not implemented (no HAL SPI instance) | no I2C driver | no UART driver | no |
+| Target | SPI transactions ([SPEC-HAL-08]) | I2C messages / recovery ([SPEC-HAL-09]) | UART receive ring ([SPEC-HAL-10]) |
+|---|---|---|---|
+| Allwinner E906 (T527) | no (plain transfers by DMA) | yes (`E906I2c`: messages, bus recovery) | yes (circular DMA) |
+| Allwinner E902 (A733) | yes (segments, dual lane; interrupt driven) | yes (same driver as the E906) | yes (DMA after the start-up test, else interrupt) |
+| Pico 2 W | no | no | no (so `UbloxGps` gets no bytes there) |
+| Linux / Zynq | no | yes (`I2C_RDWR`, up to 16 messages) | yes (reader thread) |
+| ESP32-P4 | stub target, no drivers | stub | stub |
 
 ### `[SPEC-HAL-04]` Inter-Core Mailbox & Doorbell Interface
 * **Requirement**: `AsyncMailboxDriver` must handle hardware cross-core doorbells (MSGBox on Allwinner, SIO on RP2350, IPC on ESP32-P4) with `co_await notify_async()`.

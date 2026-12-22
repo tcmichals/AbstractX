@@ -249,12 +249,12 @@ AbstractX is designed for seamless portability across both Allwinner single-boar
 |---|---|---|
 | **SoC Silicon** | Allwinner A527 / T527 (`sun55iw3`) | Allwinner A733 (`sun60iw2`) |
 | **Application CPU** | 8× Arm Cortex-A55 @ 1.8 GHz | 2× Cortex-A76 + 6× Cortex-A55 |
-| **Real-Time Co-Processor** | XuanTie E906 RISC-V @ 200 MHz | XuanTie E902 / E906 RISC-V @ 200 MHz |
+| **Real-Time Co-Processor** | XuanTie E906 RISC-V @ 200 MHz | XuanTie E902 (RV32EMC, no FPU); this MicroPython app is not built for it |
 | **Header Pinout Standard** | Radxa 40-Pin Expansion Standard | Radxa 40-Pin Expansion Standard |
 | **I2C Bus (Pins 3 & 5)** | `PB5/PB4` (TWI1, `/dev/i2c-1`) | Expansion TWI (`/dev/i2c-1`) |
 | **Host Debug Console** | UART0 on Pins 8 & 10 (`/dev/ttyS0` @ 115200) | UART0 on Pins 8 & 10 (`/dev/ttyS0` @ 115200) |
-| **Navigation Serial Port** | UART3 on Pins 16 & 31 (`/dev/ttyAS3`) | Expansion UART on Pins 16 & 31 |
-| **MicroPython GC Heap** | Quarantined in HiFi4 DSP RAM (`0x00020000`) | Quarantined in System SRAM A2 (`0x00040000`, 208 KB) |
+| **Navigation Serial Port** | UART3 on Pins 16 & 31 (`/dev/ttyAS3`) | UART4 on Pins 16 & 18 (PJ24/PJ25), see `docs/tier3_targets/hardware/CUBIE_A7Z_E902_WIRING.md` |
+| **MicroPython GC Heap** | Quarantined in HiFi4 DSP RAM (`0x00020000`) | none: the E902 has a 128 KB firmware window in SRAM A2, this app is 142 KB |
 | **MCU Zero-Heap SRAM** | Space 0 (`0x3FFC0000`, 256 KB) | System SRAM A2 / Dedicated Co-Processor SRAM |
 | **Board Auto-Detection** | Scripts read `/proc/device-tree/model` | Scripts read `/proc/device-tree/model` |
 
