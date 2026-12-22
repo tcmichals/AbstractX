@@ -7,7 +7,7 @@ description: "Check skill. Verifies architectural layer boundaries: strictly pro
 
 # Skill: boundary-enforcement
 
-**What it verifies**: The core framework (`include/abstractx/`, `src/`, `targets/`, `rtl/`) is strictly separated from application-level peripheral drivers. AbstractX delivers the coroutine runtime, reactor, dispatcher, memory pools, TLP crossbar fabric, and pure abstract interfaces (`ISpi`, `II2c`, `IUart`, `IImuDriver`, `IIoProcessor`). All concrete peripheral drivers (C++ and MicroPython) live in the Application Library (`applib/`).
+**What it verifies**: The core framework (`include/abstractx/`, `src/`, `targets/`, `rtl/`) is strictly separated from application-level peripheral drivers. AbstractX delivers the coroutine runtime, reactor, dispatcher, memory pools, TLP crossbar fabric, and pure abstract interfaces (`ISpi`, `II2c`, `IUart`, `IImuDriver`, `IIoProcessor`). All concrete peripheral drivers (C++ and MicroPython) in this repository live in the Application Library (`applib/`). They are prototypes (AGENTS.md §14).
 
 ## How to run
 

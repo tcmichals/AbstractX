@@ -243,7 +243,8 @@ AbstractX enforces a strict separation between the Core Framework and the Applic
   - Delivers strictly framework primitives: coroutines, dispatcher, event reactors, memory pools, TLP crossbar switch fabric, and pure abstract HAL interfaces (`ISpi`, `II2c`, `IUart`, `IImuDriver`, `IIoProcessor`).
   - **STRICTLY PROHIBITED**: Concrete peripheral chip implementations (e.g. ICM-42688-P, QMC5883L, U-Blox GPS, BMP388). No concrete off-chip sensor code may be committed to Core or `targets/`.
 * **Application Library (`applib/`)**:
-  - Houses reusable, concrete peripheral drivers (C++ in `applib/include/applib/drivers/`, MicroPython in `applib/python/drivers/`), fusion algorithms, and application utilities.
+  - Holds **prototype** chip drivers (C++ in `applib/include/applib/drivers/`, MicroPython in `applib/python/drivers/`) for the examples, bench tests and board bring-up in this repository.
+  - **The IMU driver here is an example**, like every chip driver in `applib/`. Flight code never uses them: inav has its own chip drivers. Who owns what is written once, in `[SPEC-FLIGHT-05]` (`tcmichals/flight`). Do not restate it, add flight features to an `applib/` driver, or move inav's chip drivers here.
   - Built as a separate library (`abstractx_applib`) that links against `abstractx_core`.
 * **Flight stacks live in their own repositories**: INAV (`tcmichals/inav`, `flightcode/inav`) and other flight-control applications consume AbstractX as a submodule; their apps, firmware and schemas are not committed here. If a flight stack needs a target capability (a UART or I2C port, a transport), add it to AbstractX as a generic driver or app. `apps/` holds only generic examples and bring-up tools (decided 2026-10-27, after `apps/inav_e906_app` was removed).
 * **Automated Boundary Gate**:

@@ -175,7 +175,7 @@ Step 2 finds data only while the UART3 driver is not receiving: its receive DMA 
 
 ### Stage 3: Real-Time C++20 Flight Loop & Studio Telemetry
 
-In the compiled production flight binary (`gps_imu_app`), the GPS pipeline runs autonomously with zero dynamic heap:
+In the compiled bring-up example (`gps_imu_app`), the GPS pipeline runs autonomously with zero dynamic heap:
 
 1. **Lock-Free Ingestion**: `E906Uart` on UART3 (`targets/allwinner_e906/src/uart.cpp`) receives streaming bytes by circular DMA.
 2. **Primary-Paced Channel**: `drivers::gps::UbloxGps` awaits incoming fixes without polling spins:

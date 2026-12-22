@@ -4641,3 +4641,12 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
 * No board run: interrupt timing, load and a real GPS are open.
 * Suspected, not changed: `PicoI2c::poll_timeout()` completes from thread context through the
   `_from_isr` path. `set_baud_rate()` on the Pico returns success and changes nothing.
+
+## [2026-12-22] - Where chip drivers belong, written the same way everywhere
+
+* Owner's decision (2026-11-07, repeated 2026-12-22): inav has the chip drivers and all flight code,
+  AbstractX the low-level drivers, the TLP bus and the coroutines. The one place for it is
+  `[SPEC-FLIGHT-05]` in `tcmichals/flight`; AGENTS.md section 14 points there and says that the chip
+  drivers in `applib/` are prototypes. Everything else here points to section 14.
+* `process-gap`: AGENTS.md called the `applib/` drivers "reusable" and other pages called them
+  production drivers, so AI sessions went against the decision more than once. Text and comments only.

@@ -24,7 +24,7 @@ coroutine ~31 µs average, Part 6). Where an article uses Linux `spidev`, it is 
 
 ## Articles & Benchmark Series
 
-- [Start here: From a Sensor on a Header to a Production Driver (AbstractX on the Allwinner T527)](./INTRO_ABSTRACTX_HETEROGENEOUS_DEVELOPMENT.md)
+- [Start here: From a Sensor on a Header to a C++20 Driver (AbstractX on the Allwinner T527)](./INTRO_ABSTRACTX_HETEROGENEOUS_DEVELOPMENT.md)
 - [Embedded Firmware Observability on a Budget: Tracking Memory & Traceability Using Pure GitHub](./GITHUB_NATIVE_EMBEDDED_OBSERVABILITY.md)
 - [Deterministic HW/SW Co-Design: Structuring Knowledge Bases for Agentic AI in FPGA & Embedded Systems](./AGENTIC_AI_AND_RAG_COMPARISON.md)
 - [Scaling Beyond Fixed TLPs: Lessons from Open-Source PCIe & AXI-Stream (Alex Forencich Patterns)](./PCIE_AXI_STREAMING_ARCHITECTURAL_LESSONS.md)

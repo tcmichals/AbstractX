@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Tim Michals
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
+ * PROTOTYPE for examples and board bring-up, not a flight driver (AGENTS.md section 14).
+ *
  * AbstractX U-Blox UBX Binary GPS Protocol Driver
  * ------------------------------------------------
  * Zero-allocation asynchronous UBX-NAV-PVT parser and driver,

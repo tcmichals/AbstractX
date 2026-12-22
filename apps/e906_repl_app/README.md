@@ -292,7 +292,7 @@ flowchart LR
 
 1. **Fast Interactive Validation**: Prove hardware wiring, power, pinmux, baud rates, and register maps interactively using Python scripts or the MicroPython REPL without constant re-compilation or firmware reflashing.
 2. **Deterministic Translation**: Once register sequences and timing are proven, use the `micropython-to-cpp` skill to transform Python asyncio drivers directly into freestanding C++20 coroutines (`Task<bool>`, `co_await`).
-3. **Hard Real-Time Integration**: The resulting C++ drivers plug directly into the INAV navigation matrix and AbstractX primary-paced sensor channels.
+3. **Hard Real-Time Integration**: The resulting C++ drivers run in AbstractX's examples and primary-paced sensor channels. Flight code has its own chip drivers (AGENTS.md §14).
 
 ---
 

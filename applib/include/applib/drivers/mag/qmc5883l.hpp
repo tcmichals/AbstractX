@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Tim Michals
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
+ * PROTOTYPE for examples and board bring-up, not a flight driver (AGENTS.md section 14).
+ *
  * AbstractX QMC5883L / HMC5883L 3-Axis Digital Magnetometer Driver
  * ----------------------------------------------------------------
  * Fully asynchronous C++20 coroutine I2C driver:

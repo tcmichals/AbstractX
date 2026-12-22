@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Tim Michals
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
+ * PROTOTYPE for examples and board bring-up, not a flight driver (AGENTS.md section 14).
+ *
  * AbstractX Universal Magnetometer / Digital Compass Driver (HMC5883L & QMC5883L)
  */
 // @impl [SPEC-MAG-01] docs/DESIGN_SPECIFICATION.md

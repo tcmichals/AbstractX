@@ -399,7 +399,7 @@ AbstractX enforces a strict boundary between universal asynchronous framework dr
   - Drivers yield execution cooperatively via `co_await dev.init_async()`, `co_await dev.read_reg_async()`, and `co_await dev.next_sample_async()`.
 * **Core Framework vs Application Library Boundary (`applib/`) (Rules 13 & 14)**:
   - AbstractX Core (`include/abstractx/sensor/`) delivers strictly abstract polymorphic interfaces: `IImuDriver`, `IMagDriver`, and `IGpsDriver`.
-  - Concrete chip drivers (ICM-42688-P, QMC5883L, U-Blox GPS) reside exclusively in `applib/` and link as `abstractx_applib`.
+  - Concrete chip drivers (ICM-42688-P, QMC5883L, U-Blox GPS) in this repository are prototypes, live only in `applib/` and link as `abstractx_applib` (AGENTS.md §14).
   - Application algorithms consume sensors via pure polymorphic references (`IImuDriver&`), allowing seamless sensor failover and SITL mocking with zero application `#ifdef`s.
 
 ### 12.2 RP2350 Pico 2 W Driver Hardening: Full Asyncio & Zero-Overhead Interrupts (`[SPEC-PICO-HAL-01]`)
@@ -515,7 +515,7 @@ For comprehensive details on the SpecTrace methodology, read [`docs/SPECTRACE.md
 AbstractX/
 ├── AGENTS.md                         # Non-negotiable AI agent invariants & architecture rules
 ├── AbstractX.md                      # Comprehensive architecture deep-dive & specification
-├── applib/                           # Reusable concrete peripheral drivers (C++ & Python)
+├── applib/                           # Prototype chip drivers for examples and bring-up (AGENTS.md §14)
 │   ├── include/applib/drivers/       # Concrete chip implementations (ICM-42688-P, QMC5883L, U-Blox GPS)
 │   └── python/drivers/               # Python counterparts for rapid prototyping & testing
 ├── apps/                             # Hardware-agnostic C++20 applications

@@ -501,6 +501,7 @@ sequenceDiagram
   (CMake target `abstractx_applib`, alias `abstractx_drivers`; headers under
   `applib/include/applib/drivers/<kind>/`, AGENTS.md §14); application logic (fusion, control)
   lives in its app under `apps/`. Only targets that use a driver link `abstractx_applib`.
+  The chip drivers in `applib/` are prototypes, not flight drivers (AGENTS.md §14).
   Hosts that drive AbstractX from an OS or event loop live in `hosts/<os>/` (`[SPEC-ARCH-15]`):
   target-independent glue for one OS, built into the application that uses that OS.
 * **Requirement**: `applib/` follows the same freestanding rules as `include/` (AGENTS.md §2).

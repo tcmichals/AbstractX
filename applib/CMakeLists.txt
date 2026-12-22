@@ -1,6 +1,6 @@
 # applib/CMakeLists.txt
 # AbstractX Application Library (applib)
-# Reusable peripheral drivers, mathematical utilities, and sensor components
+# Prototype chip drivers for examples and bring-up (AGENTS.md section 14)
 # built ON TOP of the AbstractX core framework.
 # @impl [SPEC-ARCH-12] docs/DESIGN_SPECIFICATION.md
 

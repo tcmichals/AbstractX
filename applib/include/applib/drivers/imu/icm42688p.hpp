@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Tim Michals
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
+ * PROTOTYPE for examples and board bring-up, not a flight driver (AGENTS.md section 14).
+ *
  * AbstractX InvenSense ICM-42688-P 6-Axis High-Rate IMU Driver
  * -----------------------------------------------------------
  * High-performance 8 kHz Gyroscope + Accelerometer driver using

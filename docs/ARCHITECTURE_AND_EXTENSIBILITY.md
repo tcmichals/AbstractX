@@ -26,9 +26,9 @@ AbstractX strictly distinguishes between three non-misleading queue topologies:
 
 ---
 
-## 3. Recipe 1: Writing a New Hardware Sensor Driver (C++ in `applib/`)
+## 3. Recipe 1: Writing a New Prototype Sensor Driver (C++ in `applib/`)
 
-All concrete sensor drivers live in the **Application Library (`applib/include/applib/drivers/`)** and inherit from the standardized abstract base classes defined in [`include/abstractx/sensor/sensor_interface.hpp`](../include/abstractx/sensor/sensor_interface.hpp).
+This recipe is for drivers of the examples and of board bring-up, not for flight drivers (AGENTS.md §14). They live in the **Application Library (`applib/include/applib/drivers/`)** and inherit from the standardized abstract base classes defined in [`include/abstractx/sensor/sensor_interface.hpp`](../include/abstractx/sensor/sensor_interface.hpp).
 
 ### Template: 6-Axis IMU Driver (`IImuDriver`)
 ```cpp

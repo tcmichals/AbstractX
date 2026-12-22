@@ -1,4 +1,4 @@
-# From a Sensor on a Header to a Production Driver: AbstractX on the Allwinner T527
+# From a Sensor on a Header to a C++20 Driver: AbstractX on the Allwinner T527
 
 *Probe it in MicroPython on the I/O core, then write the C++20 coroutine driver that ships. Linux never touches the bus.*
 
@@ -8,7 +8,7 @@ Series index: [`docs/articles/README.md`](./README.md). Status: describes the co
 
 ## 1. The Question, and the Short Answer
 
-**You have a sensor wired to the board. How do you get from "does it answer?" to a production driver, without putting Linux on the sensor bus and without writing the driver twice?**
+**You have a sensor wired to the board. How do you get from "does it answer?" to a working C++20 driver, without putting Linux on the sensor bus and without writing the driver twice?**
 
 The board here is the Radxa Cubie A5E. Its Allwinner T527 has two kinds of core:
 * eight Cortex-A55 cores running Linux;
@@ -17,7 +17,7 @@ The board here is the Radxa Cubie A5E. Its Allwinner T527 has two kinds of core:
 AbstractX makes the E906 the I/O core. The short answer has three stages:
 
 1. **Probe**: talk to the sensor from a MicroPython prompt that runs *on the E906* (§3). Edit and retry in seconds, no rebuild, on the real bus.
-2. **Write the driver**: a C++20 coroutine driver with the same steps in the same order, no heap, no blocking (§4). It is the production code.
+2. **Write the driver**: a C++20 coroutine driver with the same steps in the same order, no heap, no blocking (§4).
 3. **Run and watch it**: the driver runs in the E906 firmware. Linux receives results over shared memory, and AbstractX Studio shows the data and a trace on a desktop (§5, §6).
 
 ---
@@ -78,7 +78,7 @@ Details: [Part 5, Python on Both Processors of the T527](./micropython-on-e906/R
 
 ## 4. Stage 2: Write the C++20 Coroutine Driver
 
-The production driver lives in `applib/include/applib/drivers/mag/hmc5883l.hpp`. Concrete chip drivers belong in `applib/`, never in the AbstractX core. The steps are the ones found at the prompt:
+The driver of this example is `applib/include/applib/drivers/mag/hmc5883l.hpp`. Chip drivers never go in the AbstractX core. The steps are the ones found at the prompt:
 
 ```cpp
 coro::Task<bool> init_async() override {
