@@ -540,7 +540,12 @@ and by `testFreeRTOS` (cubie-a5e, 2026-10-20). Numbers not in this table are not
   the sleep deadline out of the comparator (so the level interrupt does not fire again) and wakes
   the core. `step()` expires them: `E906TimerDriver::service_due_us()` calls `hal::Timer::service_due()`
   (posts every due node, puts the next deadline back in the comparator) on bare metal as under an RTOS.
-  The profiler sample and `arm_wake` stay in the handler. `mtime` / `mtimecmp` addresses are
+  The profiler sample and `arm_wake` stay in the handler.
+* **Requirement (one shared wake alarm, 2026-12-22)**: `arm_wake()` keeps only the earliest deadline and forgets
+  it when it fires. A driver with a pending deadline therefore arms it again on every loop pass until it is done.
+* **Requirement (synchronous delay, 2026-12-22)**: `delay_us()` / `delay_ms()` count `mtime` and never `wfi`: an
+  earlier deadline, or an interrupt between the check and the `wfi`, would leave nothing to end the sleep. Only
+  for pin and reset timing; everything else sleeps with a coroutine. `mtime` / `mtimecmp` addresses are
   `E906_MTIME_BASE` / `E906_MTIMECMP_BASE`, overridable so `sim/test_e906_timer_irq.cpp` compiles the
   real `timer.cpp` against fake registers.
 * **Verified by**: `e906-board-selftest` (`tests/board/test_e906_irq.py`), `host-tests` (`sim/test_e906_timer_irq.cpp`)

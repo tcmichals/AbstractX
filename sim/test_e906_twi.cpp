@@ -230,6 +230,9 @@ int main() {
         auto task = async_read(dut, s.dev, 6, got, res, 5'000);
         task.resume();
         CHECK(g_wake == t0 + 5'000ULL * 24ULL);
+        g_wake = 0;                           // another deadline used the shared alarm
+        dut.poll_timeout();
+        CHECK(g_wake == t0 + 5'000ULL * 24ULL);
         pump(res, 100);
         CHECK(res.status == I2cStatus::Ok && got == 0x5A && res.msgs_done == 2);
         CHECK(!dut.is_busy());

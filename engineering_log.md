@@ -4481,3 +4481,20 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
     moved to `hal/engine_i2c.hpp`, used by both back ends.
 *   **Checked**: `sim/test_e906_twi.cpp` runs for both chips and now covers the recovery of a bus a device holds
     low. **Not checked**: any board; the A5E compass path was rebuilt, not re-run.
+
+## [2026-12-22] - Code review of the E902 target and the shared E906 drivers
+
+*   **Linux takes the data-ready edge** (`pinctrl-sunxi.c`): its chained bank handler acknowledges and masks every
+    edge nobody in Linux requested. The A5E did not show it because port I edges never reached Linux there. Fixed
+    in the cubie-linux A7A branch: a bank's interrupt is off in Linux until a Linux driver uses a pin of it.
+*   **`Timer::delay_us()` could hang** (E906 too): it slept in `wfi` on the one shared wake alarm; an earlier
+    deadline, or an interrupt just before the `wfi`, left nothing to end it. It now counts `mtime`.
+*   **Lost deadlines** (E906 too): the shared alarm keeps only the earliest deadline, so an I2C or UART timeout
+    could be served late. Both are armed again on each loop pass, as the E902 SPI driver already did.
+*   **UART character timeout with an empty FIFO** never cleared in interrupt receive. It now reads RBR, as Linux
+    `8250_dw.c` does.
+*   **Tests**: `sim/test_e906_twi.cpp` and `sim/test_e906_uart.cpp` check the re-arm and fail on the old drivers.
+    The delay and the RBR read have no test: the host has no `wfi`, and the register model cannot see a read.
+*   **Not checked**: any board. The A5E runs the same changed timer, I2C and UART code and needs a retest.
+*   **`py_test_studio_gui_clicks` timeouts**: it hangs while the desktop is locked, because the window waits for a
+    screen refresh that never comes. The test now runs without vsync.

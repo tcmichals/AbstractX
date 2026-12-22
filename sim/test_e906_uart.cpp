@@ -204,6 +204,9 @@ int main() {
         CHECK(!t.done());
         const uint64_t deadline = g_ticks + 5000ULL * ::hal::Timer::TICKS_PER_US;
         CHECK(g_wake == deadline);                     // a sleeping loop wakes at the deadline
+        g_wake = 0;                                    // another deadline used the shared alarm
+        dut.poll_deadline();
+        CHECK(g_wake == deadline);
         // nothing arrives (a partial frame would end the read at its end of frame, [SPEC-HAL-10])
         g_ticks = deadline - 1;
         dut.poll_deadline();   // what poll_uart_deadlines() runs per port

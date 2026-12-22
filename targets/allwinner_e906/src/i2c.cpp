@@ -342,7 +342,10 @@ void E906I2c::start_hardware_transfer_from_isr(const I2cRequest& req) noexcept {
 __attribute__((noinline)) void E906I2c::poll_timeout() noexcept {
     if (!async_) return;  // cheap check; re-checked under the guard
     abstractx::InterruptGuard guard;  // the completion interrupt cannot finish it at the same time
-    if (async_ && state_ == State::Busy && ::hal::Timer::get_ticks() >= deadline_) {
+    if (!async_ || state_ != State::Busy) return;
+    if (::hal::Timer::get_ticks() < deadline_) {
+        ::hal::Timer::arm_wake(deadline_);  // the alarm is shared: an earlier deadline may have used it up
+    } else {
         timeouts_ = timeouts_ + 1;
         needs_recovery_ = true;  // recovered by the next sync transfer or init(), not here (~100 us)
         finish(I2cStatus::Timeout);

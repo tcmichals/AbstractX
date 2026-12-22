@@ -255,15 +255,14 @@ Timer::SleepAwaiter Timer::sleep_ms_async(uint32_t ms) noexcept {
 }
 
 // ----------------------------------------------------------------------------
-// Early-Boot or Bounded Synchronous Delays (Low-power, zero busy spinning)
+// Bounded synchronous delays (pin and reset timing, tens of microseconds)
 // ----------------------------------------------------------------------------
+// Counts, never sleeps: with the one shared wake alarm an earlier deadline, or an interrupt between the
+// check and the wfi, would leave the wfi with nothing to end it.
+// @impl [SPEC-E906-IRQ-03] targets/allwinner_e906/SPECIFICATION.md (synchronous delay)
 void Timer::delay_ticks(uint64_t ticks) noexcept {
-    uint64_t end = get_ticks() + ticks;
-    arm_wake(end);  // guarantees a timer interrupt to end the wfi
+    const uint64_t end = get_ticks() + ticks;
     while (get_ticks() < end) {
-#if defined(__riscv)
-        asm volatile ("wfi");
-#endif
     }
 }
 

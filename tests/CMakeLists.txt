@@ -193,6 +193,9 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME py_test_studio_gui_clicks
                  COMMAND ${Python3_EXECUTABLE} -m pytest -q ${CMAKE_CURRENT_SOURCE_DIR}/test_studio_gui_clicks.py
                  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+        # A locked screen stops the compositor's refresh, and a window that waits for it hangs.
+        set_property(TEST py_test_studio_gui_clicks APPEND PROPERTY
+                     ENVIRONMENT "vblank_mode=0" "__GL_SYNC_TO_VBLANK=0")
     else()
         message(STATUS "py_test_visualizer_sdk skipped: pytest or imgui_bundle not installed")
     endif()

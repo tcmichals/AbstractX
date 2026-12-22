@@ -69,10 +69,12 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Requirement**: PM3 (pin number 387) is an edge interrupt through `hal::gpio_irq` ([SPEC-E906-IRQ-07]); the
   handler starts the IMU read. R_PIO keeps the older bank layout: mux at `+0x30 * bank`, edge registers at
   `+0x200 + 0x20 * bank`, port M = bank 1.
-* **Requirement**: Linux has a chained handler on port M and masks an edge nobody there requested, which would
-  also stop it here. When the loop runs, the firmware checks the enable bit, sets it again if it was cleared
-  and counts that (`hal::drdy_rearms()`). A count above 0 on the board means Linux needs a fix: an edge can be
-  lost before the next pass.
+* **Requirement**: Linux must not take port M interrupts. Mainline `pinctrl-sunxi.c` acknowledges and masks every
+  edge nobody in Linux requested, so each data-ready pulse would be cleared or switched off under the firmware.
+  The cubie-linux A7A branch keeps a bank's interrupt off in Linux until a Linux driver requests a pin of that
+  bank. Do not run this firmware on a kernel without that change.
+* **Requirement**: as a check, the firmware sets a cleared enable bit again on each loop pass and counts it
+  (`hal::drdy_rearms()`). The count must stay 0.
 * **Verified by**: `e902-build-layout`
 * **Implementation Target**: `targets/allwinner_e906/src/gpio_irq.cpp`, `targets/allwinner_e902/src/io_processor.cpp`
 

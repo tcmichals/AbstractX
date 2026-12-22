@@ -94,7 +94,11 @@ void E906Uart::arm_deadline(void* ctx, uint32_t timeout_us, uint32_t token) noex
 
 // @impl [SPEC-E906-HAL-02] targets/allwinner_e906/SPECIFICATION.md
 void E906Uart::poll_deadline() noexcept {
-    if (!deadline_armed_ || ::hal::Timer::get_ticks() < deadline_ticks_) return;
+    if (!deadline_armed_) return;
+    if (::hal::Timer::get_ticks() < deadline_ticks_) {
+        ::hal::Timer::arm_wake(deadline_ticks_);     // the alarm is shared: an earlier deadline may have used it up
+        return;
+    }
     deadline_armed_ = false;
     dma_ring_.deadline_from_isr(deadline_token_);    // a stale token (read already done) is ignored
 }
@@ -273,6 +277,8 @@ void E906Uart::on_irq() noexcept {
                             static_cast<uint8_t>(reg(kRbr) & 0xFFU);
                     }
                 }
+                // A timeout with an empty FIFO clears only on an RBR read (as in Linux 8250_dw.c).
+                if (got == 0U && iir == 0x0CU) touch(kRbr);
                 deliver(got, iir == 0x0CU);
                 break;
             }
