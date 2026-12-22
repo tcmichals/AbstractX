@@ -29,6 +29,8 @@ inline constexpr uint32_t  kNumLines     = 80;
 inline constexpr uint32_t  kLineMsgbox   = 39;   // CPUS_MBOX_READ
 inline constexpr uint32_t  kLineDma      = 50;   // DMAC0_CPUS_NS, not used
 inline constexpr uint32_t  kLineGroup0   = 54;   // GIC 32..39
+inline constexpr uintptr_t kPioBank0     = 0x02000080U;   // main PIO, port A; data register at +0x10
+inline constexpr uintptr_t kPioBankStep  = 0x80;
 inline constexpr bool      kCounterCsrs  = false; // mcountinhibit/mcounteren: not known to exist
 inline constexpr GpioBank  kGpioBanks[]  = {{'M', 'L', 0x07025000U, 0, 28}};   // GPIOM_NS
 #else
@@ -39,6 +41,8 @@ inline constexpr uint32_t  kNumLines     = 144;
 inline constexpr uint32_t  kLineMsgbox   = 17;
 inline constexpr uint32_t  kLineDma      = 88;
 inline constexpr uint32_t  kLineGroup0   = 90;
+inline constexpr uintptr_t kPioBank0     = 0x02000000U;
+inline constexpr uintptr_t kPioBankStep  = 0x30;
 inline constexpr bool      kCounterCsrs  = true;
 inline constexpr GpioBank  kGpioBanks[]  = {{'I', 'A', 0x02000000U, 115, 0}};
 #endif

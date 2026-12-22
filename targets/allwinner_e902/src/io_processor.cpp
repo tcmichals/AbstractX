@@ -5,6 +5,7 @@
 // @impl [SPEC-E902-IRQ-02] targets/allwinner_e902/SPECIFICATION.md
 #include "hal/io_processor.hpp"
 #include "abstractx/hal/io_engine.hpp"
+#include "hal/engine_i2c.hpp"
 #include "hal/spi.hpp"
 #include "hal/timer.hpp"
 #include "hal/uart.hpp"
@@ -16,6 +17,7 @@ public:
     void attach(hal::IoEngine& e) noexcept { engine_ = &e; }
 
     bool init_channel(const hal::AutoChannelConfig& ch) noexcept override {
+        if (ch.bus_type == hal::BusType::I2c) return i2c_.init(ch.bus_speed_hz);
         if (ch.bus_type != hal::BusType::Spi || ch.bus_index > 2) return false;
         bus(ch.bus_index).init();
         if (ch.trigger_mode != hal::TriggerMode::GpioEdge) return true;
@@ -26,6 +28,7 @@ public:
 
     // Main loop or edge handler; the completion comes from the SPI interrupt.
     bool start_transfer(const hal::IoTransfer& x) noexcept override {
+        if (x.bus == hal::BusType::I2c) return i2c_.start(x);
         if (x.bus != hal::BusType::Spi || x.bus_index > 2 || x.device != 0 || x.rx.empty()) return false;
         abstractx::InterruptGuard guard;
         ::hal::SpiBus& b = bus(x.bus_index);
@@ -86,6 +89,7 @@ private:
 
     hal::IoEngine* engine_{nullptr};
     Job      jobs_[2]{};
+    EngineI2c i2c_{};
     bool     armed_{false};
     uint32_t pin_{0};
     uint32_t baud_{0};

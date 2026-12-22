@@ -6,6 +6,7 @@
 #include "hal/ccu.hpp"
 #include "hal/dma.hpp"
 #include "hal/gpio_irq.hpp"
+#include "hal/i2c.hpp"
 #include "hal/io_processor.hpp"
 #include "hal/soc.hpp"
 #include "hal/spi.hpp"
@@ -26,6 +27,7 @@ uint32_t hal::DmaController::pkg_num(uint8_t) noexcept { return 0; }
 void hal::soc::init() noexcept {}
 
 void hal::soc::service() noexcept {
+    abstractx::hal::poll_i2c_timeouts();
     abstractx::hal::poll_uart_deadlines();
     spi_deadlines();
     drdy_guard();
@@ -44,34 +46,15 @@ public:
     void enable_interrupt(uint32_t, bool) override {}
 };
 
-// @impl [SPEC-E902-HAL-04] targets/allwinner_e902/SPECIFICATION.md
-class NoI2c final : public II2c {
-public:
-    bool init(const I2cConfig&) override { return false; }
-    bool write_read_sync(uint8_t, std::span<const uint8_t>, std::span<uint8_t>) override { return false; }
-    bool write_sync(uint8_t, std::span<const uint8_t>) override { return false; }
-    bool read_sync(uint8_t, std::span<uint8_t>) override { return false; }
-
-protected:
-    void start_hardware_transfer_from_isr(const I2cRequest& req) noexcept override {
-        I2cResult r{};
-        r.status = I2cStatus::NotSupported;
-        const I2cRequest refused = req;
-        push_completion_from_isr(refused, r);
-        set_hardware_idle_from_isr();
-    }
-};
-
 E902Gpio g_gpio;
-NoI2c    g_no_i2c;
 
 } // namespace
 
 IUart& get_uart_driver() noexcept { return get_e906_uart3(); }   // UART4 here
 IUart* get_uart_port(uint8_t index) noexcept { return (index == 0 || index == 4) ? &get_e906_uart3() : nullptr; }
 IGpio& get_gpio_driver() noexcept { return g_gpio; }
-II2c& get_i2c_driver() noexcept { return g_no_i2c; }
-II2c* get_i2c_port(uint8_t) noexcept { return nullptr; }
+// Bus 1 is the header bus on the A5E too, so an application needs no change.
+II2c* get_i2c_port(uint8_t bus) noexcept { return (bus == 1 || bus == 7) ? &get_header_i2c() : nullptr; }
 uint32_t platform_default_imu_drdy_pin() noexcept { return ::hal::kImuDrdyPin; }
 
 } // namespace abstractx::hal

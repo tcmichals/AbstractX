@@ -83,9 +83,10 @@ private:
     void reset_controller() noexcept;
 };
 
-E906I2c& get_e906_i2c() noexcept;   // TWI0
+E906I2c& get_header_i2c() noexcept; // 40-pin header: TWI1 on the A5E, TWI7 on the A7Z
+E906I2c& get_e906_i2c() noexcept;   // TWI0 (T527 only)
 E906I2c& get_e906_twi1() noexcept;  // TWI1, 40-pin header PB4/PB5
-void poll_i2c_timeouts() noexcept;   // both TWI ports; called by platform_poll_network()
+void poll_i2c_timeouts() noexcept;   // every TWI port; called by platform_poll_network()
 II2c& get_i2c_driver() noexcept;
 II2c& get_i2c() noexcept;
 

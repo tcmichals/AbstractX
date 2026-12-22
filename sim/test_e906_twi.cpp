@@ -7,6 +7,7 @@
  *
  * @verifies [SPEC-E906-HAL-04] E906I2c transfer_sync on_irq init capabilities poll_timeout
  * @verifies [SPEC-HAL-15] TwiPort E906I2c
+ * @verifies [SPEC-E902-HAL-03] poll_i2c_timeouts
  */
 
 #include "hal/i2c.hpp"
@@ -170,6 +171,14 @@ int main() {
     regs[kCntr] = 0;
     dut.on_irq();
     CHECK(regs[kCntr] == 0);
+
+    // a device holds SDA low: init() clocks SCL (at most 9), sends a STOP, gives the pins back
+    pio_bank[4] = ~(1U << 5);
+    CHECK(dut.init(cfg) && dut.recoveries() == 1);
+    CHECK(pin_cfg == ((0x22U << 16) | 0x77U));
+    CHECK((pio_bank[4] & 0x30U) == 0 && (pio_bank[4] | 0x30U) == 0xFFFF'FFFFU);  // only SCL and SDA touched
+    pio_bank[4] = 0xFFFF'FFFFU;
+    dut.set_frequency(100'000);
 
     // write register 2 = {0xAA, 0xBB}, then read it back with a repeated START
     const uint8_t w[] = {2, 0xAA, 0xBB};

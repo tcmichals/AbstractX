@@ -148,6 +148,12 @@ add_executable(test_e906_twi
 target_include_directories(test_e906_twi PRIVATE ${E906_DIR}/include)
 target_link_libraries(test_e906_twi PRIVATE abstractx_core)
 add_test(NAME sim_test_e906_twi COMMAND test_e906_twi)
+# The same driver built for the A733 ([SPEC-E902-HAL-03])
+add_executable(test_e902_twi test_e906_twi.cpp ${E906_DIR}/src/i2c.cpp ${E906_DIR}/src/driver_wait.cpp)
+target_include_directories(test_e902_twi BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/targets/allwinner_e902/include ${E906_DIR}/include)
+target_compile_definitions(test_e902_twi PRIVATE TARGET_ALLWINNER_E902=1)
+target_link_libraries(test_e902_twi PRIVATE abstractx_core)
+add_test(NAME sim_test_e902_twi COMMAND test_e902_twi)
 
 # E906 timer: the line-7 handler only wakes; step() posts ([SPEC-E906-IRQ-03], [SPEC-ARCH-16] 3)
 add_executable(test_e906_timer_irq test_e906_timer_irq.cpp ${E906_DIR}/src/timer.cpp)

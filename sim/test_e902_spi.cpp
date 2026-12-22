@@ -39,10 +39,10 @@ struct Model {
     std::vector<Burst> bursts;
     uint8_t next = 0;      // device answers 0, 1, 2 ...
     bool dead = false;     // never finishes a burst
-    bool ext_cs;           // CS is PB4
+    bool ext_cs = false;   // CS is PB4
 };
 
-Model g_imu{.ext_cs = true}, g_fpga{.ext_cs = false};
+Model g_imu{}, g_fpga{};
 uint32_t g_pb = 0xFFFFFFFFU;
 int g_cs_edges = 0;
 uint64_t g_ticks = 0;
@@ -180,6 +180,7 @@ bool hal::irq::attach(uint32_t line, Handler fn, void* ctx) noexcept {
 void hal::irq::describe(uint32_t, const char*, const volatile uint32_t*) noexcept {}
 
 int main() {
+    g_imu.ext_cs = true;
     ISpi& imu = *get_spi_port(0);
     ISpi& fpga = *get_spi_port(2);
     assert(get_spi_port(3) == nullptr);

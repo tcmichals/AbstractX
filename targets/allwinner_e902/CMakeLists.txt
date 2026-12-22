@@ -12,6 +12,7 @@ add_library(abstractx_target_e902 STATIC
     ${E906_DIR}/bsp/resource_table.c
     ${E906_DIR}/src/driver_wait.cpp
     ${E906_DIR}/src/gpio_irq.cpp
+    ${E906_DIR}/src/i2c.cpp
     ${E906_DIR}/src/irq_dispatcher.cpp
     ${E906_DIR}/src/msgbox.cpp
     ${E906_DIR}/src/platform.cpp

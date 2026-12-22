@@ -23,6 +23,7 @@ public:
         Twi0,
         Twi1,
         Twi2,
+        Twi7,   // A733 only; @impl [SPEC-E902-HAL-03] targets/allwinner_e902/SPECIFICATION.md
         Twi3,
         Twi4,
         Twi5,

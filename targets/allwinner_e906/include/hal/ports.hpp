@@ -10,6 +10,7 @@
 #include "hal/ccu.hpp"
 #include "hal/clic.hpp"
 #include "hal/dma.hpp"
+#include "hal/soc.hpp"
 #include "memory_map.h"
 #include <cstdint>
 
@@ -32,11 +33,28 @@ struct TwiPort {
     const char*      name;
 };
 
-#if !defined(TARGET_ALLWINNER_E902)
+// Where a pin pair (SCL, SDA = the next pin) is in its port's data register, for the bus recovery.
+struct PinData {
+    uintptr_t dat;
+    uint32_t  scl;
+};
+constexpr PinData pin_data(const PinMux& p) noexcept {
+    const bool main_pio = p.cfg >= soc::kPioBank0 && p.cfg < soc::kPioBank0 + 11U * soc::kPioBankStep;
+    const uintptr_t bank = main_pio ? p.cfg - (p.cfg - soc::kPioBank0) % soc::kPioBankStep : p.cfg;
+    return {bank + 0x10U, static_cast<uint32_t>(p.cfg - bank) / 4U * 8U + static_cast<uint32_t>(__builtin_ctz(p.mask)) / 4U};
+}
+
+#if defined(TARGET_ALLWINNER_E902)
+// A733 TWI7: PJ22 SCK / PJ23 SDA (header pins 5, 3), function 6.
+inline constexpr TwiPort kTwi7{TWI7_BASE, 50, Ccu::BusModule::Twi7,
+                               {0x02000508U, 0xFFU << 24, 0x66U << 24}, "twi7"};
+static_assert(pin_data(kTwi7.pins).dat == 0x02000510U && pin_data(kTwi7.pins).scl == 22);
+#else
 inline constexpr TwiPort kTwi0{TWI0_BASE, clic::kGicTwi0, Ccu::BusModule::Twi0,
                                {0, 0, 0}, "twi0"};
 inline constexpr TwiPort kTwi1{TWI1_BASE, clic::kGicTwi1, Ccu::BusModule::Twi1,
                                {PIO_BASE + 0x0030U, 0xFFU << 16, 0x22U << 16}, "twi1"};  // PB4/PB5, function 2
+static_assert(pin_data(kTwi1.pins).dat == PIO_BASE + 0x40U && pin_data(kTwi1.pins).scl == 4);
 #endif
 
 struct UartPort {
@@ -52,7 +70,7 @@ struct UartPort {
 
 #if defined(TARGET_ALLWINNER_E902)
 // A733 UART4: PJ24 TX / PJ25 RX (header pins 16, 18). Pins and clock are held by Linux remoteproc.
-// GIC 38 follows the numbering UARTn = 34 + n; not measured.
+// GIC 38 as in the vendor device tree; not measured.
 inline constexpr UartPort kHeaderUart{UART4_BASE, 38, Ccu::BusModule::Uart4, 0, {0, 0, 0}, {0, 0, 0}, 64, "uart4"};
 #else
 // UART3: PI11 TX / PI12 RX (header pins 16, 31), function 2; UART2's PB0/PB1 are not connected.

@@ -11,5 +11,6 @@
 
 #define E902_S_SPI0_BASE        0x07092000U
 #define E902_SPI2_BASE          0x02542000U
+#define TWI7_BASE               0x02517000U
 #define UART4_BASE              0x02504000U
 #define E902_PB_DAT_REG         0x02000110U /* A733 main PIO: 0x80 + 0x80 * bank (PB = 1) + 0x10 */

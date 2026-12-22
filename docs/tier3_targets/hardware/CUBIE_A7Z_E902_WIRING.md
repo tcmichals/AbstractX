@@ -1,6 +1,6 @@
-# Radxa Cubie A7Z v2: IMU, GPS and FPGA wiring for the E902
+# Radxa Cubie A7Z v2: IMU, GPS, compass and FPGA wiring for the E902
 
-All three devices belong to the XuanTie E902 (`targets/allwinner_e902`). Pins are from the A7Z v2.00
+All devices belong to the XuanTie E902 (`targets/allwinner_e902`). Pins are from the A7Z v2.00
 schematic, page 14; signals are 3.3 V. Not tried on a board yet. The mux is set by the cubie-a5e overlay
 `cubie-a7z-flight-e902.dtso`: if this page and the overlay differ, the overlay is right.
 
@@ -20,7 +20,7 @@ Wire with the board powered off. **Pins 2 and 4 are 5 V.** Not valid on the A7A.
 
 INT2 and FSYNC stay unconnected. Do not use the header's own SPI1 pins (19, 21, 23, 24).
 
-## GPS: NEO-M8N (UART, 9600 baud)
+## GPS puck: NEO-M8N (UART, 9600 baud) and compass (I2C)
 
 | GPS wire | Header pin | Signal |
 |---|---|---|
@@ -28,6 +28,8 @@ INT2 and FSYNC stay unconnected. Do not use the header's own SPI1 pins (19, 21, 
 | GND | **6** (or any GND) | ground |
 | TX (data from the GPS) | **18** | PJ25, UART4 RX |
 | RX | **16** | PJ24, UART4 TX |
+| Compass SDA | **3** | PJ23, TWI7 |
+| Compass SCL | **5** | PJ22, TWI7 (**not 4: that is 5 V**) |
 
 On the A5E the puck's green and yellow wires were swapped. No bytes: swap 16 and 18.
 
@@ -46,4 +48,4 @@ In dual mode both data wires carry data in one direction at a time.
 ## Check
 
 Load `e902_bringup_app` and read `trace0`: `imu=47` means the IMU is wired correctly, `imu=ff` or `imu=00`
-means it does not answer (check MOSI/MISO first), and `gps=` counts received bytes.
+means it does not answer (check MOSI/MISO first), `compass=1e` (HMC5883L) or `compass=0d` (QMC5883L), and `gps=` counts received bytes.

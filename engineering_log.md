@@ -4469,5 +4469,15 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
     caught it.
 
 ### Not checked
-*   Nothing ran on a board. Inferred from documents: CLIC base, timer rate, UART4 interrupt number, router bit
-    order, SPI register layout. The E906 was rebuilt, not re-run on the A5E.
+*   Nothing ran on a board. Inferred from documents: CLIC base, timer rate, router bit order,
+   , SPI register layout. The E906 was rebuilt, not re-run on the A5E.
+
+## [2026-12-22] - A7Z compass on the header I2C pins (TWI7)
+
+*   **Miss**: the wiring page left the compass out, and the plan had it on PM4/PM5 (S_TWI2). The owner had wired it
+    to the standard I2C pins 3 and 5. A pinout lists every wire of a module, and starts from the header's
+    standard pins.
+*   **Change**: the E906 I2C driver is built for the E902 on TWI7 ([SPEC-E902-HAL-03]); the I/O engine's I2C path
+    moved to `hal/engine_i2c.hpp`, used by both back ends.
+*   **Checked**: `sim/test_e906_twi.cpp` runs for both chips and now covers the recovery of a bus a device holds
+    low. **Not checked**: any board; the A5E compass path was rebuilt, not re-run.

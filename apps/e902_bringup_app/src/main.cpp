@@ -3,6 +3,7 @@
 // @impl [SPEC-E902-APP-01] apps/e902_bringup_app/SPECIFICATION.md
 #include "abstractx/abstractx.hpp"
 #include "abstractx/hal/platform.hpp"
+#include "abstractx/hal/i2c.hpp"
 #include "hal/clic.hpp"
 #include "hal/io_processor.hpp"
 #include "hal/timer.hpp"
@@ -16,6 +17,7 @@ namespace {
 
 constexpr SpiDevice kImu{.max_hz = 10'000'000};
 constexpr SpiDevice kFpga{.max_hz = 10'000'000};
+constexpr uint16_t kCompass[] = {0x1E, 0x0D};   // HMC5883L, QMC5883L
 uint32_t g_gps_bytes = 0;
 
 uint32_t mcycle() {
@@ -38,6 +40,8 @@ ax::coro::Task<void> report() {
     auto& timer = ax::hal::get_timer_driver();
     auto& imu = *ax::hal::get_spi_port(0);
     auto& fpga = *ax::hal::get_spi_port(2);
+    auto& i2c = *ax::hal::get_i2c_port(1);
+    (void)i2c.init({});
     const bool armed = hal::gpio_irq::arm(hal::kImuDrdyPin, true, nullptr, nullptr);
     uint32_t cycles = mcycle();
     for (uint32_t s = 0;; ++s) {
@@ -53,11 +57,20 @@ ax::coro::Task<void> report() {
         else hal::Trace::printf("imu error %u ", static_cast<uint32_t>(i.status));
         if (f.status == ax::hal::SpiStatus::Ok) hal::Trace::printf("fpga=%02x%02x%02x%02x ", rx[0], rx[1], rx[2], rx[3]);
         else hal::Trace::printf("fpga error %u ", static_cast<uint32_t>(f.status));
+        auto c = ax::hal::I2cStatus::NackAddress;
+        uint16_t at = 0;
+        for (const uint16_t a : kCompass) {
+            at = a;
+            c = (co_await i2c.probe_async(ax::hal::I2cDevice{a, 0})).status;
+            if (c != ax::hal::I2cStatus::NackAddress) break;
+        }
+        if (c == ax::hal::I2cStatus::Ok) hal::Trace::printf("compass=%02x ", at);
+        else hal::Trace::printf("compass error %u ", static_cast<uint32_t>(c));
         const uint32_t now = mcycle();
         hal::Trace::printf("gps=%u drdy=%u kcycles=%u\n", g_gps_bytes, hal::gpio_irq::edges(hal::kImuDrdyPin), (now - cycles) / 1000U);
         cycles = now;
-        hal::Trace::printf("irq timer=%u drdy=%u imu=%u mbox=%u uart=%u fpga=%u spurious=%u\n", hal::irq::count(7),
-                           hal::irq::count(28), hal::irq::count(38), hal::irq::count(39), hal::irq::count(54),
+        hal::Trace::printf("irq timer=%u drdy=%u imu=%u mbox=%u uart=%u i2c=%u fpga=%u spurious=%u\n", hal::irq::count(7),
+                           hal::irq::count(28), hal::irq::count(38), hal::irq::count(39), hal::irq::count(54), hal::irq::count(56),
                            hal::irq::count(57), hal::irq::spurious());
         co_await timer.sleep_ms_async(1000);
     }

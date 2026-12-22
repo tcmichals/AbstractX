@@ -38,22 +38,32 @@ constexpr uint32_t kAAck   = 1U << 2;
 constexpr uint32_t kCcr400k = (2U << 3) | 1U;
 constexpr uint32_t kCcr100k = (5U << 3) | 2U;
 
+#if defined(TARGET_ALLWINNER_E902)
+E906I2c g_header{::hal::ports::kTwi7};
+#else
 E906I2c g_twi0{::hal::ports::kTwi0};
-E906I2c g_twi1{::hal::ports::kTwi1};
-
+E906I2c g_header{::hal::ports::kTwi1};
+#endif
 
 } // namespace
 
+E906I2c& get_header_i2c() noexcept { return g_header; }
+#if defined(TARGET_ALLWINNER_E902)
+// @impl [SPEC-E902-HAL-03] targets/allwinner_e902/SPECIFICATION.md
+void poll_i2c_timeouts() noexcept { g_header.poll_timeout(); }
+II2c& get_i2c_driver() noexcept { return g_header; }
+#else
 E906I2c& get_e906_i2c() noexcept { return g_twi0; }
-E906I2c& get_e906_twi1() noexcept { return g_twi1; }
+E906I2c& get_e906_twi1() noexcept { return g_header; }
 // @impl [SPEC-E906-HAL-04] targets/allwinner_e906/SPECIFICATION.md (async deadline, rule 8)
 void poll_i2c_timeouts() noexcept {
     g_twi0.poll_timeout();
-    g_twi1.poll_timeout();
+    g_header.poll_timeout();
 }
 
 II2c& get_i2c_driver() noexcept { return g_twi0; }
 II2c& get_i2c() noexcept { return g_twi0; }
+#endif
 
 // @impl [SPEC-E906-HAL-04] targets/allwinner_e906/SPECIFICATION.md (pins of this port only, shared line)
 bool E906I2c::init(const I2cConfig& config) {
@@ -94,20 +104,16 @@ bool E906I2c::set_frequency(uint32_t frequency_hz) {
 void E906I2c::recover_bus() noexcept {
     if (port_.pins.cfg == 0 || port_.pins.mask == 0) return;  // pins not routed by this target
     auto& cfg = *reinterpret_cast<volatile uint32_t*>(port_.pins.cfg);
-    const uintptr_t bank = (port_.pins.cfg >= PIO_BASE && port_.pins.cfg < PIO_BASE + 0x0400U)
-                               ? (PIO_BASE + ((port_.pins.cfg - PIO_BASE) / 0x30U) * 0x30U)
-                               : port_.pins.cfg;
-    auto& dat = *reinterpret_cast<volatile uint32_t*>(bank + 0x10U);
+    const auto [dat_reg, scl] = ::hal::ports::pin_data(port_.pins);
+    auto& dat = *reinterpret_cast<volatile uint32_t*>(dat_reg);
     const uint32_t field = static_cast<uint32_t>(__builtin_ctz(port_.pins.mask));  // SCL field, SDA next
-    const uint32_t reg_index = static_cast<uint32_t>((port_.pins.cfg - bank) / 4U);
-    const uint32_t scl = reg_index * 8U + field / 4U;
     const uint32_t sda = scl + 1U;
     const uint32_t scl_shift = field, sda_shift = field + 4U;
     const uint32_t inputs = cfg & ~port_.pins.mask;  // both pins function 0 (input)
     cfg = inputs;
     ::hal::Timer::delay_us(5);
     auto sda_high = [&]() noexcept { return (dat >> sda) & 1U; };
-    auto scl_low = [&](bool low) noexcept {
+    auto scl_low = [&, scl = scl](bool low) noexcept {
         if (low) {
             dat = dat & ~(1U << scl);
             cfg = inputs | (1U << scl_shift);  // output, driving 0

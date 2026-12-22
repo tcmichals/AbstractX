@@ -14,7 +14,7 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Requirement**: RV32EMC, 16 integer registers, no FPU, no A extension, 200 MHz, machine mode. Built with
   `-march=rv32emc_zicsr_zifencei -mabi=ilp32e`.
 * **Requirement**: this target follows the E906. The platform, idle, timer, interrupt dispatch, GPIO edge,
-  message box, RPMsg, trace and UART sources in `targets/allwinner_e906` are compiled for this core, never
+  message box, RPMsg, trace, UART and I2C sources in `targets/allwinner_e906` are compiled for this core, never
   copied, and their `[SPEC-E906-*]` requirements hold here. What differs between the chips is in
   `targets/allwinner_e906/include/hal/soc.hpp`. This directory holds only what cannot be shared: startup and
   trap entry (register file), atomics, linker script, SPI, port table.
@@ -54,10 +54,12 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
   | S_SPI (IMU) | - | 38 | direct |
   | Message box | - | 39 | direct (`CPUS_MBOX_READ`) |
   | UART4 (GPS) | 38 | 54 | `INTC_CONFIG_REG0` bit 6 |
+  | TWI7 (compass) | 50 | 56 | `INTC_CONFIG_REG0` bit 18 |
   | SPI2 (FPGA) | 58 | 57 | `INTC_CONFIG_REG0` bit 26 |
 
   The router is at `0x02056010`; GIC IRQ `g` is bit `(g-32) % 32` and arrives on line `54 + (g-32)/8`.
-* **Inferred**: UART4 = GIC 38 (UARTn = 34 + n), the bit order inside a router byte, the CLIC base
+* **From the vendor device tree**: UART4 = GIC 38, TWI7 = GIC 50.
+* **Inferred**: the bit order inside a router byte, the CLIC base
   `0xE0800000`, the timer registers and their 24 MHz rate. `e902_bringup_app` counts every line and prints
   the core cycles per timer second to check them.
 * **Verified by**: `e902-build-layout`
@@ -113,9 +115,11 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Verified by**: `e902-build-layout`
 * **Implementation Target**: `targets/allwinner_e906/src/msgbox.cpp`, `targets/allwinner_e906/src/rpmsg.cpp`
 
-### `[SPEC-E902-HAL-04]` What is refused
-* **Requirement**: I2C has no port (the overlay does not hold S_TWI2 yet): every request ends with an error,
-  never a false success.
-* **Verified by**: `e902-build-layout`
-* **Not implemented yet**: compass on S_TWI2
-* **Implementation Target**: `targets/allwinner_e902/src/ports.cpp`
+### `[SPEC-E902-HAL-03]` TWI7 (compass)
+* **Requirement**: the E906 I2C driver ([SPEC-E906-HAL-04]: interrupt per bus step, deadline, bus recovery) on
+  TWI7 `0x02517000`, header pins 3 (PJ23 SDA) and 5 (PJ22 SCK), mux function 6, 24 MHz input clock. An
+  application reaches it as bus 1, the header bus on the A5E too; I2C bridge requests from Linux use it.
+* **Constraint**: the bus recovery drives PJ22 and PJ23 through port J's data register, which has no set/clear.
+  No Linux driver may drive a port J GPIO while this firmware runs.
+* **Verified by**: `host-tests` (`sim/test_e906_twi.cpp`, built for both chips), `e902-build-layout`
+* **Implementation Target**: `targets/allwinner_e906/src/i2c.cpp`, `targets/allwinner_e906/include/hal/engine_i2c.hpp`, `targets/allwinner_e902/src/ports.cpp`
