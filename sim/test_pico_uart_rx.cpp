@@ -285,6 +285,21 @@ void test_one_consumer() {
 }
 
 // A baud change while a read waits: the read still ends with the next frame.
+// set_baud_rate(): the new rate; masks, a waiting read and bytes already received stay
+void test_baud_change() {
+    const int before = g.done;
+    auto t = reader(400, 0);
+    t.resume();
+    const auto f = make_frame(20);
+    send(std::vector<uint8_t>(f.begin(), f.begin() + 10));
+    CHECK(dut.set_baud_rate(9600) && model::uart.baud == 9600);
+    CHECK(!dut.set_baud_rate(0) && model::uart.baud == 9600);
+    send(std::vector<uint8_t>(f.begin() + 10, f.end()));
+    end_frame();
+    pump();
+    CHECK(g.done == before + 1 && g.bytes == f);
+}
+
 void test_init_while_waiting() {
     const int before = g.done;
     auto t = reader(400, 0);
@@ -367,6 +382,7 @@ void test_gps() {
 } // namespace
 
 int main() {
+    CHECK(!PicoUart{}.set_baud_rate(9600));   // before init(): refused, not a silent success
     test_polled();                  // first: before a coroutine claims the ring
     test_split_frame();
     test_every_length_and_wrap();
@@ -377,6 +393,7 @@ int main() {
     test_deadline();
     test_one_consumer();
     test_init_while_waiting();
+    test_baud_change();
     test_transmit();
     test_gps();
     std::printf("test_pico_uart_rx: all checks passed (%d reads, %u interrupts)\n", g.done, model::nvic.taken);

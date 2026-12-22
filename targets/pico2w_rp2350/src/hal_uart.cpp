@@ -68,6 +68,19 @@ void PicoUart::init(uint32_t baudrate) {
 #endif
 }
 
+// @impl [SPEC-PICO-HAL-05] targets/pico2w_rp2350/SPECIFICATION.md (baud change)
+bool PicoUart::set_baud_rate(uint32_t baudrate) {
+    if (baudrate == 0) return false;
+#ifdef PICO_ON_DEVICE
+    if (g_active_uart_instance != this) return false;   // init() has not run
+    InterruptGuard lock;
+    (void)uart_set_baudrate(uart0, baudrate);   // divisors and LCR_H only: masks, FIFOs and ring stay
+    return true;
+#else
+    return true;
+#endif
+}
+
 // @impl [SPEC-PICO-HAL-01] targets/pico2w_rp2350/SPECIFICATION.md (UART send queue)
 bool PicoUart::queue_byte(uint8_t ch) noexcept {
 #ifdef PICO_ON_DEVICE

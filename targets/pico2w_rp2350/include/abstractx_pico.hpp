@@ -64,6 +64,7 @@ public:
     PicoUart() noexcept { ring_.set_deadline_hook(&PicoUart::arm_deadline, this); }
 
     void init(uint32_t baudrate) override;
+    bool set_baud_rate(uint32_t baudrate) override;
     void write_byte(uint8_t ch) override;
     void puts(const char* str) override;
     size_t write(std::span<const uint8_t> buffer) override;

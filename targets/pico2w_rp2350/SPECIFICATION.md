@@ -383,8 +383,11 @@ The Pico side of `[SPEC-HAL-10]`.
   `deadline_from_isr()`: interrupt context, as `post_from_isr()` requires (`[SPEC-ARCH-16]`), and never at
   the same time as the receive path. With no SDK alarm free, the deadline ends the read at the first
   `step()` after it.
-* **Not yet covered**: not run on hardware; no receive DMA; `set_baud_rate()` is still the base class
-  default, which changes nothing (use `init()`).
+* **Requirement (baud change, 2026-12-22)**: `set_baud_rate()` changes the rate of a UART that `init()` has
+  started and nothing else: interrupts, FIFO levels, the ring and a waiting read stay. Before `init()`
+  and for 0 it returns false. Bytes still being sent are damaged: wait for the line first. Until this
+  date it was the base class default, which returned true and changed nothing.
+* **Not yet covered**: not run on hardware; no receive DMA.
 * **Refines**: `[SPEC-HAL-10]`
 * **Method**: `Test`
 * **Verified by**: `host-tests` (`sim/test_pico_uart_rx.cpp`: the real `hal_uart.cpp` against a PL011 and SDK

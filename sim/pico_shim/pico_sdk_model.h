@@ -183,6 +183,10 @@ inline uint uart_init(uart_inst_t*, uint baud) {   // resets the block: FIFOs, m
     pico_model::uart.baud = baud;
     return baud;
 }
+inline uint uart_set_baudrate(uart_inst_t*, uint baud) {   // divisors only
+    pico_model::uart.baud = baud;
+    return baud;
+}
 inline void uart_set_hw_flow(uart_inst_t*, bool, bool) {}
 inline void uart_set_format(uart_inst_t*, uint, uint, uart_parity_t) {}
 inline void uart_set_fifo_enabled(uart_inst_t*, bool) {}

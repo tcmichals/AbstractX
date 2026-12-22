@@ -4650,3 +4650,10 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
   drivers in `applib/` are prototypes. Everything else here points to section 14.
 * `process-gap`: AGENTS.md called the `applib/` drivers "reusable" and other pages called them
   production drivers, so AI sessions went against the decision more than once. Text and comments only.
+
+## [2026-12-22] - Pico 2 W: set_baud_rate() changes the baud rate
+
+* `[SPEC-PICO-HAL-05]`: it was the base class default, which returned true and did nothing. A GPS driver
+  that looks for its receiver at several rates stayed at the first one. It now sets the divisors and
+  leaves the interrupts, the ring and a waiting read alone; before `init()` it returns false.
+* Tested against the SDK model in `sim/pico_shim` only, no board run.
