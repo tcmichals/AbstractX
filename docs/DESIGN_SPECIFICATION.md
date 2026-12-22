@@ -17,7 +17,7 @@ Each requirement carries a unique **Design ID (`[SPEC-*]`)** that is directly re
 * **Submit Failure**: When `submit_request()` fails, the awaiter MUST set a `QueueFull` status and return `false` from `await_suspend()`. It MUST NOT call `handle.resume()` inline.
 * **Lost Wake-ups**: A failed `Dispatcher::post()`/`push()` means a coroutine will never resume. Every failure MUST be counted in `Dispatcher::dropped_resumes()`, which must stay 0 in a healthy system. `Dispatcher::post()` and `Dispatcher::has_pending_resumes()` MUST always use the `InterruptLock`-guarded queue operations (`queue_.push()`, `!queue_.empty()`) even on single-core bare-metal targets: `InterruptLock` saves and restores interrupt state (`csrrc` / `PRIMASK`), so calling `post()` from an ISR keeps interrupts masked while calling `post()` from non-ISR context masks interrupts against preempting ISRs.
 * **Cross-core lock (SMP, 2026-10-28)**: on a bare-metal target where both cores touch the same
-  domain queue (Pico 2 W: Core 0 I/O processor and ISRs, Core 1 coroutine engine; ESP32-P4),
+  domain queue (Pico 2 W: Core 1 runs the coroutines, I/O processor and ISRs, and Core 0, which runs Wi-Fi, may post to it; ESP32-P4),
   `InterruptLock` masks the local core's interrupts **and** holds one spinlock shared by the cores,
   with the nesting depth and saved interrupt state kept **per core** (indexed by the core id). The
   `_from_isr` paths of `MpscRingBuffer` and `Dispatcher::post()` take the same lock there (an ISR on
@@ -374,7 +374,7 @@ sequenceDiagram
 * **Goal**: fast, low-jitter data movement on every target.
 * **Requirement**: Data MUST NOT be copied between the code that produces it and the transport that moves it (DMA engine, RPMsg/vring, network stack, shared-memory ring). The producer writes directly into the buffer the transport will send, obtained from the transport (`acquire` → fill in place → `commit`), and the receiver consumes it in place.
 * **Architecture-specific**: *how* a target meets this differs per board and processor, and MUST be specified in that target's `SPECIFICATION.md` before it is implemented. Every target spec MUST state, per data path, where the buffer comes from, what `commit` does, and how many copies remain on the device (target: 0). Copies made by a host OS kernel outside AbstractX (e.g. Linux `sendto()`) are allowed and must be stated.
-* **Current instances**: trace and telemetry `[SPEC-TRACE-07]` → `[SPEC-E906-IPC-04]` (RPMsg buffers in SRAM), `[SPEC-PICO-TRACE-01]` and `[SPEC-ESP32P4-TRACE-01]` (lwIP `PBUF_POOL` pbufs).
+* **Current instances**: trace and telemetry `[SPEC-TRACE-07]` → `[SPEC-E906-IPC-04]` (RPMsg buffers in SRAM), `[SPEC-PICO-CORE-01]` (Core 1 frame ring slots, sent by Core 0 as `PBUF_REF` pbufs) and `[SPEC-ESP32P4-TRACE-01]` (lwIP `PBUF_POOL` pbufs).
 * **Review**: SpecTrace treats an added `memcpy`/copy loop on a data path, or a target spec without its zero-copy mapping, as an invariant violation.
 * **Verified by**: `host-tests` (`sim/test_trace_zero_copy.cpp`, `sim/test_e906_rpmsg_endpoints.cpp`: pointer identity)
 * **Implementation Target**: per-target transports (`targets/*/`), `include/abstractx/trace/`
@@ -1271,7 +1271,7 @@ said no target implemented anything; that was out of date.
 |---|---|---|---|
 | Allwinner E906 (T527) | no (plain transfers by DMA) | yes (`E906I2c`: messages, bus recovery) | yes (circular DMA) |
 | Allwinner E902 (A733) | yes (segments, dual lane; interrupt driven) | yes (same driver as the E906) | yes (DMA after the start-up test, else interrupt) |
-| Pico 2 W | no | no | no (so `UbloxGps` gets no bytes there) |
+| Pico 2 W | no | no | yes (receive interrupt, [SPEC-PICO-HAL-05]; not run on a board) |
 | Linux / Zynq | no | yes (`I2C_RDWR`, up to 16 messages) | yes (reader thread) |
 | ESP32-P4 | stub target, no drivers | stub | stub |
 
@@ -1420,14 +1420,14 @@ said no target implemented anything; that was out of date.
   3. `commit(span, used_bytes)` → the transport sends exactly that memory (no copy) and takes ownership until the hardware or remote side releases it.
   4. If `acquire` returns empty, events are counted as discarded (`CtfPacketHeader::events_discarded`) and the engine retries `acquire` on the next event or flush. It never blocks and never overwrites a committed buffer.
 * **Packet size** is the transport's buffer capacity, reported by the transport (for example 496 B of RPMsg payload on the E906); `BufferProfile` (`[SPEC-TRACE-06]`) applies only to the static-pool transport.
-* **Static Pool Elision on Zero-Copy Platforms**: When the platform provides a native zero-copy transport (`hal::platform_trace_transport() != nullptr`, e.g. E906 RPMsg in on-chip SRAM `[SPEC-E906-IPC-04]` or Pico 2 W `PBUF_POOL` `[SPEC-PICO-TRACE-01]`), the trace engine (`g_tracer`) MUST NOT allocate the fallback static pool (`StaticPoolTraceTransport`). The static pool is only allocated when the platform has no transport of its own (`ABSTRACTX_STATIC_TRACE_PACKETS > 0`, default 2 on Linux/SITL).
+* **Static Pool Elision on Zero-Copy Platforms**: When the platform provides a native zero-copy transport (`hal::platform_trace_transport() != nullptr`, e.g. E906 RPMsg in on-chip SRAM `[SPEC-E906-IPC-04]` or the Pico 2 W frame ring `[SPEC-PICO-CORE-01]`), the trace engine (`g_tracer`) MUST NOT allocate the fallback static pool (`StaticPoolTraceTransport`). The static pool is only allocated when the platform has no transport of its own (`ABSTRACTX_STATIC_TRACE_PACKETS > 0`, default 2 on Linux/SITL).
 * **Per-target transport**:
 
   | Target | Packet buffer comes from | `commit` does | Copies on the device |
   | :--- | :--- | :--- | :--- |
   | XuanTie E906 (Cubie A5E) | a free RPMsg buffer from Linux's RX vring, in on-chip SRAM (`[SPEC-E906-IPC-04]`) | used-ring entry + message box kick | 0 |
-  | Pico 2 W (RP2350) | an lwIP `PBUF_POOL` pbuf from the static memp pool (`PBUF_POOL_BUFSIZE` ≥ packet + UDP/IP/link headers, so the payload is one contiguous pbuf) | `pbuf_realloc` to `used_bytes`, `udp_sendto`, `pbuf_free` | 0 |
-  | ESP32-P4 | same lwIP `PBUF_POOL` scheme (ESP-IDF lwIP raw API) | same | 0 |
+  | Pico 2 W (RP2350), Wi-Fi on | a slot of the Core 1 to Core 0 trace frame ring (`FrameRing<1024, 8>`, `[SPEC-PICO-CORE-01]`) | publishes the slot and wakes Core 0, which sends it as a `PBUF_REF` pbuf with `udp_sendto` and then releases the slot | 0 (lwIP copies `PBUF_REF` data only if it has to queue it) |
+  | ESP32-P4 | an lwIP `PBUF_POOL` pbuf from the static memp pool (ESP-IDF lwIP raw API; `PBUF_POOL_BUFSIZE` ≥ packet + UDP/IP/link headers, so the payload is one contiguous pbuf) | `pbuf_realloc` to `used_bytes`, `udp_sendto`, `pbuf_free` | 0 |
   | Linux / SITL | static pool (`BufferProfile`) | `sendto()` / `write()` | 0 in AbstractX (the kernel copies) |
 
 * **Heap rule**: transports MUST use static pools (RPMsg vring buffers, lwIP `memp` pools); `PBUF_RAM` (lwIP heap) is not allowed (`[SPEC-ARCH-02]`).

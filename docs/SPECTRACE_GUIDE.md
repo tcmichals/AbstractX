@@ -27,7 +27,7 @@ time**. It has five parts and one loop:
 | **Requirements** | *What* must be true and *why* | `*SPECIFICATION.md`, one `[SPEC-*]` section each | Requirement store |
 | **Skills** | *How* something is checked, measured, reviewed or done | `.agents/skills/<name>/` | Skill registry |
 | **Trace links** | *Which* code implements / verifies which requirement | `@impl` / `@verifies` tags, `Verified by:` lines | Trace index |
-| **Evidence** | *That* a skill ran, on which commit, with what result | `docs/verification/evidence/ledger.jsonl` | Evidence ledger |
+| **Evidence** | *That* a skill ran, on which commit, with what result | `docs/verification/evidence/<YYYY-MM>/<host>.jsonl` | Evidence ledger |
 | **Context builder** | *What* a reviewer needs for this change | `spectrace --changes --prompt` | Context builder |
 
 **The feedback loop** connects them: a change or a failure is detected, recorded,
@@ -139,7 +139,8 @@ stayed hidden until 2026-10-14).
 
 ## 4. Evidence ledger (the database)
 
-One JSON object per line in `docs/verification/evidence/ledger.jsonl`, appended
+One JSON object per line in `docs/verification/evidence/<YYYY-MM>/<host>.jsonl`
+(one file per month and machine, `tools/trac_lib/ledger.py`), appended
 by skill runners, committed with the change it proves:
 
 ```json

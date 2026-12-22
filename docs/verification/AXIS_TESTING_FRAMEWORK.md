@@ -6,12 +6,12 @@ This document is the **canonical reference** for how to write, structure, and ex
 
 ## Testing Philosophy
 
-AbstractX follows a **"Tested, Not Guessed At"** methodology. Every module must survive a hostile simulation environment before it can be integrated. The project provides two reusable Python libraries that enforce this:
+AbstractX follows a **"Tested, Not Guessed At"** methodology. Every module must survive a hostile simulation environment before it can be integrated. The project provides one reusable Python library that enforces this (a second one was removed):
 
 | Library | File | Purpose |
 |---|---|---|
 | `ASP_AXIS_Driver` / `ASP_AXIS_Monitor` | `sim/cocotb/asp_axis_tester.py` | Isolated AXIS unit testing with randomized backpressure torture |
-| `AbstractX_VIP` | `sim/cocotb/asp_e2e_vip.py` | Full E2E integration testing through physical SPI pin emulation |
+| `AbstractX_VIP` | removed 2026-10-23 (was `asp_e2e_vip.py`) | See the note in Part 2 |
 
 ---
 
@@ -136,7 +136,7 @@ add_cocotb_test(sim-test-my-filter asp_my_filter test_asp_my_filter_cocotb)
 
 ## Part 2: End-to-End (E2E) Integration Testing
 
-> **Replaced (2026-10-23).** `sim/cocotb/asp_e2e_vip.py` (`AbstractX_VIP`) and its testbench `test_asp_top_cocotb.py` drove a single-lane `spi_mosi` pin that `asp_top` no longer has after the Dual-SPI change; they failed and were removed. End-to-end coverage is now `sim/cocotb/test_asp_tlp_64b_cocotb.py` (ctest `sim-test-tlp64-top`), which drives 64-byte TLPs over Dual-SPI into `asp_top`. The text below describes the removed flow and is kept for history.
+> **Replaced (2026-10-23).** `sim/cocotb/asp_e2e_vip.py` (`AbstractX_VIP`) and its testbench `test_asp_top_cocotb.py` drove a single-lane `spi_mosi` pin that `asp_top` no longer has after the Dual-SPI change; they failed and were removed. End-to-end coverage is now `sim/cocotb/test_asp_top_pio_cocotb.py` (ctest `rtl_sim-test-tlp64-top`), which drives 64-byte TLPs over Dual-SPI into `asp_top`. The text below describes the removed flow and is kept for history.
 
 
 ### When to Use
@@ -230,7 +230,7 @@ Before marking any AXIS IP module as "verified", the developer must confirm:
 | 5 | `tlast` framing is **cycle-accurate** (no early/late assertion) | `ASP_AXIS_Monitor` |
 | 6 | Module compiles **warning-free** under Verilator strict mode | `make sim-test-<name>` |
 | 7 | Module registered in **CMake** and **Makefile** source maps | `sim/CMakeLists.txt`, `sim/cocotb/Makefile` |
-| 8 | If integrated into top-level, **E2E test passes** via `AbstractX_VIP` | `make sim-test-top` |
+| 8 | If integrated into top-level, **E2E test passes** on `asp_top` | `make sim-test-tlp64-top` |
 
 ---
 
@@ -241,9 +241,8 @@ Before marking any AXIS IP module as "verified", the developer must confirm:
 sim/
   cocotb/
     asp_axis_tester.py       # AXIS Driver + Monitor (unit tests)
-    asp_e2e_vip.py           # AbstractX VIP (E2E tests)
     test_asp_<module>_cocotb.py   # Per-module isolated testbench
-    test_asp_top_cocotb.py   # E2E integration testbench
+    test_asp_top_pio_cocotb.py    # E2E integration testbench (asp_top)
     Makefile                 # Verilator/cocotb runner with TOPLEVEL dispatch
   CMakeLists.txt             # CMake target registration
 ```
@@ -254,7 +253,7 @@ sim/
 | `make sim-test-reg-bank` | Isolated: SPI Register Bank |
 | `make sim-test-spi-frontend` | Isolated: SPI MAC Layer |
 | `make sim-test-axis-fifo` | Isolated: Generic AXIS FIFO |
-| `make sim-test-top` | E2E: Full pipeline through VIP |
+| `make sim-test-tlp64-top` | E2E: 64-byte TLPs over Dual-SPI into `asp_top` |
 | `make test-all` | Complete regression suite |
 | `make info` | Self-documenting target list |
 
@@ -270,11 +269,11 @@ In `sim/CMakeLists.txt`, register the target:
 add_cocotb_test(sim-test-my-module asp_my_module test_asp_my_module_cocotb)
 ```
 
-And append to **both** the `sim-test-all` DEPENDS list and the `docs/BUILD.md` manifest.
+`sim-test-all` picks up every registered suite. Add the test to the manifest in `docs/verification/BUILD.md`.
 
 ---
 
 ## Related Documentation
-- `docs/DESIGN_RULES.md` — Engineering invariants (Section 4: AXIS Test Methodology)
-- `docs/E2E_VERIFICATION.md` — VIP architecture and tunneling philosophy
-- `docs/BUILD.md` — Build system walkthrough and target manifest
+- `docs/tier1_vision/historical/DESIGN_RULES.md` — Engineering invariants (Section 4: AXIS Test Methodology)
+- `docs/verification/E2E_VERIFICATION.md` — VIP architecture and tunneling philosophy
+- `docs/verification/BUILD.md` — Build system walkthrough and target manifest

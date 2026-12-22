@@ -1,5 +1,10 @@
 # Raspberry Pi Pico 2 W Dual-Core Architecture Specification
 
+> **Superseded (2026-11-03)**: this document describes a plan (I/O, DMA and Wi-Fi on Core 0, coroutines on
+> Core 1, an SIO doorbell between them) that never ran. In the code Core 1 runs all of AbstractX, including the
+> drivers and their interrupts, and Core 0 runs only Wi-Fi: `[SPEC-ARCH-05]` in `docs/DESIGN_SPECIFICATION.md`
+> and `[SPEC-PICO-CORE-01]` in `targets/pico2w_rp2350/SPECIFICATION.md`. Kept as history.
+
 This document defines the **Asymmetric Multiprocessing (AMP)** architecture for the **Raspberry Pi Pico 2 W (RP2350 SoC)** in AbstractX and the INAV flight stack.
 
 ---

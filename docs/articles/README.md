@@ -16,7 +16,7 @@ sample, with no custom kernel driver. On the Zynq-7020 the accelerator is the pi
 Tang Nano and other small FPGAs it is fixed-function Wishbone cores from
 [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) (owner decision 2026-11-11: pio2 does not fit them).
 
-![AbstractX accelerator split: sensors and actuators are driven only by an I/O accelerator per platform (Pico 2 W core 0, an ESP32-P4 core, the XuanTie E906, pio2 on the Zynq, Wishbone cores on the Tang Nano), which hands results through rings to Core 1, the app core, Linux or the SPI-link host; only the E906 path is built and measured today](assets/abstractx-accelerator-split.svg)
+![AbstractX accelerator split: sensors and actuators are driven only by an I/O accelerator per platform (Pico 2 W core 1, an ESP32-P4 core, the XuanTie E906, pio2 on the Zynq, Wishbone cores on the Tang Nano), which hands results to the coroutines on the same core, the app core, Linux or the SPI-link host; only the E906 DRDY-to-DMA path is measured today](assets/abstractx-accelerator-split.svg)
 
 Today only the E906 path is built and measured (DRDY edge -> DMA started ~6 µs, edge -> consumer
 coroutine ~31 µs average, Part 6). Where an article uses Linux `spidev`, it is either bring-up

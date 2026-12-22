@@ -141,7 +141,7 @@ Expected diagnostic output on successful connection:
 [+] Scanning I2C bus 1 (Pins 3 & 5)...
   [ACK] Device detected at 0x0D (QMC5883L 3-Axis Electronic Compass)
   [ACK] Device detected at 0x42 (u-blox NEO-M8N DDC Port - 84 bytes in buffer)
-[+] Connected to /dev/ttyS2 at 9600 baud.
+[+] Connected to /dev/ttyAS3 at 9600 baud.
 [+] Seeding u-blox M8N configuration: Setting 5 Hz rate & enabling NAV-PVT...
 [1/10] FIX (9 Sats) | Lat: 37.774920°, Lon: -122.419410°, Alt: 18.4 m
 [2/10] FIX (9 Sats) | Lat: 37.774921°, Lon: -122.419412°, Alt: 18.5 m
@@ -157,16 +157,19 @@ REPL via RPMsg (`/dev/rpmsg0` or AbstractX Studio Tab 11):
 ```python
 >>> import abstractx
 
-# 1. Verify UART2 Peripheral Clock & Status (UART2_LSR at 0x02500814)
->>> lsr = abstractx.peek(0x02500814)
+# 1. Verify UART3 Peripheral Clock & Status (UART3_LSR at 0x02500C14)
+>>> lsr = abstractx.peek(0x02500C14)
 >>> print(f"Data Ready: {bool(lsr & 0x01)}")
 
-# 2. Drain incoming NMEA characters from FIFO (UART2_RBR at 0x02500800)
+# 2. Drain incoming NMEA characters from FIFO (UART3_RBR at 0x02500C00)
 >>> for _ in range(30):
-...     if abstractx.peek(0x02500814) & 0x01:
-...         print(chr(abstractx.peek(0x02500800) & 0xFF), end="")
+...     if abstractx.peek(0x02500C14) & 0x01:
+...         print(chr(abstractx.peek(0x02500C00) & 0xFF), end="")
 $GNGGA,123519,3746.4952,N...
 ```
+
+Step 2 finds data only while the UART3 driver is not receiving: its receive DMA empties the FIFO
+([SPEC-E906-HAL-02]).
 
 ---
 
@@ -174,7 +177,7 @@ $GNGGA,123519,3746.4952,N...
 
 In the compiled production flight binary (`gps_imu_app`), the GPS pipeline runs autonomously with zero dynamic heap:
 
-1. **Lock-Free Ingestion**: `fc::hal::Uart2` receives streaming bytes via circular ring buffer.
+1. **Lock-Free Ingestion**: `E906Uart` on UART3 (`targets/allwinner_e906/src/uart.cpp`) receives streaming bytes by circular DMA.
 2. **Primary-Paced Channel**: `drivers::gps::UbloxGps` awaits incoming fixes without polling spins:
    ```cpp
    // apps/gps_imu_app/include/gps_imu_tasks.hpp
@@ -199,7 +202,7 @@ In the compiled production flight binary (`gps_imu_app`), the GPS pipeline runs 
 | Symptom | Probable Cause | Corrective Action |
 |---|---|---|
 | **Garbage characters in serial stream** | Baud rate mismatch | The factory default for u-blox NEO-M8N is **9600 baud**. If previously configured by ArduPilot/Betaflight, it may be at **38400** or **115200 baud**. Try testing with `--baud 9600`, `--baud 38400`, and `--baud 115200`. |
-| **No characters received at all** | TX/RX lines swapped | Swap Pin 11 and Pin 13 connections. Remember: SoC TX connects to GPS RX; SoC RX connects to GPS TX. |
+| **No characters received at all** | TX/RX lines swapped | Swap the Pin 16 and Pin 31 connections. Remember: SoC TX connects to GPS RX; SoC RX connects to GPS TX. |
 | **`i2cdetect` shows nothing on Bus 1** | Missing 3.3V pull-ups | Most GPS pucks include 4.7 kΩ pull-up resistors on the puck PCB. If using a raw breakout, verify SDA and SCL are pulled up to 3.3V. |
 | **Valid flag remains `0` / No Fix** | Indoor antenna attenuation | u-blox GPS receivers require a direct line of sight to the sky. Move the puck near a window or outdoors. The LED on the puck will begin blinking once a 3D fix is acquired. |
 | **Linux serial console dies when loading overlay** | Alias node collision | Verify `/aliases` includes `serial0 = "/soc/serial@2500000"`. |

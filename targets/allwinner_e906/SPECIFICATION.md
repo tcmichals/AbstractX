@@ -83,10 +83,11 @@ sequenceDiagram
   `WORK_MODE_REG` at `+0x248`), **not SRAM**. Nothing may be stored there.
 * **Coroutine Frame Pool Right-Sizing**: The static coroutine frame pool
   (`g_coro_static_frame_pool`) resides in `.bss` inside `SRAM_FAST`. The E906 build
-  configures `ABSTRACTX_CORO_POOL_SIZE = 4096` (4 KB), right-sized from the
-  measured high-water mark of the multi-rate `gps_imu_app` task set (3,136 B
-  measured + 25% headroom = 3,920 B, rounded to 4,096 B / +30.6% headroom),
-  freeing 56 KB of SRAM Space 0 compared to the 60 KB default.
+  configures `ABSTRACTX_CORO_POOL_SIZE = 6144` (6 KB; the E902 build too). The frames of
+  `gps_imu_app`, rounded to 64 B and all live at once, are 4,992 B on the E902 and 4,928 B on
+  the E906 (frame sizes read from the RV32 code, 2026-12-22; not a run on a board). It was
+  4 KB, from a measured 3,136 B, until the GPS receive path and the IMU supervisor
+  (`[SPEC-APP-13]`) were added. An exhausted pool traps, so a new task needs this sum again.
 * **Zero-Copy Trace Pool Elision**: Because the E906 provides a native zero-copy
   RPMsg trace transport (`RpmsgTraceTransport`, `[SPEC-E906-IPC-04]`, `[SPEC-TRACE-07]`)
   writing directly into host RPMsg buffers in SRAM Space 1, the fallback static trace buffer
@@ -184,8 +185,8 @@ sequenceDiagram
   prediction and BTB on; `DE`, `WA`, `WB` off.
 * **Rationale**:
   * SYSMAP hardwires on-chip SRAM as Normal Cacheable and nothing can mark a
-    region uncached (cubie-a5e `docs/TINA_ALLWINNER_COPROCESSOR_SOURCE_OF_TRUTH.md`
-    §10.3). With `DE = 1`, every E906 store that Linux or a DMA engine reads
+    region uncached (`docs/TINA_ALLWINNER_COPROCESSOR_SOURCE_OF_TRUTH.md` in the
+    [cubie-a5e](https://github.com/tcmichals/cubie-a5e) repository, §10.3). With `DE = 1`, every E906 store that Linux or a DMA engine reads
     (trace0, crash dump, telemetry ring, DMA buffers) would need `dcache.cpa`,
     and every buffer they write would need `dcache.iva`.
   * On-chip SRAM is zero-wait-state, so the D-cache buys little speed here,
@@ -794,6 +795,10 @@ and by `testFreeRTOS` (cubie-a5e, 2026-10-20). Numbers not in this table are not
      in SRAM. Therefore `E906Uart::dma_sync(end_of_frame)` subtracts `kDmaBufBytes` when `pkg_bytes` is
      one buffer ahead of `DMA_CUR_DEST_REG`, and only includes partial-LLI `ahead` bytes when
      `end_of_frame` is true (`IIR = 0x0C` or `UART_RFL == 0` with the UART RX FIFO drained).
+* **Open (register offset, 2026-12-22)**: the T527 and A733 manuals put `UART_DMA_REQ_EN` at `0x8C` (reset
+  value 3: RX and TX requests on, timeout bit off) and name `0xB4` `UART_DBG_DLH`. The driver writes `0xB4`
+  (`kDmaReqEn`, `include/hal/uart.hpp`). The E906 board tests pass with it. Which register takes effect is not
+  known until both are read back on the A5E (`engineering_log.md`, 2026-12-22, E902 GPS UART entry).
 * **Requirement (overrun)**: if the DMA laps a buffer the reader has not released (detected with
   `DMAC_PKG_NUM_REG`, +0x130 + N*0x40), the overwritten bytes are counted as dropped, never
   delivered as data. UART line errors (overrun, framing, parity, break) are taken from the
@@ -1034,7 +1039,7 @@ and by `testFreeRTOS` (cubie-a5e, 2026-10-20). Numbers not in this table are not
 | `[SPEC-E906-ARCH-01]` | E906 RV32IMAFC Core (No MMU, Single-Precision FPU) | `bsp/startup.S` |
 | `[SPEC-E906-ARCH-02]` | Hardwired ASIC SYSMAP PMAs | `include/memory_map.h` |
 | `[SPEC-E906-MEM-01]`  | Dedicated MCU SRAM (Zero TCM) | `bsp/e906_sram.ld` |
-| `[SPEC-E906-MEM-02]`  | Control & Data Plane SRAM Split | `dram_spsc_protocol.h` |
+| `[SPEC-E906-MEM-02]`  | Control & Data Plane SRAM Split | `bsp/e906_ddr.ld` |
 | `[SPEC-E906-CACHE-01]`| THEADISAEE Vendor Opcode Unlock | `bsp/startup.S` |
 | `[SPEC-E906-CACHE-02]`| I-Cache On, D-Cache Off (`0x1031`) | `bsp/startup.S` |
 | `[SPEC-E906-CACHE-03]`| Tina SDK Machine Opcodes | `src/pmp.cpp` |

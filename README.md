@@ -37,7 +37,7 @@ the sensor buses entirely ([`[SPEC-ARCH-14]`](docs/DESIGN_SPECIFICATION.md)):
   FPGAs, so every other FPGA target (Tang Nano 9K / 20K) uses fixed-function peripheral cores on a
   Wishbone bus, in the separate repository [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga).
 
-![AbstractX accelerator split: sensors and actuators are driven only by an I/O accelerator per platform (Pico 2 W core 0, an ESP32-P4 core, the XuanTie E906, pio2 on the Zynq, Wishbone cores on the Tang Nano), which hands results through rings to Core 1, the app core, Linux or the SPI-link host; only the E906 path is built and measured today](docs/articles/assets/abstractx-accelerator-split.svg)
+![AbstractX accelerator split: sensors and actuators are driven only by an I/O accelerator per platform (Pico 2 W core 1, an ESP32-P4 core, the XuanTie E906, pio2 on the Zynq, Wishbone cores on the Tang Nano), which hands results to the coroutines on the same core, the app core, Linux or the SPI-link host; only the E906 DRDY-to-DMA path is measured today](docs/articles/assets/abstractx-accelerator-split.svg)
 
 **Status (2026-10-30)**: the E906 path is built and measured on the Cubie A5E (DRDY edge -> DMA
 started ~6 µs, edge -> consumer coroutine ~31 µs average, 10,000 samples at 1 kHz,
@@ -245,7 +245,7 @@ Write your application once against `abstractx::` and deploy it across microcont
 
 | Silicon Target | Architecture | I/O accelerator (owns the buses) | Results to | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Raspberry Pi Pico 2 W** | Dual Cortex-M33 @ 150 MHz | Core 0 + PIO + DMA | Core 1 coroutines | core split specified, Core 1 not launched yet |
+| **Raspberry Pi Pico 2 W** | Dual Cortex-M33 @ 150 MHz | Core 1 drivers + DMA + interrupts | Core 1 coroutines; Core 0 runs only Wi-Fi | core split run on the board 2026-11-03 (`engineering_log.md`); DRDY auto-DMA delivers no samples yet (`TODO.md`) |
 | [**Radxa Cubie A5E**](https://github.com/tcmichals/cubie-a5e) | Cortex-A55 + XuanTie E906 | E906 + DMA | Linux over RPMsg | built; DRDY edge -> DMA ~6 µs measured |
 | **Espressif ESP32-P4** | Dual RISC-V @ 400 MHz | one core + GDMA | the other core | stub, no back end yet |
 | **QMTech Zynq-7020** | Cortex-A9 + FPGA | pio2 (PIO + DMA) + RT A9 core | Linux over UIO rings | specified, not built |

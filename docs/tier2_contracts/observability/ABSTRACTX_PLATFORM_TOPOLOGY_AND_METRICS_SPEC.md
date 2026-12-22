@@ -15,7 +15,7 @@ Embedded, robotic, and avionics flight stacks must deploy across wildly heteroge
 2. **Heterogeneous Linux Host + XuanTie E906 Co-Processor**: Allwinner A5E / A7A (ARM64 host running Linux + 32-bit RISC-V E906 real-time coprocessor connected via Shared SRAM and `sun6i-msgbox` doorbells).
 3. **Linux Host + XuanTie E906 + Tang Primer 20K FPGA**: High-speed PCIe or SPI switch fabric connecting host and coprocessor to FPGA-synthesized hardware accelerators (IMU Auto-DMA, DShot 4-CH, NeoPixel, PWM).
 4. **Linux Host + Direct FPGA Switch Fabric**: Host connects directly over PCIe Gen2/Gen3 or SPI DMA to the FPGA switch fabric with zero coprocessor MCU.
-5. **Dual-Core Asymmetric Microcontroller**: Raspberry Pi Pico 2 W (Dual RP2350 RISC-V/Cortex-M33 cores with Core 0 running the I/O processor + CYW43439 Wi-Fi and Core 1 running the cooperative C++20 coroutine loop).
+5. **Dual-Core Asymmetric Microcontroller**: Raspberry Pi Pico 2 W (Dual RP2350 RISC-V/Cortex-M33 cores with Core 0 running only CYW43439 Wi-Fi and Core 1 running the I/O processor and the cooperative C++20 coroutine loop).
 6. **Dual-Core Microcontroller with RTOS**: Espressif ESP32-P4 / ESP32 running FreeRTOS tasks (Wi-Fi/BT, networking) alongside the AbstractX coroutine engine.
 
 ### The Problem

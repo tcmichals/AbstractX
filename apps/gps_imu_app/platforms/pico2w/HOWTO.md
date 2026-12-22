@@ -4,62 +4,64 @@ This guide provides step-by-step instructions for building, flashing, debugging 
 
 ---
 
-## 1. Platform Architecture: Dual-Core ioProcessor Model
+## 1. Platform Architecture: AbstractX on Core 1, Wi-Fi on Core 0
 
-On the Pico 2 W, `gps_imu_app` executes across both ARM Cortex-M33 cores using AbstractX's zero-blocking architecture:
+With Wi-Fi on (the default), the application, the coroutines, the I/O processor, the bus drivers and their
+interrupts all run on Core 1. Core 0 runs only Wi-Fi and sends the finished frames over UDP
+([SPEC-PICO-CORE-01], `targets/pico2w_rp2350/src/hal_platform.cpp`):
 
 ```mermaid
 graph TD
-    subgraph Core0["Core 0: I/O & Networking Domain (PicoIoProcessor)"]
-        C0_Loop["PicoIoProcessor Event Loop"]
-        C0_SPI["SPI1 Master + Full-Duplex DMA (ICM-42688-P)"]
-        C0_I2C["I2C0 Master (QMC5883L Compass)"]
-        C0_UART["UART0 Driver (U-Blox GPS)"]
-        C0_WiFi["CYW43439 Wi-Fi Service (UDP Telemetry :9870)"]
-        C0_Doorbell["SIO Doorbell IRQ Handler"]
-        C0_Loop --> C0_SPI
-        C0_Loop --> C0_I2C
-        C0_Loop --> C0_UART
-        C0_Loop --> C0_WiFi
-        C0_Doorbell --> C0_Loop
-    end
-
-    subgraph Core1["Core 1: Coroutine Flight Domain"]
+    subgraph Core1["Core 1: AbstractX"]
         C1_Sched["C++20 Coroutine Dispatcher (abstractx::step())"]
-        C1_IMU["imu_producer_task (8 kHz DMA Ingestion)"]
-        C1_MAG["mag_producer_task (50 Hz I2C Ingestion)"]
-        C1_GPS["gps_producer_task (10 Hz Navigation)"]
+        C1_IO["PicoIoProcessor (requests, completions, Auto-DMA)"]
+        C1_SPI["SPI1 Master + Full-Duplex DMA (ICM-42688-P)"]
+        C1_I2C["I2C0 Master (QMC5883L Compass)"]
+        C1_UART["UART0 Driver (U-Blox GPS)"]
+        C1_IMU["imu_producer_task"]
+        C1_MAG["mag_producer_task"]
+        C1_GPS["gps_producer_task"]
         C1_FUSION["sensor_fusion_task (Mahony AHRS & Mixer)"]
+        C1_EGRESS["telemetry_egress_task"]
         C1_Sched --> C1_IMU
         C1_Sched --> C1_MAG
         C1_Sched --> C1_GPS
         C1_Sched --> C1_FUSION
+        C1_Sched --> C1_EGRESS
+        C1_Sched --> C1_IO
+        C1_IO --> C1_SPI
+        C1_IMU --> C1_SPI
+        C1_MAG --> C1_I2C
+        C1_GPS --> C1_UART
     end
 
-    subgraph SRAM["Banked SRAM (520 KB)"]
-        TxRing["g_tx_ring (SpscTlpRing&lt;64&gt;)<br/>Core 1 -> Core 0 (IOCTL / Requests)"]
-        RxRing["g_sensor_ring (SpscTlpRing&lt;64&gt;)<br/>Core 0 -> Core 1 (Completions & Auto DMA_Stream)"]
-        TelemRing["g_telemetry_ring (SpscTlpRing&lt;64&gt;)<br/>Core 1 -> Core 0 (Telemetry Frames)"]
+    subgraph SRAM["Core 1 -> Core 0 frame rings (SRAM)"]
+        TraceRing["g_trace_ring (FrameRing&lt;1024, 8&gt;)"]
+        TelemRing["g_telemetry_ring_out (FrameRing&lt;128, 32&gt;)"]
     end
 
-    C1_FUSION -->|Pushes Requests| TxRing
-    TxRing -->|Pops Requests| C0_Loop
-    C0_SPI -->|Pushes Completions & Streams| RxRing
-    C0_I2C -->|Pushes Completions| RxRing
-    C0_UART -->|Pushes Completions| RxRing
-    RxRing -->|Pops TLPs & Resumes Coroutines| C1_Sched
+    subgraph Core0["Core 0: Wi-Fi only"]
+        C0_Loop["network_core_loop() (CYW43 poll, join state machine)"]
+        C0_UDP["lwIP udp_sendto, PBUF_REF (:9870)"]
+        C0_Loop --> C0_UDP
+    end
 
-    C1_FUSION -->|Pushes Telemetry TLPs| TelemRing
-    TelemRing -->|Pops & Broadcasts UDP| C0_WiFi
+    C1_Sched -->|Trace packets, filled in place| TraceRing
+    C1_EGRESS -->|Telemetry frames| TelemRing
+    TraceRing --> C0_Loop
+    TelemRing --> C0_Loop
 
     classDef c0 fill:#0f172a,stroke:#3b82f6,stroke-width:2px,color:#ffffff;
     classDef c1 fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#ffffff;
     classDef sram fill:#14532d,stroke:#22c55e,stroke-width:2px,color:#ffffff;
 
-    class C0_Loop,C0_SPI,C0_I2C,C0_UART,C0_WiFi,C0_Doorbell c0;
-    class C1_Sched,C1_IMU,C1_MAG,C1_GPS,C1_FUSION c1;
-    class TxRing,RxRing,TelemRing sram;
+    class C0_Loop,C0_UDP c0;
+    class C1_Sched,C1_IO,C1_SPI,C1_I2C,C1_UART,C1_IMU,C1_MAG,C1_GPS,C1_FUSION,C1_EGRESS c1;
+    class TraceRing,TelemRing sram;
 ```
+
+With Wi-Fi off (`ABSTRACTX_PICO_WIFI=OFF`, presets `pico2w-nowifi` and `pico2`) the application is a plain SDK
+program on Core 0 and there is no network ([SPEC-PICO-CFG-01]).
 
 ---
 
@@ -73,7 +75,7 @@ graph TD
 | | | `MOSI` | **GP11** | Pin 15 | Data In to Sensor |
 | | | `MISO` | **GP12** | Pin 16 | Data Out to Pico |
 | | | `CS_N` | **GP13** | Pin 17 | Active-Low Chip Select |
-| | **GPIO** | `DRDY` | **GP20** / **Pin 3** | Pin 26 / 3 | Rising Edge Interrupt (Auto-DMA) |
+| | **GPIO** | `DRDY` | **GP20** | Pin 26 | Rising Edge Interrupt (Auto-DMA) |
 | **QMC5883L** | **I2C0** | `SDA` | **GP4** | Pin 6 | 400 kHz Fast Mode |
 | | | `SCL` | **GP5** | Pin 7 | 400 kHz Fast Mode |
 | **U-Blox M10** | **UART0** | `TX` (Pico TX) | **GP0** | Pin 1 | Commands to GPS |
@@ -138,7 +140,7 @@ cmake --build build_pico2w -j$(nproc)
 1. Open AbstractX in VS Code.
 2. Select **"Pico 2 W: SWD Debug (Cortex-Debug)"** from the Run & Debug view (`Ctrl+Shift+D`).
 3. Press **`F5`**. VS Code will automatically compile `build_pico2w_debug`, flash the board via OpenOCD, and halt at `main()`.
-4. Inspect Coroutine execution on Core 1 and I/O DMA on Core 0 simultaneously.
+4. Inspect the coroutines, drivers and interrupts on Core 1 and the Wi-Fi loop on Core 0.
 
 ### Method 2: Command-Line SWD Flash
 ```bash

@@ -43,13 +43,13 @@ target_sources(abstractx_target_e906 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/n
 
 # Export default linker script (512K SRAM A3 + 1M DRAM carveout)
 set(E906_LDSCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/bsp/e906_ddr.ld" CACHE FILEPATH "E906 Linker Script")
-# Coroutine frame pool: right-sized for E906 from measured gps_imu_app high-water mark
-# (3,136 B + 25% headroom = 3,920 B -> 4,096 B / 4 KB) [SPEC-ARCH-02] [SPEC-E906-MEM-01]
+# Coroutine frame pool: gps_imu_app needs at most 4,992 B with every frame live at once
+# (sizes read from the RV32 code, 2026-12-22) + 23% -> 6 KB [SPEC-ARCH-02] [SPEC-E906-MEM-01]
 # Zero-copy RPMsg trace pool elision: 0 static fallback buffers [SPEC-TRACE-07] [SPEC-E906-IPC-04]
 # SPSC TLP ring capacity: right-sized to 8 entries to match 7-TLP RPMsg batch payload [SPEC-E906-MEM-01] [SPEC-E906-IPC-04]
 # @impl [SPEC-E906-MEM-01] [SPEC-E906-IPC-04] [SPEC-TRACE-07] targets/allwinner_e906/SPECIFICATION.md#spec-e906-mem-01
 if(NOT DEFINED ABSTRACTX_CORO_POOL_SIZE)
-    set(ABSTRACTX_CORO_POOL_SIZE 4096)
+    set(ABSTRACTX_CORO_POOL_SIZE 6144)
 endif()
 if(NOT DEFINED ABSTRACTX_TLP_RING_CAPACITY)
     set(ABSTRACTX_TLP_RING_CAPACITY 8)

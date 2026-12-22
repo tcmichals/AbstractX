@@ -28,7 +28,7 @@ flowchart LR
         VPU["H.264 Video Encoder<br/>(Cedrus)"]
         A55["Cortex-A55 Linux SBC<br/>inav-abstractx Core"]
         E906["XuanTie E906 RISC-V<br/>Real-Time Coprocessor"]
-        SPI_M["SPI Master Controller<br/>(/dev/spidev0.0 @ 50 MHz)"]
+        SPI_M["SPI Master Controller<br/>(SPI1, /dev/spidev1.0 @ 50 MHz)"]
         GPIO_IN["IRQ GPIO Pin<br/>Doorbell Interrupt Handler"]
         
         CAM --> A55
@@ -74,11 +74,11 @@ Connect the **Cubie A5E 40-pin GPIO header** directly to the **CYC1000 Arduino M
 
 | Signal Name | Cubie A5E Pin (40-Pin Header) | CYC1000 Package Pin | CYC1000 MKR Pin | Function |
 | :--- | :--- | :--- | :--- | :--- |
-| **`SPI_SCLK`** | **Pin 23** (`SPI0_CLK` / `PI0`) | **Pin M1** | **D8** | High-speed SPI clock (Up to 50 MHz) |
-| **`SPI_CS_N`** | **Pin 24** (`SPI0_CS` / `PI1`) | **Pin P1** | **D11** | Active-low chip select |
-| **`SPI_MOSI`** | **Pin 19** (`SPI0_MOSI` / `PI2`) | **Pin N2** | **D10** | Data 0 (Host OUT / FPGA IN) |
-| **`SPI_MISO`** | **Pin 21** (`SPI0_MISO` / `PI3`) | **Pin N1** | **D9** | Data 1 (Host IN / FPGA OUT) |
-| **`INT_REQ`**  | **Pin 22** (`GPIO` / `PI4`) | **Pin L2** | **D7** | Doorbell IRQ (FPGA $\to$ A5E) |
+| **`SPI_SCLK`** | **Pin 23** (`SPI1_CLK` / `PB12`) | **Pin M1** | **D8** | High-speed SPI clock (Up to 50 MHz) |
+| **`SPI_CS_N`** | **Pin 24** (`SPI1_CS0` / `PB11`) | **Pin P1** | **D11** | Active-low chip select |
+| **`SPI_MOSI`** | **Pin 19** (`SPI1_MOSI` / `PB13`) | **Pin N2** | **D10** | Data 0 (Host OUT / FPGA IN) |
+| **`SPI_MISO`** | **Pin 21** (`SPI1_MISO` / `PB14`) | **Pin N1** | **D9** | Data 1 (Host IN / FPGA OUT) |
+| **`INT_REQ`**  | **Pin 22** (`GPIO` / `PL13`) | **Pin L2** | **D7** | Doorbell IRQ (FPGA $\to$ A5E) |
 | **`GND`**      | **Pin 6, 9, or 14** (Ground) | **GND Pins** | **GND** | Common ground reference |
 | **`3.3V`**     | **Pin 1 or 17** (3.3V DC) | **VCC Pin** | **VCC** | Optional 3.3V supply (or USB powered)|
 
@@ -120,13 +120,13 @@ openFPGALoader -b cyc1000 -f build/cyc1000_abstractx.rbf
 * Observe onboard **LED 0 (Pin M6)**: It will blink steadily at **1.0 Hz**, confirming the FPGA clock and PLL are healthy.
 
 ### Step 3: Test from Cubie A5E Linux Host
-On the Cubie A5E Linux terminal, verify communication over `/dev/spidev0.0`:
+On the Cubie A5E Linux terminal, verify communication over `/dev/spidev1.0` (SPI1, `cubie-a5e-flight-stack-linux.dtso`):
 ```bash
 # Send 64-byte WHO_AM_I query:
 python3 -c '
 import spidev
 spi = spidev.SpiDev()
-spi.open(0, 0)
+spi.open(1, 0)
 spi.max_speed_hz = 25000000
 spi.mode = 0
 

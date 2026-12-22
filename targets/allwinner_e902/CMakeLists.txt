@@ -36,7 +36,7 @@ target_link_libraries(abstractx_target_e902 PUBLIC abstractx_core etl)
 target_sources(abstractx_target_e902 INTERFACE ${E906_DIR}/src/no_heap.cpp)
 
 if(NOT DEFINED ABSTRACTX_CORO_POOL_SIZE)
-    set(ABSTRACTX_CORO_POOL_SIZE 4096)
+    set(ABSTRACTX_CORO_POOL_SIZE 6144)   # as the E906: 4,992 B worst case
 endif()
 target_compile_definitions(abstractx_core PUBLIC
     ABSTRACTX_CORO_POOL_SIZE=${ABSTRACTX_CORO_POOL_SIZE}

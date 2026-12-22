@@ -32,6 +32,13 @@ inline MpscTlpRing<> g_tx_ring;        // Flight Controller / Host RPMsg -> I/O 
 inline MpscTlpRing<> g_sensor_ring;    // I/O Processor -> Flight Controller (Completions & Auto-DMA Stream TLPs)
 inline MpscTlpRing<> g_telemetry_ring; // Flight Controller -> Egress / RPMsg / Network (:9870)
 
+// Full telemetry ring: the packet is lost, and counted ([SPEC-APP-13]).
+// shared: main context only (producer coroutines write, flight_monitor_task reads)
+inline uint32_t g_telemetry_dropped = 0;
+inline void telemetry_push(const Tlp64& tlp) noexcept {
+    if (!g_telemetry_ring.push(tlp)) ++g_telemetry_dropped;
+}
+
 // Lock-free asynchronous coroutine channels for multi-rate sensor streaming
 // @impl [SPEC-APP-02] [SPEC-APP-03] [SPEC-ARCH-02] apps/gps_imu_app/SPECIFICATION.md#spec-app-02
 inline AsyncQueue<ImuSample, 32> g_imu_channel; // High rate (1 kHz - 8 kHz)
@@ -191,16 +198,59 @@ inline bool route_sensor_tlp(const Tlp64& tlp, uint32_t& seq) noexcept {
     const bool imu = tlp.wire.type == static_cast<uint8_t>(abstractx::TlpType::DmaStream) &&
                      tlp.tag() == 1 && static_cast<size_t>(tlp.wire.length_dw) * 4U >= 14U;
     if (!imu) {
-        g_telemetry_ring.push(tlp);
+        telemetry_push(tlp);
         return false;
     }
     ++seq;
     const auto raw = tlp.payload();
     g_imu_channel.try_push(detail_studio_tlp::decode_raw_imu_14b(raw.data(), tlp.wire.timestamp_ns / 1000ULL, seq));
-    g_telemetry_ring.push(detail_studio_tlp::make_imu_tlp_from_raw(
+    telemetry_push(detail_studio_tlp::make_imu_tlp_from_raw(
         raw.data(), static_cast<uint16_t>(seq), tlp.wire.timestamp_ns, 0x01));
     return true;
 }
+
+// IMU supervision ([SPEC-APP-13]): no new sample for kTimeoutUs is a fault; the IMU is then set up
+// again, at most once per kRetryUs, until samples return.
+// @impl [SPEC-APP-13] apps/gps_imu_app/SPECIFICATION.md
+class ImuHealth {
+public:
+    static constexpr uint64_t kTimeoutUs = 200'000;
+    static constexpr uint64_t kRetryUs = 1'000'000;
+
+    // Call regularly with the number of samples so far; true = set the IMU up again now.
+    bool check(uint32_t samples, uint64_t now_us) noexcept {
+        if (!started_ || samples != last_samples_) {
+            started_ = true;
+            last_samples_ = samples;
+            last_change_us_ = now_us;
+            fault_ = false;
+            return false;
+        }
+        if (now_us - last_change_us_ < kTimeoutUs) return false;
+        if (!fault_) {
+            fault_ = true;
+            ++faults_;
+        } else if (now_us - last_try_us_ < kRetryUs) {
+            return false;
+        }
+        last_try_us_ = now_us;
+        return true;
+    }
+    bool fault() const noexcept { return fault_; }
+    uint32_t faults() const noexcept { return faults_; }
+
+private:
+    uint32_t last_samples_{0};
+    uint64_t last_change_us_{0};
+    uint64_t last_try_us_{0};
+    uint32_t faults_{0};
+    bool     started_{false};
+    bool     fault_{false};
+};
+
+// shared: main context only (coroutines on one loop)
+inline ImuHealth g_imu_health;
+inline bool      g_imu_recovering = false;   // imu_supervisor_task owns the IMU: no polled reads
 
 // High-Rate IMU Task: Supports both hardware Auto-DMA (PI8 DRDY -> g_sensor_ring)
 // and Polled SPI (imu.next_sample_async()), selectable from AbstractX Studio!
@@ -214,7 +264,7 @@ inline Task<void> imu_producer_task(Icm42688p& imu) {
             got_auto = route_sensor_tlp(tlp, seq) || got_auto;
         }
         // @impl [SPEC-IMU-03] docs/DESIGN_SPECIFICATION.md (auto mode: one sample per DRDY edge, no polling)
-        if (got_auto || hal::get_target_io_processor().is_auto_mode(0)) {
+        if (got_auto || g_imu_recovering || hal::get_target_io_processor().is_auto_mode(0)) {
             co_await abstractx::step_async();
             continue;
         }
@@ -223,9 +273,29 @@ inline Task<void> imu_producer_task(Icm42688p& imu) {
         if (sample.valid) {
             ++seq;
             g_imu_channel.try_push(sample);
-            g_telemetry_ring.push(detail_studio_tlp::make_imu_tlp_from_sample(
+            telemetry_push(detail_studio_tlp::make_imu_tlp_from_sample(
                 sample, static_cast<uint16_t>(seq)));
         }
+    }
+}
+
+// Sets the IMU up again when its samples stop (reset, brown-out, lost interrupt setup).
+// Auto mode is off meanwhile, so an automatic read cannot get between the register writes.
+// @impl [SPEC-APP-13] apps/gps_imu_app/SPECIFICATION.md
+inline Task<void> imu_supervisor_task(Icm42688p& imu, hal::ITimer& timer, const AttitudeFilter& filter) {
+    auto& io = hal::get_target_io_processor();
+    while (true) {
+        co_await timer.sleep_ms_async(50);
+        if (!g_imu_health.check(filter.state().imu_updates, timer.get_time_us())) continue;
+        const bool was_auto = io.is_auto_mode(0);
+        g_imu_recovering = true;
+        if (was_auto) (void)io.set_auto_mode(0, false);
+        co_await timer.sleep_ms_async(2);   // let a read in flight finish
+        const bool ok = co_await imu.init_async();
+        if (was_auto) (void)io.set_auto_mode(0, true);
+        g_imu_recovering = false;
+        printf("[AbstractX] IMU fault %u: no samples, set up again: %s\n",
+               static_cast<unsigned>(g_imu_health.faults()), ok ? "OK" : "FAIL");
     }
 }
 
@@ -238,7 +308,7 @@ inline Task<void> mag_producer_task(Qmc5883l& mag, hal::ITimer& timer) {
         MagSample sample = co_await mag.read_sample_async();
         if (sample.valid) {
             g_mag_channel.try_push(sample);
-            g_telemetry_ring.push(detail_studio_tlp::make_mag_tlp(sample, ++seq));
+            telemetry_push(detail_studio_tlp::make_mag_tlp(sample, ++seq));
         }
     }
 }
@@ -252,7 +322,7 @@ inline Task<void> gps_producer_task(UbloxGps& gps) {
         fix.timestamp_us = hal::get_timer_driver().get_time_us();   // [SPEC-GPS-02]: the driver has no timer
         if (fix.valid) {
             g_gps_channel.try_push(fix);
-            g_telemetry_ring.push(detail_studio_tlp::make_gps_tlp(fix, ++seq));
+            telemetry_push(detail_studio_tlp::make_gps_tlp(fix, ++seq));
         }
     }
 }
@@ -311,7 +381,7 @@ inline Task<void> sensor_fusion_task(hal::ITimer& timer, AttitudeFilter& filter)
         seq++;
         if ((seq % 10) == 0) { // Telemetry decimation
             Tlp64 tlp = AttitudeFilter::to_tlp(filter.state());
-            g_telemetry_ring.push(tlp);
+            telemetry_push(tlp);
         }
     }
 }
@@ -328,7 +398,7 @@ inline Task<void> flight_monitor_task(hal::ITimer& timer, const AttitudeFilter& 
         count++;
 
         const auto& s = filter.state();
-        printf("[AbstractX AHRS #%u] Roll: %+5.1f° | Pitch: %+5.1f° | Yaw: %5.1f° (Mag: %5.1f°) | Alt: %5.1fm | Spd: %4.1f m/s | IMU: %u, Mag: %u, GPS: %u | Egress: %u pkts\n",
+        printf("[AbstractX AHRS #%u] Roll: %+5.1f° | Pitch: %+5.1f° | Yaw: %5.1f° (Mag: %5.1f°) | Alt: %5.1fm | Spd: %4.1f m/s | IMU: %u, Mag: %u, GPS: %u | Egress: %u pkts, %u lost | IMU %s\n",
                static_cast<unsigned>(count),
                s.roll_deg,
                s.pitch_deg,
@@ -339,7 +409,9 @@ inline Task<void> flight_monitor_task(hal::ITimer& timer, const AttitudeFilter& 
                static_cast<unsigned>(s.imu_updates),
                static_cast<unsigned>(s.mag_updates),
                static_cast<unsigned>(s.gps_updates),
-               static_cast<unsigned>(g_telemetry_ring.size()));
+               static_cast<unsigned>(g_telemetry_ring.size()),
+               static_cast<unsigned>(g_telemetry_dropped),
+               g_imu_health.fault() ? "FAULT" : "ok");
     }
 }
 
@@ -392,6 +464,7 @@ inline Task<void> app_main(int max_steps = 0) {
 
     // Spawn concurrent multi-rate producer and fusion tasks into AbstractX runtime
     abstractx::spawn(imu_producer_task(imu));
+    abstractx::spawn(imu_supervisor_task(imu, timer, filter));
     abstractx::spawn(mag_producer_task(mag, timer));
     abstractx::spawn(gps_producer_task(gps));
     abstractx::spawn(sensor_fusion_task(timer, filter));

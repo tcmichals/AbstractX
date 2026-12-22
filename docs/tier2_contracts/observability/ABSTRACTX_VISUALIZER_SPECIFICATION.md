@@ -104,7 +104,7 @@ Separates the low-level hardware interrupt context from the high-level cooperati
 Provides real-time utilization graphs for all silicon domains:
 - **Linux**: Reports system CPU% (`/proc/stat`), AbstractX process CPU% (`/proc/self/stat`), per-thread usage, and external background processes (sshd, kernel threads).
 - **XuanTie E906**: Tracks active RISC-V instruction cycles (`rdcycle`, `rdinstret`) versus WFI sleep cycles.
-- **RP2350 (Pico 2 W)**: Tracks Core 0 I/O / Wi-Fi duty cycle versus Core 1 coroutine duty cycle and WFE sleep.
+- **RP2350 (Pico 2 W)**: Tracks Core 0 Wi-Fi duty cycle versus Core 1 I/O and coroutine duty cycle and WFE sleep.
 - **ESP32-P4 / ESP32**: Utilizes FreeRTOS runtime stats (`vTaskGetRunTimeStats`) and idle hook to graph per-task CPU utilization (AbstractX, Wi-Fi, TCP/IP, Bluetooth, IDLE).
 - **FPGA Fabric**: Reports logic LUT utilization %, Block RAM usage, and DMA bus occupancy.
 

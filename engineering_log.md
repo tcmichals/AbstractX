@@ -4610,3 +4610,19 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
 * One gate run aborted `sim_test_abstractx_runtime` under the thread sanitizer (0.28 s, output lost).
   It did not repeat in 4 more full thread-sanitizer runs or 790 single runs under load. The files of
   that test were not changed. Open: cause unknown.
+
+## [2026-12-22] - IMU supervision, counted telemetry loss, coroutine pool 6 KB
+
+### What was done
+* `[SPEC-APP-13]`: 200 ms without a fused IMU sample is a fault (monitor line); `imu_supervisor_task`
+  sets the IMU up again, at most once a second, with auto mode off meanwhile. Before, the attitude
+  froze and the monitor went on printing it. Test: `sim/test_imu_supervision.cpp` (time-out, retry
+  rate, recovery, lost packets); the register sequence on a real IMU is not covered.
+* Packets lost on a full telemetry ring are counted (`g_telemetry_dropped`) and printed.
+* Coroutine pool 4 KB -> 6 KB on the E906 and E902. The old size came from a run before the GPS driver
+  read the UART itself (commit 9b1f8c2, `next_fix_async` frame 320 B). Frame sizes read from the RV32
+  code: 4,992 B (E902) and 4,928 B (E906) with everything live. An exhausted pool traps, and the host
+  test cannot see it (host pool larger, 64-bit frames).
+
+### Not checked
+* Nothing ran on a board. The 200 ms and 1 s values are choices.

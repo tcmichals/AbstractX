@@ -52,8 +52,9 @@ ctest --test-dir build --output-on-failure
 
 ### Running Hardware RTL Cocotb Tests:
 ```bash
-make -C sim/cocotb clean
-make -C sim/cocotb TOPLEVEL=asp_tlp_64b_top MODULE=test_asp_tlp_64b_cocotb
+cd sim/cocotb   # the Makefile finds the RTL through $(PWD), so make -C does not work
+make clean
+make TOPLEVEL=asp_top MODULE=test_asp_top_pio_cocotb
 ```
 
 ---

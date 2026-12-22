@@ -137,6 +137,10 @@ target_link_libraries(test_gps_imu_ingress PRIVATE abstractx_drivers)
 add_abstractx_sim(test_attitude_filter_faults test_attitude_filter_faults.cpp)
 target_include_directories(test_attitude_filter_faults PRIVATE ${PROJECT_SOURCE_DIR}/apps/gps_imu_app/include)
 target_link_libraries(test_attitude_filter_faults PRIVATE abstractx_drivers)
+# [SPEC-APP-13] IMU time-out and set-up again, counted telemetry loss
+add_abstractx_sim(test_imu_supervision test_imu_supervision.cpp)
+target_include_directories(test_imu_supervision PRIVATE ${PROJECT_SOURCE_DIR}/apps/gps_imu_app/include)
+target_link_libraries(test_imu_supervision PRIVATE abstractx_drivers)
 
 # E906 RPMsg core and trace transport, run on the host against fake vrings
 # and a fake message box ([SPEC-E906-IPC-04]).

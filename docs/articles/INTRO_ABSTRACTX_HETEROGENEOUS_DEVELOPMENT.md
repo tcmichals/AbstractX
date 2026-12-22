@@ -28,7 +28,7 @@ AbstractX makes the E906 the I/O core. The short answer has three stages:
 
 So in AbstractX an I/O core owns every sensor bus ([`[SPEC-ARCH-14]`](../DESIGN_SPECIFICATION.md)). On the E906 it starts each transfer from the sensor's own data-ready edge with DMA, and runs the fast loop. Linux receives fused state, telemetry and trace in blocks, over RPMsg in shared SRAM, with no custom kernel driver.
 
-![AbstractX accelerator split: sensors and actuators are driven only by an I/O accelerator per platform, which hands results through rings to Linux or the other core; only the E906 path is built and measured today](assets/abstractx-accelerator-split.svg)
+![AbstractX accelerator split: sensors and actuators are driven only by an I/O accelerator per platform, which hands results to Linux or the coroutine core; only the E906 DRDY-to-DMA path is measured today](assets/abstractx-accelerator-split.svg)
 
 On the Cubie A5E, the E906 starts the IMU DMA about 6 µs after the data-ready edge, and the consuming coroutine runs about 31 µs after it (10,000 samples at 1 kHz; [Part 6](./sensor-placement-t527/README.md)).
 

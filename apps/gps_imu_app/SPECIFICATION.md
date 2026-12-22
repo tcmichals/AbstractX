@@ -244,3 +244,12 @@ has no header pins.
 * **Refines**: `[SPEC-ARCH-13]`
 * **Method**: `Test`
 * **Verified by**: `host-tests` (`sim/test_gps_imu_ingress.cpp`)
+
+### `[SPEC-APP-13]` IMU Supervision and Counted Telemetry Loss
+When no IMU sample is fused for 200 ms the application MUST report an IMU fault (monitor line) and set
+the IMU up again, at most once a second, until samples return. Auto mode is off during the set-up.
+The attitude is not valid during a fault; nothing in this app drives an actuator. A telemetry packet
+that finds the ring full is lost and MUST be counted (`g_telemetry_dropped`).
+* **Refines**: `[SPEC-APP-01]`, `[SPEC-ARCH-16]`
+* **Method**: `Test`
+* **Verified by**: `host-tests` (`sim/test_imu_supervision.cpp`)

@@ -98,7 +98,7 @@ AbstractX's hardware Auto-DMA engine and Python Cocotb emulator ([`sim/cocotb/ic
 
 ## 6. Simulation & Python Cocotb VIP Model
 
-Verification is performed via Python Cocotb ([`sim/cocotb/test_asp_tlp_64b_cocotb.py`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/cocotb/test_asp_tlp_64b_cocotb.py)):
+Verification was performed via Python Cocotb (`test_asp_tlp_64b_cocotb.py`, since removed with the core):
 - **Python Cocotb VIP ([`sim/cocotb/icm42688p_cocotb_vip.py`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/cocotb/icm42688p_cocotb_vip.py))**: Pure Python emulator model acting as the ICM-42688-P IC attached to FPGA pins (`dut.imu_sclk`, `dut.imu_cs_n`, `dut.imu_mosi`, `dut.imu_miso`, `dut.imu_int_i`).
 - **DRDY Interrupt Generator**: Pulses `imu_int_i` at the configured ODR rate.
 - **Synthesizable FPGA Core**: The Verilog codebase remains 100% clean and synthesizable (`asp_top.sv`, `asp_spi_frontend.sv`, `asp_router.sv`, `asp_wishbone_master.sv`, `asp_imu_auto_dma.sv`).

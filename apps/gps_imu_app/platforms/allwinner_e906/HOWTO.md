@@ -11,12 +11,12 @@ The Allwinner A5E couples high-throughput Linux computing with hard real-time RI
 ```mermaid
 graph TD
     subgraph E906["XuanTie E906 Coprocessor: Hard Real-Time I/O (e906_coprocessor)"]
-        E_Init["CCU, PMP, PLIC Vector Init"]
+        E_Init["CCU, PMP, CLIC Vector Init"]
         E_Loop["Non-Blocking I/O Loop (E906IoProcessor)"]
-        E_SPI["SPI0 DMA Master (8 kHz ICM-42688-P Auto-Burst)"]
-        E_TWI["TWI0 Master (50 Hz QMC5883L Compass)"]
-        E_UART["UART3 DMA Driver (10 Hz U-Blox GPS)"]
-        E_MB["MSGBOX Hardware Doorbell ISR (IRQ 48)"]
+        E_SPI["SPI1 DMA Master (ICM-42688-P Auto-Burst on DRDY)"]
+        E_TWI["TWI1 Master (Compass)"]
+        E_UART["UART3 DMA Driver (U-Blox GPS)"]
+        E_MB["MSGBOX Hardware Doorbell ISR (CLIC line 17)"]
         E_Trace["RemoteProc Trace Logger (/sys/.../trace0)"]
         E_Loop --> E_SPI
         E_Loop --> E_TWI
@@ -25,57 +25,62 @@ graph TD
         E_Loop --> E_Trace
     end
 
-    subgraph LinuxHost["Cortex-A55 Linux Host: Flight Controller (gps_imu_app)"]
+    subgraph LinuxHost["Cortex-A55 Linux Host: Sensor Coroutines (e906_rpmsg_studio_bridge)"]
         L_Sched["C++20 Coroutine Dispatcher (abstractx::step())"]
-        L_IMU["imu_producer_task (Pacing Clock)"]
-        L_FUSION["sensor_fusion_task (9-DoF Mahony AHRS)"]
-        L_Egress["telemetry_egress_task (UDP :9870 / CTF Trace)"]
+        L_IMU["imu_coro_task (SPI bridge or Auto-DMA)"]
+        L_AUX["compass_coro_task, gps_coro_task"]
+        L_Egress["Studio TLPs + E906 CTF trace (UDP :9870)"]
         L_Sched --> L_IMU
-        L_Sched --> L_FUSION
+        L_Sched --> L_AUX
         L_Sched --> L_Egress
     end
 
     subgraph Interconnect["Inter-Processor Hardware Fabric"]
-        SRAM["Shared Non-Cacheable SRAM (0x40000000)<br/>g_tx_ring (Linux -> E906)<br/>g_sensor_ring (E906 -> Linux)"]
+        SRAM["RPMsg vrings + buffers in SRAM Space 1<br/>(E906 0x40020000, host 0x072E0000)<br/>endpoint 1024: TLPs, endpoint 1025: trace"]
         MSGBOX["Sunxi MSGBOX Hardware Registers (0x03003000)"]
         RPROC["Linux remoteproc Driver (/sys/class/remoteproc/remoteproc0)"]
     end
 
-    L_IMU -->|Pushes IOCTL Requests| SRAM
-    SRAM -->|Pops Requests| E_Loop
+    L_IMU -->|Sends Request TLPs| SRAM
+    SRAM -->|Receives Requests| E_Loop
     E_SPI -->|Pushes 64B Stream TLPs| SRAM
-    SRAM -->|Pops Fused Sensor TLPs| L_IMU
+    SRAM -->|Receives Completions + Stream TLPs| L_IMU
 
     E_MB -->|Signals Hardware Interrupt| MSGBOX
-    MSGBOX -->|Awakens Linux Epoll/Eventfd| L_Sched
+    MSGBOX -->|Linux virtio rpmsg wakes /dev/rpmsgN| L_Sched
 
-    RPROC -->|Loads ELF/BIN Firmware| E_Init
+    RPROC -->|Loads ELF Firmware| E_Init
 
     classDef e906 fill:#0f172a,stroke:#3b82f6,stroke-width:2px,color:#ffffff;
     classDef host fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#ffffff;
     classDef ic fill:#14532d,stroke:#22c55e,stroke-width:2px,color:#ffffff;
 
     class E_Init,E_Loop,E_SPI,E_TWI,E_UART,E_MB,E_Trace e906;
-    class L_Sched,L_IMU,L_FUSION,L_Egress host;
+    class L_Sched,L_IMU,L_AUX,L_Egress host;
     class SRAM,MSGBOX,RPROC ic;
 ```
 
-* **Cortex-A55 (Linux Host)**: Runs `gps_imu_app` as a PREEMPT_RT process. Consumes 64-byte sensor TLPs from the shared SRAM ring, executes the attitude estimation filter, and emits telemetry.
-* **XuanTie E906 (Coprocessor)**: Runs `e906_coprocessor.bin`. Handles top-half SPI/TWI/UART interrupts and DMA descriptors, pushing parsed completion frames into shared SRAM and signaling `sun6i-msgbox`.
+* **Cortex-A55 (Linux Host)**: Runs `e906_rpmsg_studio_bridge` ([SPEC-APP-11]). Its coroutines drive the sensors through the E906 with 64-byte TLPs over RPMsg endpoint 1024, decode the samples and send them to Studio over UDP.
+* **XuanTie E906 (Coprocessor)**: Runs `e906_coprocessor.elf`, an I/O processor without sensor drivers. It handles the SPI1/TWI1/UART3 interrupts and DMA, writes completion and stream TLPs into RPMsg buffers in SRAM and signals Linux through the message box.
 
 ---
 
 ## 2. Hardware Peripheral & Bus Mapping
 
-| Peripheral | Controller Base | PLIC IRQ | DRQ Ch | Function |
-| :--- | :--- | :--- | :--- | :--- |
-| **SPI0** | `0x04025000` | **54** | **22** | 10–20 MHz DMA Master to ICM-42688-P IMU |
-| **TWI0 (I2C)** | `0x02502000` | **26** | — | 400 kHz Fast-Mode Master to QMC5883L Compass |
-| **UART3** | `0x02500C00` | **37** | **17** | GPS receiver, PI11/PI12 (header pins 16/31) |
-| **UART0** | `0x02500000` | **34** | **14** | Diagnostic debug console |
-| **MSGBOX** | `0x03003000` | **48** | — | Hardware inter-core doorbell signaling |
-| **GPIO DRDY**| `0x02000000` | **82** | — | Rising-edge pin interrupt from IMU DRDY line |
-| **SRAM A3/C**| `0x40000000` | — | — | Shared lock-free SPSC circular TLP rings |
+The E906 has a CLIC and no PLIC. Main-domain peripherals reach it through the S_INTC group router: GIC
+source `g` arrives on CLIC line `90 + (g - 32) / 8` (`targets/allwinner_e906/include/hal/clic.hpp`,
+`hal/soc.hpp`, [SPEC-E906-IRQ-02]).
+
+| Peripheral | Controller Base | GIC source | CLIC line | DRQ port | Function |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **SPI1** | `0x04026000` | — | **88** (DMA completion) | **23** | ICM-42688-P IMU, PB11..PB14 (header pins 24, 23, 19, 21), 10 MHz |
+| **TWI1 (I2C)** | `0x02502400` | **43** | **91** | — | 400 kHz compass bus, PB4/PB5 (header pins 5/3) |
+| **UART3** | `0x02500C00` | **37** | **90** | **17** | GPS receiver, PI11/PI12 (header pins 16/31) |
+| **UART0** | `0x02500000` | — | — | — | Linux console (header pins 8/10); not used by the E906 |
+| **MSGBOX** | `0x03003000` | — | **17** (direct) | — | Inter-core doorbell |
+| **GPIO DRDY**| `0x02000000` | **115** (bank I) | **100** | — | Rising edge of the IMU DRDY line on PI8 (header pin 29) |
+| **SRAM Space 0**| E906 `0x3FFC0000`, host `0x07280000` | — | — | — | Firmware code, data and stack (256 KB, the last 64 KB is a shared tail) |
+| **SRAM Space 1**| E906 `0x40000000`, host `0x072C0000` | — | — | — | Resource table, `trace0`, DMA buffers; the upper half (`0x40020000`, host `0x072E0000`) is the Linux RPMsg pool |
 
 ---
 
@@ -84,8 +89,10 @@ graph TD
 ### 3.1 XuanTie RISC-V Toolchain (for E906)
 ```bash
 export PATH="/home/tcmichals/.tools/xpack-riscv-none-elf-gcc-15.2.0-1/bin:$PATH"
-export E906_LDSCRIPT="$(pwd)/targets/allwinner_e906/bsp/e906.ld"
 ```
+The linker script is the CMake cache variable `E906_LDSCRIPT`; its default is
+`targets/allwinner_e906/bsp/e906_ddr.ld`. `bsp/e906_sram.ld` is the SRAM Space 0 only alternative
+(`-DE906_LDSCRIPT=<path>`). An environment variable of that name has no effect.
 
 ### 3.2 AArch64 Host Toolchain (for Cortex-A55 Linux)
 Compile natively on the Radxa Cubie A5E, or cross-compile using `aarch64-linux-gnu-g++`:
@@ -103,26 +110,27 @@ cmake --preset e906
 cmake --build build_e906 -j$(nproc)
 ```
 Outputs in `build_e906/apps/gps_imu_app/platforms/allwinner_e906/`:
-* `e906_coprocessor.elf`: Target ELF file
-* `e906_coprocessor.bin`: Raw flat binary for `remoteproc`
+* `e906_coprocessor.elf`: The file `remoteproc` loads (the Linux driver accepts only a 32-bit RISC-V ELF)
+* `e906_coprocessor.bin`: Raw flat binary, not usable with `remoteproc`
 * `e906_coprocessor.map`: Linker section map
 
-### 4.2 Step 2: Build the Linux Host `gps_imu_app`
+### 4.2 Step 2: Build the Linux Host Program
 ```bash
 cmake -B build_a55 -DCMAKE_BUILD_TYPE=Release -DABSTRACTX_TARGET=linux
-cmake --build build_a55 --target gps_imu_app -j$(nproc)
+cmake --build build_a55 --target e906_rpmsg_studio_bridge -j$(nproc)
 ```
-Output: `build_a55/apps/gps_imu_app/gps_imu_app`.
+Output: `build_a55/apps/gps_imu_app/e906_rpmsg_studio_bridge`.
 
 ### 4.3 Step 3: Compile the E906 RemoteProc Device Tree Overlay
 
-The dedicated device tree overlay [`cubie_a5e_e906_overlay.dtso`](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/allwinner_e906/cubie_a5e_e906_overlay.dtso) performs critical silicon resource partitioning:
-1. **Configures Clocks & Pins via UIO (Zero Driver Contention)**: Binds `&spi0`, `&spi1`, `&uart2`, `&i2c1`, and `&i2c3` to `generic-uio`. Linux automatically configures the pinctrl (pin multiplexing) and parent clock routing at boot, but does *not* bind native kernel drivers (`sun6i-spi`, `8250_dw`, `i2c-mv64xxx`). This guarantees the E906 coprocessor has exclusive, zero-collision hardware control over the ICM-42688-P IMU, secondary SPI, GPS serial stream, and magnetometer/barometer.
+The dedicated device tree overlay [`cubie_a5e_e906_overlay.dtso`](cubie_a5e_e906_overlay.dtso) performs critical silicon resource partitioning:
+1. **Configures Clocks & Pins via UIO (Zero Driver Contention)**: Binds `&spi1`, `&uart3`, `&uart4` and `&i2c1` to `generic-uio` and disables `&spi0` (Port C is not on the 40-pin header). Linux automatically configures the pinctrl (pin multiplexing) and parent clock routing at boot, but does *not* bind native kernel drivers (`sun6i-spi`, `8250_dw`, `i2c-mv64xxx`). This guarantees the E906 coprocessor has exclusive, zero-collision hardware control over the IMU (SPI1), the GPS serial port (UART3), the auxiliary serial port (UART4) and the compass bus (I2C1 = TWI1).
 2. **Powers & Enumerates AIC8800 Wi-Fi 6**: Configures the fixed 3.3V regulators on PL7 (`reg_3v3_wifi`) and PM1 (`reg_wifi_en`) plus `&mmc1` SDIO host so Linux can stream CTF 1.8 UDP telemetry (:9870) and provide SSH access out-of-the-box.
 3. **Carves Out Non-Cacheable Reserved Memory**:
-   * **SRAM A3 Space 0** (`0x07280000` ARM64 physical / `0x3FFC0000` E906 local, 256 KB): Dedicated on-chip SRAM for E906 vector table, code execution, lock-free SPSC TLP rings (`g_tx_ring`, `g_sensor_ring`), and RemoteProc trace logging (`trace0`).
-   * **DDR Shared DMA Pool** (`0x48000000`, 1 MB): Reserved non-cacheable DMA memory for virtio vrings and high-bandwidth burst transfers.
-4. **Hardware Doorbell Wiring**: Enables `&msgbox` channels 8 and 9 for inter-core hardware doorbells between Linux and XuanTie E906.
+   * **SRAM A3 Space 0** (`0x07280000` ARM64 physical / `0x3FFC0000` E906 local, 256 KB): Dedicated on-chip SRAM for E906 vector table, code, data and stack. (`trace0` and the resource table are in Space 1, E906 `0x40000000` / host `0x072C0000`.)
+   * **DDR Shared DMA Pool** (`0x48000000`, 1 MB): DMA memory for the virtio vrings and RPMsg buffers. The second overlay beside this one, [`cubie-a5e-abstractx-rpmsg-sram.dtso`](cubie-a5e-abstractx-rpmsg-sram.dtso), moves that pool to SRAM (host `0x072E0000`, 128 KB, [SPEC-E906-IPC-04]).
+   * **DDR Firmware Carveout** (`0x48100000`, 1 MB): the `DRAM` region of `e906_ddr.ld`.
+4. **Hardware Doorbell Wiring**: Enables `&msgbox`; the channel comes from the `mboxes` property of the remoteproc node in the base device tree.
 
 #### 1. Install Device Tree Compiler (`dtc`)
 On your host or directly on the Radxa Cubie A5E:
@@ -140,7 +148,7 @@ dtc -@ -I dts -O dtb \
 
 > [!IMPORTANT]
 > **Why `-@` (or `--symbols`) is Mandatory**:
-> Overlays reference labeled nodes defined in the base board device tree (`&spi0`, `&spi1`, `&uart2`, `&i2c3`, `&mmc1`, `&msgbox`, `&rproc`). The `-@` flag instructs `dtc` to generate the `__fixups__` and `__symbols__` metadata tables. Without `-@`, U-Boot and the Linux kernel cannot resolve external node references and will reject the overlay with `Failed to apply overlay` errors.
+> Overlays reference labeled nodes defined in the base board device tree (`&spi0`, `&spi1`, `&uart3`, `&uart4`, `&i2c1`, `&mmc1`, `&msgbox`, `&rproc`). The `-@` flag instructs `dtc` to generate the `__fixups__` and `__symbols__` metadata tables. Without `-@`, U-Boot and the Linux kernel cannot resolve external node references and will reject the overlay with `Failed to apply overlay` errors.
 
 #### 3. Automated Compilation via CMake
 Building the `e906` target automatically compiles the overlay if `dtc` is present on your system:
@@ -230,17 +238,22 @@ Before starting the coprocessor, verify that the Linux kernel applied the resour
 
 1. **Verify Reserved Memory Carveout**:
    ```bash
-   grep -E "40000000|48000000" /proc/iomem
+   ls /proc/device-tree/reserved-memory/
    ```
-   You should see `40000000-4003ffff : sram@40000000` reserved from general kernel allocation.
+   The list contains `riscvsram0@7280000`, `vdev@48000000` and `dram@48100000`. These are host addresses, and
+   so are the ranges in `/proc/iomem`; SRAM Space 0 is `07280000-072bffff` in host addresses. `0x3FFC0000` and
+   `0x40000000` are E906 core addresses and never appear on the Linux side
+   (`targets/allwinner_e906/include/memory_map.h`).
 
 2. **Verify Linux Released Peripheral Control**:
-   Check that `spi0` and `uart2` are disabled in the active Linux device tree so the E906 coprocessor has exclusive DMA ownership:
+   Check that the E906 peripherals are bound to `generic-uio` and `spi0` is disabled in the active Linux device tree:
    ```bash
-   cat /proc/device-tree/soc/spi@4025000/status
-   # Output: "disabled"
+   cat /proc/device-tree/soc/spi@4026000/compatible      # SPI1
+   cat /proc/device-tree/soc/serial@2500c00/compatible   # UART3
+   cat /proc/device-tree/soc/i2c@2502400/compatible      # I2C1 (TWI1)
+   # Output of each: "generic-uio"
 
-   cat /proc/device-tree/soc/serial@2500800/status
+   cat /proc/device-tree/soc/spi@4025000/status          # SPI0
    # Output: "disabled"
    ```
 
@@ -255,9 +268,9 @@ Before starting the coprocessor, verify that the Linux kernel applied the resour
 
 ### 5.5 Deploy Firmware & Start the XuanTie E906
 
-1. Copy the compiled E906 coprocessor binary to `/lib/firmware/`:
+1. Copy the compiled E906 coprocessor ELF to `/lib/firmware/`:
    ```bash
-   sudo cp e906_coprocessor.bin /lib/firmware/e906_coprocessor.bin
+   sudo cp e906_coprocessor.elf /lib/firmware/e906_coprocessor.elf
    ```
 
 2. Point the RemoteProc subsystem to the firmware:
@@ -268,7 +281,7 @@ Before starting the coprocessor, verify that the Linux kernel applied the resour
    fi
 
    # Select firmware file
-   echo e906_coprocessor.bin | sudo tee /sys/class/remoteproc/remoteproc0/firmware
+   echo e906_coprocessor.elf | sudo tee /sys/class/remoteproc/remoteproc0/firmware
 
    # Boot XuanTie E906 RISC-V core
    echo start | sudo tee /sys/class/remoteproc/remoteproc0/state
@@ -284,27 +297,21 @@ Before starting the coprocessor, verify that the Linux kernel applied the resour
    ```bash
    sudo cat /sys/kernel/debug/remoteproc/remoteproc0/trace0
    ```
-   Expected diagnostic output:
+   The boot line printed by `platform_init()` (`targets/allwinner_e906/src/platform.cpp`):
    ```text
-   ================================================================
-     AbstractX - XuanTie E906 RISC-V Co-Processor Ready!           
-     Runtime: C++20 Coroutine + ETL Fixed Container Engine         
-     Trace Buffer: /sys/kernel/debug/remoteproc/remoteproc0/trace0 
-   ================================================================
-   [E906 Boot] Hardware CCU Clocks & MSGBOX Doorbell Online
-   [E906 Boot] SPI0 DMA & TWI0 Sensors Initialized
+   AbstractX on XuanTie E906
    ```
 
 ---
 
 ## 6. Running the Flight Application
 
-Launch `gps_imu_app` on the Cortex-A55 Linux host:
+Launch `e906_rpmsg_studio_bridge` on the Cortex-A55 Linux host, with the address of the workstation that runs Studio:
 ```bash
-sudo ./gps_imu_app
+sudo ./e906_rpmsg_studio_bridge --udp-host <workstation-ip> --udp-port 9870
 ```
 
-The application attaches to the shared SRAM ring at `0x40000000`, receives sensor frames, runs the 9-DoF attitude filter, and streams telemetry frames to UDP `:9870`.
+The program opens the RPMsg endpoints through `/dev/rpmsg_ctrl0`, drives the IMU, compass and GPS through the E906, and sends telemetry and the E906 trace to UDP `:9870`. `gps_imu_app` built for Linux does not use the E906: its back end opens `spidev` and `i2c-dev` (`targets/linux/src/io_processor.cpp`).
 
 ---
 

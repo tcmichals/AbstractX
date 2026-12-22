@@ -10,8 +10,8 @@ This document defines the **barectf-compatible Common Trace Format (CTF 1.8)** t
 graph TD
     subgraph Targets["Target Devices"]
         subgraph Pico2W["Raspberry Pi Pico 2 W"]
-            PicoCoro["Core 1: Coroutines"]
-            PicoTracer["Core 0: CtfTraceEngine"]
+            PicoCoro["Core 1: Coroutines + drivers"]
+            PicoTracer["Core 1: CtfTraceEngine"]
             PicoUDP["Core 0: UDP Wi-Fi Streamer (:9870)"]
             PicoCoro --> PicoTracer --> PicoUDP
         end
@@ -105,7 +105,7 @@ Every trace packet begins with the standard CTF header:
 
 ### A. Raspberry Pi Pico 2 W (UDP over Wi-Fi)
 - **Core 0** runs the `pico_cyw43_arch` polling loop.
-- Trace packets committed by the `CtfTraceEngine` are placed in the UDP transmit queue.
+- Trace packets committed by the `CtfTraceEngine` are frame ring slots filled on Core 1 (`[SPEC-PICO-CORE-01]`).
 - Core 0 broadcasts packets over UDP to **Port 9870** (target broadcast `255.255.255.255`).
 
 ### B. XuanTie E906 (Shared DRAM Ring Carveout)
