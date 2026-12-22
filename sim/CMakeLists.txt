@@ -25,6 +25,14 @@ target_include_directories(test_e906_spi1_ownership BEFORE PRIVATE
                ${CMAKE_CURRENT_SOURCE_DIR}/e906_shim ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
 target_link_libraries(test_e906_spi1_ownership PRIVATE abstractx_core)
 add_test(NAME sim_test_e906_spi1_ownership COMMAND test_e906_spi1_ownership)
+# [SPEC-E902-HAL-01] real E902 spi.cpp against a model of the A733 SPI controllers
+add_executable(test_e902_spi test_e902_spi.cpp
+               ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/src/spi.cpp)
+target_include_directories(test_e902_spi BEFORE PRIVATE
+               ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/include ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
+target_compile_definitions(test_e902_spi PRIVATE TARGET_ALLWINNER_E902=1)
+target_link_libraries(test_e902_spi PRIVATE abstractx_core)
+add_test(NAME sim_test_e902_spi COMMAND test_e902_spi)
 # [SPEC-E906-HAL-01] real E906 dma.cpp against a fake DMAC: completion acts on PEND & EN only
 add_executable(test_e906_dma_irq test_e906_dma_irq.cpp
                ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/src/dma.cpp)

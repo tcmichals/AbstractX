@@ -1,0 +1,3 @@
+add_executable(e902_bringup_app src/main.cpp)
+target_link_libraries(e902_bringup_app PRIVATE abstractx_core etl)
+abstractx_e902_firmware(e902_bringup_app)

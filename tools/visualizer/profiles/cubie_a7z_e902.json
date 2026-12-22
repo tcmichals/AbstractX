@@ -1,0 +1,16 @@
+{
+  "profile_id": "cubie_a7z_e902",
+  "platform_name": "Allwinner Cubie A7Z (A733, E902)",
+  "board_model": "Radxa Cubie A7Z",
+  "core": "e902",
+  "platform_arch": "Linux_Host_E902_PureSilicon",
+  "has_fpga": false,
+  "primary_transport": "SRAM A2 (host 0x64000) + sun55i-msgbox (/dev/rpmsg0)",
+  "udp_port": 9870,
+  "active_cores": [
+    {"id": 0, "role": "Host Linux ARM64", "task": "Flight Supervisor & Telemetry", "clock_mhz": 2000},
+    {"id": 1, "role": "XuanTie E902 RISC-V", "task": "Real-Time I/O Reactor & Sensors", "clock_mhz": 200}
+  ],
+  "hardware_accels": ["S_SPI0 + PM3 DRDY (ICM-42688-P IMU)", "SPI2 dual (FPGA)", "UART4 (GPS)", "sun55i-msgbox"],
+  "schema_file": "apps/gps_imu_app/trace_schema.json"
+}

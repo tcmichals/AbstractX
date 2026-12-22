@@ -1,0 +1,261 @@
+// Copyright (C) 2026 Tim Michals
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The real E902 spi.cpp against a model of two sun6i SPI controllers.
+// @verifies [SPEC-E902-HAL-01] targets/allwinner_e902/SPECIFICATION.md
+#undef NDEBUG
+
+#include "abstractx/domain_dispatcher.hpp"
+#include "abstractx/hal/platform.hpp"
+#include "asp_coro.hpp"
+#include "hal/clic.hpp"
+#include "hal/mmio.hpp"
+#include "hal/spi.hpp"
+#include "hal/timer.hpp"
+#include "memory_map.h"
+
+#include <cassert>
+#include <cstdio>
+#include <deque>
+#include <map>
+#include <vector>
+
+using abstractx::Dispatcher;
+using abstractx::coro::Task;
+using namespace abstractx::hal;
+
+namespace {
+
+struct Burst {
+    std::vector<uint8_t> tx;
+    size_t rx;
+    bool dual, cs;
+    uint8_t mode;
+};
+
+struct Model {
+    std::map<uint32_t, uint32_t> r;
+    std::deque<uint8_t> txf, rxf;
+    std::vector<Burst> bursts;
+    uint8_t next = 0;      // device answers 0, 1, 2 ...
+    bool dead = false;     // never finishes a burst
+    bool ext_cs;           // CS is PB4
+};
+
+Model g_imu{.ext_cs = true}, g_fpga{.ext_cs = false};
+uint32_t g_pb = 0xFFFFFFFFU;
+int g_cs_edges = 0;
+uint64_t g_ticks = 0;
+uint64_t g_wake = ~0ULL;
+struct Irq { hal::irq::Handler fn; void* ctx; };
+std::map<uint32_t, Irq> g_irq;
+
+Model& model(uintptr_t a, uint32_t& off) {
+    const bool imu = a >= E902_S_SPI0_BASE && a < E902_S_SPI0_BASE + 0x1000;
+    const bool fpga = a >= E902_SPI2_BASE && a < E902_SPI2_BASE + 0x1000;
+    assert(imu || fpga);
+    off = static_cast<uint32_t>(a - (imu ? E902_S_SPI0_BASE : E902_SPI2_BASE));
+    return imu ? g_imu : g_fpga;
+}
+
+void exchange(Model& m) {
+    const uint32_t mbc = m.r[0x30], mtc = m.r[0x34], bcc = m.r[0x38], tcr = m.r[0x08];
+    const bool dual = (bcc >> 28) & 1U;
+    assert((m.r[0x04] & 3U) == 3U);
+    assert(mbc >= 1 && mbc <= 64);
+    assert(m.txf.size() == mtc);                         // every byte is in the FIFO first
+    if (!dual) assert((bcc & 0xFFFFFFU) == mbc);
+    if (dual) assert(mtc == 0 || mtc == mbc);            // half duplex
+    const bool cs = m.ext_cs ? (g_pb & (1U << 4)) == 0 : (tcr & (1U << 7)) == 0;
+    m.bursts.push_back({{m.txf.begin(), m.txf.end()}, (tcr & (1U << 8)) ? 0U : mbc, dual, cs, static_cast<uint8_t>(tcr & 3U)});
+    if (m.dead) return;
+    m.txf.clear();
+    if (!(tcr & (1U << 8))) {
+        for (uint32_t i = 0; i < mbc; ++i) m.rxf.push_back(m.next++);
+        assert(m.rxf.size() <= 64);
+    }
+    m.r[0x14] |= 1U << 12;
+}
+
+// Deliver interrupts and run coroutines until nothing happens.
+void pump() {
+    for (bool more = true; more;) {
+        more = false;
+        for (auto [m, line] : {std::pair{&g_imu, 38U}, std::pair{&g_fpga, 57U}}) {
+            if (m->r[0x14] & m->r[0x10] & (1U << 12)) {
+                const Irq& i = g_irq.at(line);
+                i.fn(i.ctx);
+                assert((m->r[0x14] & (1U << 12)) == 0 || m->bursts.size());   // acked or a new burst
+                more = true;
+            }
+        }
+        while (Dispatcher::has_pending_resumes()) {
+            Dispatcher::process();
+            more = true;
+        }
+    }
+}
+
+template <typename F>
+SpiResult run(F f) {
+    SpiResult out{};
+    bool done = false;
+    auto body = [](F& fn, SpiResult& o, bool& d) -> Task<void> { o = co_await fn(); d = true; };
+    auto t = body(f, out, done);
+    t.resume();
+    pump();
+    if (!done) {                                  // no interrupt came: only the deadline can end it
+        assert(g_wake != ~0ULL);                  // and the idle core has a wake armed for it
+        ::hal::spi_deadlines();
+        pump();
+        assert(!done);                            // not before its time
+        g_ticks = g_wake;
+        ::hal::spi_deadlines();
+        pump();
+    }
+    assert(done);
+    return out;
+}
+
+constexpr SpiDevice kDev{.max_hz = 10'000'000};
+
+void reset() {
+    for (Model* m : {&g_imu, &g_fpga}) { m->bursts.clear(); m->next = 0; m->dead = false; }
+    g_cs_edges = 0;
+}
+
+} // namespace
+
+namespace hal::mmio {
+uint32_t rd32(uintptr_t a) noexcept {
+    if (a == E902_PB_DAT_REG) return g_pb;
+    uint32_t off = 0;
+    Model& m = model(a, off);
+    if (off == 0x1C) return static_cast<uint32_t>(m.rxf.size());
+    return m.r[off];
+}
+void wr32(uintptr_t a, uint32_t v) noexcept {
+    if (a == E902_PB_DAT_REG) {
+        assert((v | (1U << 4)) == 0xFFFFFFFFU);           // no other port B pin changes
+        if (v != g_pb) ++g_cs_edges;
+        g_pb = v;
+        return;
+    }
+    uint32_t off = 0;
+    Model& m = model(a, off);
+    switch (off) {
+    case 0x14: m.r[off] &= ~v; break;                     // W1C
+    case 0x18: if (v >> 31) m.txf.clear(); if (v & (1U << 15)) m.rxf.clear(); break;
+    case 0x08:
+        m.r[off] = v & ~(1U << 31);
+        if (v >> 31) exchange(m);
+        break;
+    default: m.r[off] = v;
+    }
+}
+uint8_t rd8(uintptr_t a) noexcept {
+    uint32_t off = 0;
+    Model& m = model(a, off);
+    assert(off == 0x300 && !m.rxf.empty());
+    const uint8_t b = m.rxf.front();
+    m.rxf.pop_front();
+    return b;
+}
+void wr8(uintptr_t a, uint8_t v) noexcept {
+    uint32_t off = 0;
+    Model& m = model(a, off);
+    assert(off == 0x200 && m.txf.size() < 64);
+    m.txf.push_back(v);
+}
+} // namespace hal::mmio
+
+uint64_t hal::Timer::get_ticks() noexcept { return g_ticks; }
+uint64_t hal::Timer::get_time_us() noexcept { return g_ticks / TICKS_PER_US; }
+void hal::Timer::arm_wake(uint64_t t) noexcept { g_wake = t; }
+bool hal::irq::attach(uint32_t line, Handler fn, void* ctx) noexcept {
+    assert(!g_irq.count(line));
+    g_irq[line] = {fn, ctx};
+    return true;
+}
+void hal::irq::describe(uint32_t, const char*, const volatile uint32_t*) noexcept {}
+
+int main() {
+    ISpi& imu = *get_spi_port(0);
+    ISpi& fpga = *get_spi_port(2);
+    assert(get_spi_port(3) == nullptr);
+    assert(imu.init({}) && fpga.init({}));
+    assert(!(imu.capabilities().lanes & spi_lane_bit(SpiLanes::Dual)));
+    assert(fpga.capabilities().lanes & spi_lane_bit(SpiLanes::Dual));
+
+    // Register read, single lane, full duplex: both bytes under one CS on PB4.
+    {
+        reset();
+        uint8_t v = 0;
+        const auto r = run([&] { return imu.read_reg_async(kDev, 0x75, v); });
+        assert(r.status == SpiStatus::Ok);
+        assert(g_cs_edges == 2 && (g_pb & (1U << 4)));
+        assert(!g_imu.bursts.empty() && g_imu.bursts[0].tx[0] == 0xF5 && !g_imu.bursts[0].dual);
+        assert(g_fpga.bursts.empty());
+        for (const auto& b : g_imu.bursts) assert(b.cs);
+    }
+    // Command single lane, 200 bytes back on two lanes: 64-byte bursts, CS held, nothing sent.
+    {
+        reset();
+        const uint8_t cmd[1] = {0x5A};
+        uint8_t rx[200] = {};
+        const auto r = run([&] { return fpga.write_then_read_async(kDev, cmd, rx, SpiLanes::Dual); });
+        assert(r.status == SpiStatus::Ok);
+        const auto& b = g_fpga.bursts;
+        assert(b.size() == 5);
+        assert(!b[0].dual && b[0].tx == std::vector<uint8_t>{0x5A} && b[0].rx == 0);
+        size_t got = 0;
+        for (size_t i = 1; i < b.size(); ++i) {
+            assert(b[i].dual && b[i].tx.empty() && b[i].cs);
+            got += b[i].rx;
+        }
+        assert(got == 200);
+        for (size_t i = 0; i < 200; ++i) assert(rx[i] == static_cast<uint8_t>(i));
+        assert(g_fpga.r[0x08] & (1U << 7));               // CS released
+    }
+    // Dual on the IMU's bus is refused, not sent on one lane.
+    {
+        reset();
+        const uint8_t cmd[1] = {1};
+        uint8_t rx[4] = {};
+        const auto r = run([&] { return imu.write_then_read_async(kDev, cmd, rx, SpiLanes::Dual); });
+        assert(r.status != SpiStatus::Ok && g_imu.bursts.empty());
+    }
+    // No interrupt: times out, releases CS, and the next transfer works.
+    {
+        reset();
+        g_fpga.dead = true;
+        uint8_t v = 0;
+        auto r = run([&] { return fpga.read_reg_async(kDev, 1, v); });
+        assert(r.status == SpiStatus::Timeout && (g_fpga.r[0x08] & (1U << 7)));
+        reset();
+        r = run([&] { return fpga.read_reg_async(kDev, 1, v); });
+        assert(r.status == SpiStatus::Ok);
+    }
+    // The I/O engine holds the bus: the coroutine waits for it, then runs.
+    {
+        reset();
+        static bool engine_done = false;
+        uint8_t er[14] = {}, v = 0;
+        struct Cb { void done(SpiStatus s) { engine_done = s == SpiStatus::Ok; } } cb;
+        assert(::hal::s_spi0().start({.rx = er, .len = sizeof er}, true, ::hal::SpiBus::Done::create<Cb, &Cb::done>(cb)));
+        assert(!::hal::s_spi0().start({.rx = er, .len = 1}, true, {}));
+        const auto r = run([&] { return imu.read_reg_async(kDev, 0x75, v); });
+        assert(engine_done && r.status == SpiStatus::Ok && er[13] == 13);
+    }
+    // Both buses, 1000 rounds.
+    for (int i = 0; i < 1000; ++i) {
+        reset();
+        uint8_t v = 0;
+        const uint8_t cmd[2] = {1, 2};
+        uint8_t rx[64] = {};
+        assert(run([&] { return imu.read_reg_async(kDev, 0x1F, v); }).status == SpiStatus::Ok);
+        assert(run([&] { return fpga.write_then_read_async(kDev, cmd, rx, SpiLanes::Dual); }).status == SpiStatus::Ok);
+        assert(rx[63] == 63 && g_imu.rxf.empty() && g_fpga.rxf.empty() && g_fpga.txf.empty());
+    }
+    std::puts("test_e902_spi: OK");
+}

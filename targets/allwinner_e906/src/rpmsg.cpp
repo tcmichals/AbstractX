@@ -5,6 +5,9 @@
 #include "hal/clic.hpp"
 #include "abstractx/isr_dispatcher.hpp"
 #include <string.h>
+#if defined(TARGET_ALLWINNER_E902)
+#include "memory_map.h"
+#endif
 #include <span>
 
 namespace hal {
@@ -139,7 +142,10 @@ struct HostWindow {
     uintptr_t core;
     uint32_t  size;
 };
-#if defined(__riscv)
+#if defined(TARGET_ALLWINNER_E902)
+// @impl [SPEC-E902-IPC-01] targets/allwinner_e902/SPECIFICATION.md
+constexpr HostWindow s_windows[] = {{E902_RPMSG_POOL_HOST_PA, E902_RPMSG_POOL_BASE, E902_RPMSG_POOL_SIZE}};
+#elif defined(__riscv)
 constexpr HostWindow s_windows[] = {
     {0x48000000u, 0x48000000u, 0x100000u},  // flight-stack overlay: vdev@48000000 DDR pool (board)
     {0x072E0000u, 0x40020000u, 0x20000u},   // SRAM-pool overlay: SRAM Space 1 upper half

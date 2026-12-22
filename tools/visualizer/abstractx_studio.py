@@ -85,7 +85,7 @@ HISTORY_SIZE = 1000
 
 import sys as _sys, pathlib as _pl  # noqa: E401
 _sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[2] / "tools"))
-from board_target import board_ip as _board_ip, host_ip as _host_ip  # noqa: E402  # @impl [SPEC-AUDIT-13] docs/SPECTRACE.md
+from board_target import board_ip as _board_ip, detect as _detect_board, host_ip as _host_ip  # noqa: E402  # @impl [SPEC-AUDIT-13] docs/SPECTRACE.md
 
 class TelemetryState:
     def __init__(self):
@@ -123,6 +123,8 @@ class TelemetryState:
         self.platform_arch = "Linux_Host_E906_PureSilicon"
         self.platform_name = "Allwinner Cubie A5E (Pure Silicon)"
         self.board_model = "Radxa Cubie A5E"
+        self.target = None  # board_target.Target of the last Connect; None = nothing asked yet
+        self.core = "e906"
         self.primary_transport = "Shared SRAM (0x40000000) + sun6i-msgbox (/dev/rpmsg0)"
         self.active_cores = [
             {"id": 0, "role": "Host Linux ARM64", "task": "Flight Supervisor & Telemetry", "clock_mhz": 1400},
@@ -705,14 +707,16 @@ class TelemetryState:
 
         def check():
             import hashlib
+            loaded = self.target.firmware if self.target else ""
+            firmware = f"/lib/firmware/{loaded}" if loaded else BOARD_FIRMWARE
             try:
                 local = hashlib.md5(open(self.elf_path, "rb").read()).hexdigest()
                 out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3",
-                                      f"root@{getattr(self, 'board_ip', _board_ip())}", "md5sum", BOARD_FIRMWARE],
+                                      f"root@{getattr(self, 'board_ip', _board_ip())}", "md5sum", firmware],
                                      capture_output=True, text=True, timeout=10).stdout.split()
                 remote = out[0] if out else ""
                 self.elf_status = ("matches the board" if remote == local else
-                                   f"DIFFERS from {BOARD_FIRMWARE} on the board: lines may be wrong")
+                                   f"DIFFERS from {firmware} on the board: lines may be wrong")
             except Exception as e:  # noqa: BLE001 - shown in the source pane
                 self.elf_status = f"could not compare with the board: {e}"
             self.add_log("INFO" if self.elf_status == "matches the board" else "WARN", "profile",
@@ -1113,12 +1117,12 @@ class TelemetryState:
             self.canvas_windows["fpga"] = False
             # Filter out FPGA core from active_cores in pure silicon mode
             self.active_cores = [c for c in self.active_cores if "FPGA" not in c.get("role", "")]
-            self.platform_arch = "Linux_Host_E906_PureSilicon"
+            self.platform_arch = f"Linux_Host_{self.core.upper()}_PureSilicon"
             self.add_log("PROFILE", "CFG", "Hardware Profile: Pure Silicon Mode (FPGA windows disabled)")
         else:
             if not any("FPGA" in c.get("role", "") for c in self.active_cores):
                 self.active_cores.append({"id": 2, "role": "Tang Primer 20K FPGA", "task": "Hardware Auto-DMA & DShot Fabric", "clock_mhz": 50})
-            self.platform_arch = "Linux_Host_E906_FPGA"
+            self.platform_arch = f"Linux_Host_{self.core.upper()}_FPGA"
             self.add_log("PROFILE", "CFG", "Hardware Profile: FPGA X-Fabric Enabled (FPGA windows active)")
 
     def load_profile_from_json(self, profile_path: str):
@@ -1140,6 +1144,7 @@ class TelemetryState:
             self.profile_file = str(p)
             self.platform_name = data.get("platform_name", self.platform_name)
             self.board_model = data.get("board_model", self.board_model)
+            self.core = data.get("core", "e906")
             self.platform_arch = data.get("platform_arch", self.platform_arch)
             self.primary_transport = data.get("primary_transport", self.primary_transport)
             self.board_ip = data.get("board_ip", self.board_ip)
@@ -1186,28 +1191,51 @@ class TelemetryState:
             self.add_log("ERROR", "SCHEMA", f"Failed compiling barectf schema: {e}")
             return False
 
+    PROFILE_BY_CORE = {
+        ("e906", False): "tools/visualizer/profiles/cubie_a5e_pure.json",
+        ("e906", True): "tools/visualizer/profiles/cubie_a5e_fpga.json",
+        ("e902", False): "tools/visualizer/profiles/cubie_a7z_e902.json",
+        ("e902", True): "tools/visualizer/profiles/cubie_a7z_e902.json",
+    }
+
     def auto_detect_target(self, board_ip: str):
-        # @impl [SPEC-STUDIO-01] tools/visualizer/abstractx_studio.py
-        import subprocess
-        try:
-            res = subprocess.run(
-                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2", f"root@{board_ip}",
-                 "test -e /dev/asp_fpga || test -e /sys/class/fpga_manager/fpga0 && echo 'FPGA' || echo 'PURE_SILICON'"],
-                capture_output=True, text=True, timeout=3
-            )
-            detected = res.stdout.strip()
-            if "FPGA" in detected:
-                self.load_profile_from_json("tools/visualizer/profiles/cubie_a5e_fpga.json")
-                self.add_log("DETECT", "SSH", f"Target {board_ip}: Detected FPGA hardware switch fabric.")
-            else:
-                self.load_profile_from_json("tools/visualizer/profiles/cubie_a5e_pure.json")
-                self.add_log("DETECT", "SSH", f"Target {board_ip}: Detected Pure Silicon (No FPGA attached).")
-        except Exception as e:
-            self.load_profile_from_json("tools/visualizer/profiles/cubie_a5e_pure.json")
-            self.add_log("DETECT", "SYS", f"Target query failed ({e}); defaulting to Pure Silicon (No FPGA).")
+        """Ask the board what it is and load its profile. An unknown board keeps the profile and says so."""
+        # @impl [SPEC-STUDIO-18] tools/visualizer/SPECIFICATION.md
+        self.target = _detect_board(board_ip)
+        if not self.target.core:
+            self.add_log("WARN", "DETECT", f"{board_ip}: {self.target}")
+            return self.target
+        typed = (self.board_ip, self.host_ip, self.udp_port)
+        self.load_profile_from_json(self.PROFILE_BY_CORE[(self.target.core, self.target.fpga)])
+        self.board_ip, self.host_ip, self.udp_port = typed   # the address asked, not the profile's
+        self.board_model = self.target.model
+        self.add_log("DETECT", "SSH", f"{board_ip}: {self.target}")
+        return self.target
+
+    def target_label(self) -> tuple[str, bool]:
+        """(text, known) for the status bar."""
+        if self.target is None:
+            return "board not checked", False
+        if not self.target.model:
+            return "no board answers", False
+        if not self.target.core:
+            return f"unknown board: {self.target.model}", False
+        return f"{self.target.model} / {self.target.core.upper()} ({self.target.state or 'no remoteproc'})", True
 
 g_state = TelemetryState()
 g_flight_plugin = FlightVisualizerPlugin()
+
+
+def connect_board(start_bridge, board_ip, host_ip, port):
+    """Every Connect goes through here: find out what the board is, then start its bridge."""
+    # @impl [SPEC-STUDIO-18] tools/visualizer/SPECIFICATION.md
+    found = g_state.auto_detect_target(board_ip)
+    if found.core == "e902":
+        start_bridge(board_ip, host_ip, port, runtime_mode="cpp")   # MicroPython is for the E906
+    else:
+        start_bridge(board_ip, host_ip, port)
+
+
 g_custom_plugins = []
 g_initial_tab = "platform"
 
@@ -1887,7 +1915,7 @@ def _render_connection_bar(prefix: str = "core"):
         imgui.push_style_color(imgui.Col_.button, imgui.ImVec4(0.1, 0.68, 0.3, 1.0))
         imgui.push_style_color(imgui.Col_.button_hovered, imgui.ImVec4(0.15, 0.8, 0.35, 1.0))
         if imgui.button(f"▶ Connect Board##btn_conn_{prefix}"):
-            start_board_bridge(g_state.board_ip, g_state.host_ip, g_state.udp_port)
+            connect_board(start_board_bridge, g_state.board_ip, g_state.host_ip, g_state.udp_port)
             g_state.add_log("BRIDGE", "SSH", f"Started live sensor streaming from {g_state.board_ip} to {g_state.host_ip}:{g_state.udp_port}")
         imgui.pop_style_color(2)
     else:
@@ -1896,7 +1924,7 @@ def _render_connection_bar(prefix: str = "core"):
         if imgui.button(f"🔄 Reconnect##btn_reconn_{prefix}"):
             stop_board_bridge()
             time.sleep(0.2)
-            start_board_bridge(g_state.board_ip, g_state.host_ip, g_state.udp_port)
+            connect_board(start_board_bridge, g_state.board_ip, g_state.host_ip, g_state.udp_port)
             g_state.add_log("BRIDGE", "SSH", f"Reconnected live streaming to {g_state.board_ip}")
         imgui.pop_style_color(2)
 
@@ -1920,7 +1948,9 @@ def _render_status_bar():
     if g_state.sim_mode:
         imgui.text_colored(imgui.ImVec4(1.0, 0.35, 0.35, 1.0), "SIMULATED DATA (--sim)")
         imgui.same_line()
-    imgui.text(f"| Platform: {g_state.platform_name} | {'FPGA: Tang20K' if g_state.has_fpga else 'Pure Silicon (No FPGA)'}")
+    # @impl [SPEC-STUDIO-18] tools/visualizer/SPECIFICATION.md
+    label, known = g_state.target_label()
+    imgui.text_colored(imgui.ImVec4(0.3, 0.85, 1.0, 1.0) if known else imgui.ImVec4(0.95, 0.6, 0.2, 1.0), f"| {label}")
     imgui.same_line()
     membrowse_lbl = "MemBrowse CI: 0 B Heap (Pass)" if g_state.mem_targets else "MemBrowse CI: no metrics"
     if imgui.small_button(membrowse_lbl):
@@ -3402,6 +3432,7 @@ def _render_floating_canvas_windows():
             for p_lbl, p_file in [
                 ("Cubie A5E (Pure Silicon - No FPGA)", "tools/visualizer/profiles/cubie_a5e_pure.json"),
                 ("Cubie A5E + FPGA X-Fabric", "tools/visualizer/profiles/cubie_a5e_fpga.json"),
+                ("Cubie A7Z (A733, XuanTie E902)", "tools/visualizer/profiles/cubie_a7z_e902.json"),
                 ("Raspberry Pi Pico 2 W", "tools/visualizer/profiles/pico2w_rp2350.json"),
                 ("Desktop SITL (Linux)", "tools/visualizer/profiles/desktop_sitl.json"),
             ]:
@@ -4071,8 +4102,8 @@ def main():
     atexit.register(stop_board_bridge)
 
     if not args.sim and args.auto_connect:
-        start_board_bridge(args.board_ip, args.host_ip, args.port)
-        g_state.add_log("BRIDGE", "SSH", f"Auto-started live sensor streaming from XuanTie E906 ({args.board_ip})")
+        connect_board(start_board_bridge, args.board_ip, args.host_ip, args.port)
+        g_state.add_log("BRIDGE", "SSH", f"Auto-started live sensor streaming ({args.board_ip}: {g_state.target})")
 
     # Start UDP receiver background thread
     recv_thread = threading.Thread(target=udp_receiver_thread, args=(args.port, args.sim), daemon=True)
@@ -4195,7 +4226,7 @@ def _render_studio_menus():
     # ── 1. Top-Level Connect Action in Menu Bar (Direct 1-Click Access) ──
     if not is_bridge:
         if imgui.menu_item(f"▶ Connect ({g_state.board_ip})", "", False)[0]:
-            start_board_bridge(g_state.board_ip, g_state.host_ip, g_state.udp_port)
+            connect_board(start_board_bridge, g_state.board_ip, g_state.host_ip, g_state.udp_port)
             g_state.add_log("BRIDGE", "SSH", f"Started live sensor streaming from {g_state.board_ip}")
     else:
         status_lbl = "● Streaming" if is_live else "◌ Bridge Up"
@@ -4208,13 +4239,13 @@ def _render_studio_menus():
     if imgui.begin_menu("Connection"):
         if not is_bridge:
             if imgui.menu_item(f"▶ Connect to Board ({g_state.board_ip}:{g_state.udp_port})", "", False)[0]:
-                start_board_bridge(g_state.board_ip, g_state.host_ip, g_state.udp_port)
+                connect_board(start_board_bridge, g_state.board_ip, g_state.host_ip, g_state.udp_port)
                 g_state.add_log("BRIDGE", "SSH", f"Started live sensor streaming from {g_state.board_ip}")
         else:
             if imgui.menu_item(f"🔄 Reconnect Board ({g_state.board_ip})", "", False)[0]:
                 stop_board_bridge()
                 time.sleep(0.2)
-                start_board_bridge(g_state.board_ip, g_state.host_ip, g_state.udp_port)
+                connect_board(start_board_bridge, g_state.board_ip, g_state.host_ip, g_state.udp_port)
                 g_state.add_log("BRIDGE", "SSH", f"Reconnected live streaming to {g_state.board_ip}")
             if imgui.menu_item("⏹ Disconnect Board", "", False)[0]:
                 stop_board_bridge()

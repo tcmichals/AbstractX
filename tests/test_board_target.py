@@ -60,6 +60,36 @@ def test_require_a5e_accepts_the_a5e():
     _with_model("Radxa Cubie A5E", lambda: board_target.require_a5e("192.168.1.13"))
 
 
+
+def _detect(stdout, returncode=0):
+    """detect() against a fake ssh. @verifies [SPEC-STUDIO-18] tools/visualizer/SPECIFICATION.md"""
+    real = board_target.subprocess.run
+    board_target.subprocess.run = lambda *a, **k: board_target.subprocess.CompletedProcess(a, returncode, stdout, "")
+    try:
+        return board_target.detect("10.0.0.7")
+    finally:
+        board_target.subprocess.run = real
+
+
+def test_detect_names_board_core_and_firmware():
+    t = _detect("Radxa Cubie A7Z\nrunning\ngps_imu_app.elf\nnone\n")
+    assert (t.core, t.state, t.firmware, t.fpga) == ("e902", "running", "gps_imu_app.elf", False)
+    assert _detect("Radxa Cubie A7A\noffline\nx.elf\nnone\n").core == "e902"
+    t = _detect("Radxa Cubie A5E\nrunning\ne906_repl_app.elf\nfpga\n")
+    assert t.core == "e906" and t.fpga
+
+
+def test_detect_never_guesses():
+    assert _detect("Raspberry Pi 5\n\n\nnone\n").core == ""
+    assert _detect("", 255) == board_target.Target()
+    assert _detect("garbage") == board_target.Target()
+
+
+def test_detect_command_in_a_real_shell():
+    """The remote command itself: without a remoteproc it still prints four lines."""
+    out = board_target.subprocess.run(["sh", "-c", board_target._DETECT_CMD], capture_output=True, text=True)
+    assert out.stdout.count("\n") >= 4, out.stdout
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

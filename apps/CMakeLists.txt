@@ -2,6 +2,10 @@
 # ------------------
 # Unified cross-platform sensor application & companion firmware
 add_subdirectory(gps_imu_app)
+if(ABSTRACTX_TARGET STREQUAL "e902")
+    add_subdirectory(e902_bringup_app)
+    return()   # the other apps are for the other targets
+endif()
 
 
 add_subdirectory(serial_loopback_app)

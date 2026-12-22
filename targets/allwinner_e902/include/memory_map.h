@@ -1,0 +1,15 @@
+/* Allwinner A733 addresses used by the E902 firmware (same as the host's, except SRAM A2).
+ * @impl [SPEC-E902-MEM-01] targets/allwinner_e902/SPECIFICATION.md */
+#pragma once
+
+#include <stdint.h>
+
+/* Linux RPMsg vrings and buffers: SRAM A2, never DRAM */
+#define E902_RPMSG_POOL_BASE    0x40024000U
+#define E902_RPMSG_POOL_HOST_PA 0x00064000U
+#define E902_RPMSG_POOL_SIZE    0x00010000U
+
+#define E902_S_SPI0_BASE        0x07092000U
+#define E902_SPI2_BASE          0x02542000U
+#define UART4_BASE              0x02504000U
+#define E902_PB_DAT_REG         0x02000110U /* A733 main PIO: 0x80 + 0x80 * bank (PB = 1) + 0x10 */

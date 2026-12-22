@@ -28,6 +28,17 @@
       }
     },
     {
+      "name": "e902",
+      "displayName": "Allwinner XuanTie E902 RISC-V Bare-metal",
+      "description": "Build for XuanTie E902 (Allwinner A733, Cubie A7Z) co-processor via remoteproc",
+      "binaryDir": "${sourceDir}/build_e902",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/riscv-e902-elf.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "MinSizeRel",
+        "ABSTRACTX_TARGET": "e902"
+      }
+    },
+    {
       "name": "e906-debug",
       "inherits": "e906",
       "displayName": "E906 Debug (-Og -g3)",
@@ -118,6 +129,10 @@
     {
       "name": "e906",
       "configurePreset": "e906"
+    },
+    {
+      "name": "e902",
+      "configurePreset": "e902"
     },
     {
       "name": "e906-debug",

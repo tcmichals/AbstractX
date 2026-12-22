@@ -49,7 +49,11 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 # 2. Architecture & ABI flags
 # XuanTie E906 on the T527 is RV32IMAFCX: single-precision FPU, no D (misa 0x40901125,
 # [SPEC-E906-ARCH-01]). With D enabled every double instruction is illegal on the core.
-set(ARCH_FLAGS "-march=rv32imafc_zicsr_zifencei_zihintpause -mabi=ilp32f -mcmodel=medany")
+if(DEFINED ABX_RISCV_ARCH_FLAGS)   # riscv-e902-elf.cmake
+    set(ARCH_FLAGS "${ABX_RISCV_ARCH_FLAGS}")
+else()
+    set(ARCH_FLAGS "-march=rv32imafc_zicsr_zifencei_zihintpause -mabi=ilp32f -mcmodel=medany")
+endif()
 
 set(CMAKE_C_FLAGS_INIT   "${ARCH_FLAGS} -ffunction-sections -fdata-sections -Wall -Wextra")
 set(CMAKE_CXX_FLAGS_INIT "${ARCH_FLAGS} -ffunction-sections -fdata-sections -Wall -Wextra -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics -Wno-template-body")

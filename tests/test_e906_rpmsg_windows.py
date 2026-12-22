@@ -24,7 +24,7 @@ OVERLAYS = [
 
 def firmware_windows(src):
     """(host, size) of each riscv HostWindow entry in rpmsg.cpp."""
-    m = re.search(r"#if defined\(__riscv\)(.*?)#else", src, re.S)
+    m = re.search(r"#(?:el)?if defined\(__riscv\)(.*?)#else", src, re.S)
     assert m, "riscv window table not found"
     return [(int(h, 16), int(sz, 16))
             for h, _core, sz in re.findall(r"\{\s*(0x[0-9a-fA-F]+)u?\s*,\s*(0x[0-9a-fA-F]+)u?\s*,\s*(0x[0-9a-fA-F]+)u?\s*\}", m.group(1))]

@@ -12,11 +12,19 @@ namespace hal {
  * Port Index for RV <-> ARM communication: n = 2 (Offset: 0x200)
  * Port Index for DSP <-> ARM communication: n = 1 (Offset: 0x100)
  */
+#if defined(TARGET_ALLWINNER_E902)
+/* A733: two ports only, E902 (S_MBOX) and ARM, port 0 both ways; no DSP.
+ * @impl [SPEC-E902-IPC-01] targets/allwinner_e902/SPECIFICATION.md */
+#define RV_MSGBOX_LOCAL_BASE        0x07094000U
+#define ARM_MSGBOX_REMOTE_BASE      0x03004000U
+#define MSGBOX_PORT_OFFSET          0x00000000U
+#else
+#define ABX_MSGBOX_HAS_DSP          1
 #define RV_MSGBOX_LOCAL_BASE        0x07136000U
 #define DSP_MSGBOX_LOCAL_BASE       0x07120000U
 #define ARM_MSGBOX_REMOTE_BASE      0x03003000U
 #define MSGBOX_PORT_OFFSET          0x00000200U
-#define ARM_DSP_MSGBOX_REMOTE_BASE  (ARM_MSGBOX_REMOTE_BASE + 0x100)
+#endif
 
 #define RV_READ_IRQ_EN_REG          (*(volatile uint32_t *)(RV_MSGBOX_LOCAL_BASE + 0x020 + MSGBOX_PORT_OFFSET))
 #define RV_READ_IRQ_STA_REG         (*(volatile uint32_t *)(RV_MSGBOX_LOCAL_BASE + 0x024 + MSGBOX_PORT_OFFSET))
@@ -26,6 +34,8 @@ namespace hal {
 #define ARM_MSG_STA_REG(ch)         (*(volatile uint32_t *)(ARM_MSGBOX_REMOTE_BASE + 0x060 + MSGBOX_PORT_OFFSET + ((ch) * 4)))
 #define ARM_MSG_FIFO_REG(ch)        (*(volatile uint32_t *)(ARM_MSGBOX_REMOTE_BASE + 0x070 + MSGBOX_PORT_OFFSET + ((ch) * 4)))
 
+#if defined(ABX_MSGBOX_HAS_DSP)
+#define ARM_DSP_MSGBOX_REMOTE_BASE  (ARM_MSGBOX_REMOTE_BASE + 0x100)
 #define DSP_READ_IRQ_EN_REG         (*(volatile uint32_t *)(DSP_MSGBOX_LOCAL_BASE + 0x020))
 #define DSP_READ_IRQ_STA_REG        (*(volatile uint32_t *)(DSP_MSGBOX_LOCAL_BASE + 0x024))
 #define DSP_MSG_STA_REG(ch)         (*(volatile uint32_t *)(DSP_MSGBOX_LOCAL_BASE + 0x060 + ((ch) * 4)))
@@ -33,6 +43,7 @@ namespace hal {
 
 #define ARM_DSP_MSG_STA_REG(ch)     (*(volatile uint32_t *)(ARM_DSP_MSGBOX_REMOTE_BASE + 0x060 + ((ch) * 4)))
 #define ARM_DSP_MSG_FIFO_REG(ch)    (*(volatile uint32_t *)(ARM_DSP_MSGBOX_REMOTE_BASE + 0x070 + ((ch) * 4)))
+#endif
 
 inline constexpr uint32_t MSG_NUM_MASK   = 0x0FU;
 inline constexpr uint32_t FIFO_DEPTH_MAX = 8U;
@@ -44,17 +55,21 @@ void MsgBox::init(bool enable_irq) noexcept
     RV_READ_IRQ_EN_REG = enable_irq ? 0x00000055U : 0x00000000U;
     RV_READ_IRQ_STA_REG = 0xFFFFFFFFU; // W1C clear pending
 
+#if defined(ABX_MSGBOX_HAS_DSP)
     DSP_READ_IRQ_EN_REG = enable_irq ? 0x00000055U : 0x00000000U;
     DSP_READ_IRQ_STA_REG = 0xFFFFFFFFU;
+#endif
 
     // Flush any stale words in receive FIFOs
     for (uint8_t c = 0; c < 4; ++c) {
         while ((RV_MSG_STA_REG(c) & MSG_NUM_MASK) > 0) {
             (void)RV_MSG_FIFO_REG(c);
         }
+#if defined(ABX_MSGBOX_HAS_DSP)
         while ((DSP_MSG_STA_REG(c) & MSG_NUM_MASK) > 0) {
             (void)DSP_MSG_FIFO_REG(c);
         }
+#endif
     }
 
     s_doorbell_token.store(0, std::memory_order_relaxed);
@@ -144,6 +159,7 @@ void MsgBox::clear_irq_status(Channel ch) noexcept
     std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
+#if defined(ABX_MSGBOX_HAS_DSP)
 bool MsgBox::is_dsp_rx_pending(Channel ch) noexcept
 {
     const auto c = static_cast<uint8_t>(ch);
@@ -194,6 +210,7 @@ void MsgBox::send_dsp_blocking(Channel ch, uint32_t data) noexcept
     ARM_DSP_MSG_FIFO_REG(c) = data;
     std::atomic_thread_fence(std::memory_order_seq_cst);
 }
+#endif
 
 void MsgBox::notify_doorbell(uint32_t token) noexcept
 {

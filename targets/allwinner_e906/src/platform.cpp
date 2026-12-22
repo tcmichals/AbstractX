@@ -9,14 +9,11 @@
 #include "abstractx/domain_dispatcher.hpp"
 #include "abstractx/interrupt_lock.hpp"
 #include "hal/idle_policy.hpp"
-#include "hal/ccu.hpp"
 #include "hal/timer.hpp"
-#include "hal/uart.hpp"
-#include "hal/spi.hpp"
-#include "hal/i2c.hpp"
-#include "hal/pio.hpp"
 #include "hal/msgbox.hpp"
 #include "hal/clic.hpp"
+#include "hal/soc.hpp"
+#include "hal/trace.hpp"
 #include "hal/rpmsg_endpoints.hpp"
 #include "resource_table.h"
 #include "abstractx/abstractx.hpp"
@@ -82,71 +79,10 @@ private:
     ::hal::Timer::SleepAwaiter alarm_{};
 };
 
-// GPIO HAL Adapter for E906: only the header pins the E906 owns ([SPEC-E906-HAL-04] GPIO).
-// Pin 3 = SPI1 CS0 (PB11, write); pin 8 = IMU DRDY (PI8, read). Edge interrupts: gpio_irq.cpp.
-// @impl [SPEC-E906-HAL-04] targets/allwinner_e906/SPECIFICATION.md (GPIO)
-class E906GpioDriver final : public IGpio {
-public:
-    E906GpioDriver() = default;
-
-    void configure_pin(uint32_t pin, PinMode mode, PinPull pull = PinPull::None) override {
-        (void)pin; (void)mode; (void)pull;   // both pins are fixed by their drivers
-    }
-
-    void write_pin(uint32_t pin, bool level) override {
-        if (pin == 3) fc::hal::Pio::set_cs0(level);
-    }
-
-    void toggle_pin(uint32_t pin) override {
-        write_pin(pin, !read_pin(pin));
-    }
-
-    bool read_pin(uint32_t pin) override {
-        if (pin == 8) return fc::hal::Pio::get_imu_drdy();
-        return false;
-    }
-
-    // Not through this adapter: refused, never reported as done.
-    bool configure_interrupt(uint32_t pin, EdgeTrigger trigger, GpioInterruptHandler handler, void* context) override {
-        (void)pin; (void)trigger; (void)handler; (void)context;
-        return false;
-    }
-
-    void enable_interrupt(uint32_t pin, bool enable) override {
-        (void)pin; (void)enable;
-    }
-};
-
 static E906TimerDriver g_e906_timer;
-static E906GpioDriver  g_e906_gpio;
-
-IUart& get_uart_driver() noexcept {
-    return get_e906_uart3();
-}
-
-IUart* get_uart_port(uint8_t index) noexcept {
-    if (index == 0 || index == 3) {
-        return &get_e906_uart3();  // UART2's PB0/PB1 are not connected on the Cubie A5E
-    }
-    return nullptr;
-}
-
-II2c* get_i2c_port(uint8_t bus) noexcept {
-    if (bus == 0) {
-        return &get_e906_i2c();
-    }
-    if (bus == 1) {
-        return &get_e906_twi1();
-    }
-    return nullptr;
-}
 
 ITimer& get_timer_driver() noexcept {
     return g_e906_timer;
-}
-
-IGpio& get_gpio_driver() noexcept {
-    return g_e906_gpio;
 }
 
 // RPMsg to Linux ([SPEC-E906-IPC-04]); ring state lives in rpmsg.cpp.
@@ -160,7 +96,8 @@ void platform_init() noexcept {
     __asm__ volatile("csrr %0, mtvec" : "=r"(mtvec));
     g_e906_diag[3] = mtvec;
 #endif
-    ::hal::Ccu::init();
+    ::hal::soc::init();
+    ::hal::Trace::printf("AbstractX on XuanTie %s\n", ::hal::soc::kCoreName);
     ::hal::Timer::init();
     // Runtime status clock: mcycle at 200 MHz ([SPEC-E906-IRQ-05], [SPEC-TRACE-08])
     stats::set_cycle_clock(+[]() noexcept -> uint64_t {
@@ -242,8 +179,7 @@ void platform_poll_network() noexcept {
     ::hal::rpmsg_arm_doorbell();
     g_tlp_channel.flush();
     g_rpmsg.flush_kick();  // a kick the full FIFO refused is retried, never spun on ([SPEC-E906-IPC-02])
-    poll_i2c_timeouts();   // async I2C deadlines ([SPEC-E906-HAL-04] rule 8)
-    poll_uart_deadlines(); // UART read deadlines ([SPEC-E906-HAL-02], EL-1027-24)
+    ::hal::soc::service(); // driver deadlines of this chip's ports
 }
 
 // shared: telemetry producers increment, platform_poll_network reads; volatile counter
@@ -272,10 +208,6 @@ void platform_bind_io_rings(MpscTlpRing<>* egress_tx_ring, MpscTlpRing<>* ingres
     if (egress_tx_ring) {
         g_tlp_channel.set_ingress_ring(egress_tx_ring);
     }
-}
-
-uint32_t platform_default_imu_drdy_pin() noexcept {
-    return 264U; // PI8 (header pin 29, ICM-42688-P INT1)
 }
 
 void platform_profile_start(uint32_t hz) noexcept {

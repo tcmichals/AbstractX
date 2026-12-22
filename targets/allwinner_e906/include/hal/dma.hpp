@@ -93,6 +93,11 @@ constexpr uint8_t DMA_IRQ_QUEUE = 0x4;  // whole chain done
 class DmaController {
 public:
     // @impl [SPEC-E906-HAL-01] targets/allwinner_e906/SPECIFICATION.md
+#if defined(TARGET_ALLWINNER_E902)
+    static constexpr bool kAvailable = false;   // no channel is ever handed out ([SPEC-E902-HAL-02])
+#else
+    static constexpr bool kAvailable = true;
+#endif
     static constexpr bool is_dma_sram(uintptr_t da) noexcept {
         return da >= 0x3FFC0000U && da < 0x40040000U;
     }

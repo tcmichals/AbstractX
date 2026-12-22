@@ -311,6 +311,7 @@ cmake --build build_tsan -j && setarch -R ctest --test-dir build_tsan   # setarc
 
 # E906 firmware (RISC-V cross build)
 cmake --preset e906 && cmake --build build_e906 -j --target e906_repl_app
+cmake --preset e902 && cmake --build build_e902 -j   # Cubie A7Z (A733)
 ```
 
 ### 3. Verify SpecTrace & Architectural Boundaries

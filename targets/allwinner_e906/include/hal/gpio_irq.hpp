@@ -28,6 +28,9 @@ bool arm(uint32_t gpio, bool rising, Callback cb, void* ctx) noexcept;
 // Disable the pin's edge interrupt and clear its status; the bank stays routed.
 void disarm(uint32_t gpio) noexcept;
 
+// Another CPU cleared an armed pin's enable bit: set it again. true if it had to.
+bool rearm_if_masked(uint32_t gpio) noexcept;
+
 // Edges seen on an armed pin since boot (0 for a pin never armed).
 uint32_t edges(uint32_t gpio) noexcept;
 

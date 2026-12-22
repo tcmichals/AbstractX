@@ -61,7 +61,7 @@ static void reprogram() noexcept {
 void Timer::init() noexcept {
 #if defined(__riscv)
     // Enable mcycle/minstret counters (clear mcountinhibit CSR 0x320)
-    asm volatile (
+    if constexpr (soc::kCounterCsrs) asm volatile (
         "csrw 0x320, zero\n"
         "csrw 0x306, %0\n"     // mcounteren = 0xFFFFFFFF (allow unprivileged read)
         :: "r"(-1)

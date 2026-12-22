@@ -357,3 +357,14 @@ The visualizer MUST provide a Flow Integrity & Pacing Eye tab (within `CoreStudi
   below lists the most recent events. `--sim` shows the demo trace.
 * **Verified by**: `host-tests` (`tests/test_visualizer_sdk.py`)
 * **Implementation Target**: `tools/visualizer/abstractx_studio.py`, `tools/visualizer/event_streams.py`
+
+### `[SPEC-STUDIO-18]` Which Board We Are Talking To
+* **Requirement**: every Connect and Reconnect first asks the board (`tools/board_target.py` `detect()`:
+  device-tree model, remoteproc state and firmware name) and shows the answer in the status bar: model,
+  co-processor (A5E = E906, A7A and A7Z = E902) and its state. Studio then loads that board's profile and
+  keeps the address the user typed.
+* **Requirement**: no answer or an unknown model is shown as that. Studio never assumes a board.
+* **Requirement**: the ELF check compares with the firmware remoteproc names, and an E902 uses the C++
+  bridge: MicroPython is for the E906.
+* **Verified by**: `host-tests` (`tests/test_board_target.py`)
+* **Implementation Target**: `tools/board_target.py`, `tools/visualizer/abstractx_studio.py`

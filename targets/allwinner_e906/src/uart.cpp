@@ -33,7 +33,7 @@ alignas(4) __attribute__((section(".sram_c"))) ::hal::DmaLli s_u3_tx_lli;
 __attribute__((section(".sram_c"))) uint8_t s_u3_rx[UartBuffers::kRxBytes];
 __attribute__((section(".sram_c"))) uint8_t s_u3_tx[UartBuffers::kTxBytes];
 
-E906Uart g_uart3{::hal::ports::kUart3,
+E906Uart g_uart3{::hal::ports::kHeaderUart,
                  UartBuffers{s_u3_dma_rx, s_u3_rx_lli, s_u3_tx_dma, &s_u3_tx_lli, s_u3_rx, s_u3_tx}};
 
 } // namespace
@@ -136,6 +136,11 @@ void E906Uart::dma_sync(bool end_of_frame) noexcept {
         return;
     }
     dma_wr_ = total_written;
+    deliver(new_bytes, end_of_frame);
+}
+
+// Hand new ring bytes to the awaiting coroutine, or to the polled buffer.
+void E906Uart::deliver(uint32_t new_bytes, bool end_of_frame) noexcept {
     dma_ring_.produced_from_isr(new_bytes, end_of_frame);
 
     // One consumer ([SPEC-E906-HAL-02]): once a coroutine reads this ring, the polled buffer gets nothing.
@@ -259,14 +264,16 @@ void E906Uart::on_irq() noexcept {
                     }
                     break;
                 }
-                // Interrupt receive: drain the FIFO via RFL + RBR.
+                // Interrupt receive: drain the FIFO via RFL + RBR into the same ring as DMA.
+                // @impl [SPEC-E902-HAL-02] targets/allwinner_e902/SPECIFICATION.md
+                uint32_t got = 0;
                 for (uint32_t n = reg(kRfl) & 0x1FFU; n; n = reg(kRfl) & 0x1FFU) {
-                    for (; n; --n) {
-                        if (!rx_.push(static_cast<uint8_t>(reg(kRbr) & 0xFFU))) {
-                            rx_dropped_ = rx_dropped_ + 1;
-                        }
+                    for (; n; --n, ++got) {
+                        bufs_.dma_rx[dma_wr_++ & (UartBuffers::kDmaRingBytes - 1U)] =
+                            static_cast<uint8_t>(reg(kRbr) & 0xFFU);
                     }
                 }
+                deliver(got, iir == 0x0CU);
                 break;
             }
             case 0x02: {  // THR empty: refill the FIFO from the TX ring
@@ -339,10 +346,10 @@ void E906Uart::init(uint32_t baud) {
     rx_.clear();
     tx_.clear();
 
-    if (dma_want_) {
-        (void)start_rx_dma();
-    } else {
-        stop_rx_dma();
+    if (!dma_want_ || !start_rx_dma()) {
+        stop_rx_dma();   // receive by interrupt
+        dma_ring_.reset();
+        dma_wr_ = 0;
     }
 
     const uint32_t line = ::hal::clic::line_for_gic(port_.gic);
@@ -371,8 +378,8 @@ bool E906Uart::set_baud_rate(uint32_t baud) {
 UartCapabilities E906Uart::capabilities() const noexcept {
     UartCapabilities caps{};
     caps.fifo_bytes = port_.fifo_bytes;
-    caps.rx_dma = true;
-    caps.tx_dma = true;
+    caps.rx_dma = ::hal::DmaController::kAvailable;
+    caps.tx_dma = ::hal::DmaController::kAvailable;
     return caps;
 }
 

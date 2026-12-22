@@ -96,6 +96,7 @@ private:
     bool start_rx_dma() noexcept;
     void stop_rx_dma() noexcept;
     void dma_sync(bool end_of_frame) noexcept;
+    void deliver(uint32_t new_bytes, bool end_of_frame) noexcept;
     void on_rx_dma_pkg(uint8_t channel, bool ok) noexcept;
     void on_tx_dma_done(uint8_t channel, bool ok) noexcept;
     size_t write_dma(std::span<const uint8_t> data) noexcept;
@@ -122,7 +123,7 @@ private:
     bool deadline_armed_{false};
 };
 
-E906Uart& get_e906_uart3() noexcept;
+E906Uart& get_e906_uart3() noexcept;   // the header UART: UART3 on the T527, UART4 on the A733
 void poll_uart_deadlines() noexcept;   // every port; called by platform_poll_network()
 
 } // namespace abstractx::hal

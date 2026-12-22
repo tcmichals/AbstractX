@@ -32,10 +32,12 @@ struct TwiPort {
     const char*      name;
 };
 
+#if !defined(TARGET_ALLWINNER_E902)
 inline constexpr TwiPort kTwi0{TWI0_BASE, clic::kGicTwi0, Ccu::BusModule::Twi0,
                                {0, 0, 0}, "twi0"};
 inline constexpr TwiPort kTwi1{TWI1_BASE, clic::kGicTwi1, Ccu::BusModule::Twi1,
                                {PIO_BASE + 0x0030U, 0xFFU << 16, 0x22U << 16}, "twi1"};  // PB4/PB5, function 2
+#endif
 
 struct UartPort {
     uintptr_t        base;
@@ -48,9 +50,16 @@ struct UartPort {
     const char*      name;
 };
 
+#if defined(TARGET_ALLWINNER_E902)
+// A733 UART4: PJ24 TX / PJ25 RX (header pins 16, 18). Pins and clock are held by Linux remoteproc.
+// GIC 38 follows the numbering UARTn = 34 + n; not measured.
+inline constexpr UartPort kHeaderUart{UART4_BASE, 38, Ccu::BusModule::Uart4, 0, {0, 0, 0}, {0, 0, 0}, 64, "uart4"};
+#else
 // UART3: PI11 TX / PI12 RX (header pins 16, 31), function 2; UART2's PB0/PB1 are not connected.
 inline constexpr UartPort kUart3{UART3_BASE, clic::kGicUart3, Ccu::BusModule::Uart3, DRQ_UART3,
                                  {PIO_BASE + 0x0184U, 0xFFU << 12, 0x22U << 12},
                                  {PIO_BASE + 0x01A4U, 0x03U << 24, 0x01U << 24}, 128, "uart3"};
+inline constexpr const UartPort& kHeaderUart = kUart3;
+#endif
 
 } // namespace hal::ports

@@ -16,15 +16,19 @@ namespace hal::gpio_irq {
 namespace {
 
 // @impl [SPEC-E906-IRQ-07] targets/allwinner_e906/SPECIFICATION.md
-constexpr uintptr_t kEintBase = PIO_BASE + 0x200U;   // + 0x20 * bank: CFG0..3, CTL, STA, DEB
 constexpr uint32_t  kFuncEint = 0xEU;
+using Bank = soc::GpioBank;   // + 0x30 * bank: mux; + 0x200 + 0x20 * bank: CFG0..3, CTL, STA, DEB
 
-struct Bank {
-    char     name;
-    uint32_t gic;
-};
-// Banks whose interrupt was measured on the E906 (IRQ table in the target spec).
-constexpr Bank kBanks[] = {{'I', 115}};
+constexpr uint32_t line_of(const Bank& b) noexcept {
+    return b.gic != 0 ? ::hal::clic::line_for_gic(b.gic) : b.line;
+}
+const Bank* find_bank(uint32_t gpio) noexcept {
+    const char name = static_cast<char>('A' + gpio / 32U);
+    for (const Bank& b : soc::kGpioBanks) {
+        if (b.name == name) return &b;
+    }
+    return nullptr;
+}
 
 constexpr size_t kMaxPins = 2;
 struct Slot {
@@ -41,20 +45,14 @@ inline volatile uint32_t& reg(uintptr_t addr) noexcept {
     return *reinterpret_cast<volatile uint32_t*>(addr);
 }
 inline uintptr_t cfg_reg(uint32_t gpio) noexcept {   // Pn_CFGx: 8 pins per register
-    return PIO_BASE + (gpio / 32U) * 0x30U + ((gpio % 32U) / 8U) * 4U;
+    const Bank& b = *find_bank(gpio);   // callers checked the bank
+    return b.base + static_cast<uint32_t>(b.name - b.first) * 0x30U + ((gpio % 32U) / 8U) * 4U;
 }
 inline uintptr_t eint(uint32_t gpio, uint32_t off) noexcept {
-    return kEintBase + (gpio / 32U) * 0x20U + off;
+    const Bank& b = *find_bank(gpio);
+    return b.base + 0x200U + static_cast<uint32_t>(b.name - b.first) * 0x20U + off;
 }
 inline uint32_t field_shift(uint32_t gpio) noexcept { return ((gpio % 32U) % 8U) * 4U; }
-
-const Bank* find_bank(uint32_t gpio) noexcept {
-    const char name = static_cast<char>('A' + gpio / 32U);
-    for (const Bank& b : kBanks) {
-        if (b.name == name) return &b;
-    }
-    return nullptr;
-}
 
 inline uint32_t mcycle_lo() noexcept {
     uint32_t v = 0;
@@ -85,7 +83,7 @@ bool arm(uint32_t gpio, bool rising, Callback cb, void* ctx) noexcept {
     if (!bank) return false;
     const uint32_t bit = 1U << (gpio % 32U);
     const uint32_t sh = field_shift(gpio);
-    const uint32_t line = ::hal::clic::line_for_gic(bank->gic);
+    const uint32_t line = line_of(*bank);
     {
         // Pn_CFG1 also holds other drivers' pins (PI11/PI12 = UART3): change only this field.
         abstractx::InterruptGuard guard;
@@ -114,7 +112,7 @@ bool arm(uint32_t gpio, bool rising, Callback cb, void* ctx) noexcept {
         ::hal::irq::describe(line, "gpio");
         s_line_attached[line] = true;
     }
-    ::hal::clic::route_gic(bank->gic, true);
+    if (bank->gic != 0) ::hal::clic::route_gic(bank->gic, true);
     return true;
 }
 
@@ -124,6 +122,16 @@ void disarm(uint32_t gpio) noexcept {
     abstractx::InterruptGuard guard;
     reg(eint(gpio, 0x10U)) = reg(eint(gpio, 0x10U)) & ~bit;
     reg(eint(gpio, 0x14U)) = bit;
+}
+
+// @impl [SPEC-E902-IRQ-02] targets/allwinner_e902/SPECIFICATION.md
+bool rearm_if_masked(uint32_t gpio) noexcept {
+    if (!find_bank(gpio)) return false;
+    const uint32_t bit = 1U << (gpio % 32U);
+    abstractx::InterruptGuard guard;
+    if ((reg(eint(gpio, 0x10U)) & bit) != 0) return false;
+    reg(eint(gpio, 0x10U)) = reg(eint(gpio, 0x10U)) | bit;
+    return true;
 }
 
 uint32_t edges(uint32_t gpio) noexcept {

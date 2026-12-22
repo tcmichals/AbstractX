@@ -4448,3 +4448,26 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
 * **Regression test**: `sim/test_io_engine.cpp` case 11 records `bridge_slots_in_use()` from `on_rx_pushed` (called inside `emit`): 8 on the old engine (fails), 7 on the new. `sim/test_io_processor.cpp`: no sleeps; `wait_for_cpl()` pumps `step(20)` (blocks on the back end's wake eventfd) until the completion is in the ring, 5 s deadline; step 10 checks `run_coroutine()` took the request; 200 rounds of `stop()` before and during `run()`. On the old engine the new test aborts in round 0 (`run() did not return after stop()`).
 * **Evidence**: see the commit message.
 * **Not checked**: the E906 and Pico back ends on hardware (same engine code; their completions come from DMA interrupts, not a worker thread). `sim/test_zynq_target.cpp` still sleeps 15 ms before its concurrent `stop()`; Zynq's `run()` keeps an early `stop()`, so that sleep only makes it likelier that `stop()` lands during `run()`.
+
+## [2026-12-22] - XuanTie E902 (A733, Cubie A7Z) target sharing the E906 sources
+
+### What was done
+*   New target `targets/allwinner_e902` (preset `e902`), `apps/e902_bringup_app`, wiring page
+    `docs/tier3_targets/hardware/CUBIE_A7Z_E902_WIRING.md`. The E906 platform, timer, interrupt, UART, message
+    box and RPMsg sources are compiled for both cores; chip facts moved to `hal/soc.hpp`, the T527 port table
+    to `src/ports.cpp`.
+*   Studio and `tools/board_target.py` ask the board what it is ([SPEC-STUDIO-18]).
+
+### Lessons
+*   The first draft polled everything. The IMU driver's data-ready is an 8 us pulse at 4 kHz and above, which a
+    loop pass would miss: interrupts from the start (owner's decision).
+*   The A733 has two GPIO layouts: the main PIO uses the new one (bank step 0x80), R_PIO still the old one
+    (step 0x30). PM3 is on R_PIO.
+*   Studio's detection was never called on Connect and assumed an A5E when it failed. A tool that cannot
+    identify a board must say so.
+*   Adding text to Studio's status bar pushed the layout buttons off the window; `test_studio_gui_clicks`
+    caught it.
+
+### Not checked
+*   Nothing ran on a board. Inferred from documents: CLIC base, timer rate, UART4 interrupt number, router bit
+    order, SPI register layout. The E906 was rebuilt, not re-run on the A5E.

@@ -27,6 +27,10 @@ WINDOWS = [
     ("DRAM carveout", 0x48100000, 0x48200000),
 ]
 
+# E902 (A733): the firmware part of SRAM A2; the Linux RPMsg pool starts at 0x40024000. No DRAM.
+# @impl [SPEC-E902-MEM-01] targets/allwinner_e902/SPECIFICATION.md
+E902_WINDOWS = [("SRAM A2 (firmware)", 0x40004000, 0x40024000)]
+
 LOAD_RE = re.compile(
     r"^\s*LOAD\s+0x[0-9a-fA-F]+\s+(0x[0-9a-fA-F]+)\s+0x[0-9a-fA-F]+\s+"
     r"0x[0-9a-fA-F]+\s+(0x[0-9a-fA-F]+)")
@@ -43,8 +47,8 @@ def load_segments(readelf, elf):
                 yield vaddr, memsz
 
 
-def window_for(vaddr, memsz):
-    for name, start, end in WINDOWS:
+def window_for(vaddr, memsz, windows=None):
+    for name, start, end in windows or WINDOWS:
         if start <= vaddr and vaddr + memsz <= end:
             return name
     return None
@@ -53,12 +57,13 @@ def window_for(vaddr, memsz):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--readelf", default="riscv-none-elf-readelf")
+    parser.add_argument("--core", choices=("e906", "e902"), default="e906")
     parser.add_argument("elf")
     args = parser.parse_args()
 
     bad = 0
     for vaddr, memsz in load_segments(args.readelf, args.elf):
-        name = window_for(vaddr, memsz)
+        name = window_for(vaddr, memsz, E902_WINDOWS if args.core == "e902" else WINDOWS)
         span = f"0x{vaddr:08X}-0x{vaddr + memsz - 1:08X}"
         if name:
             print(f"  [ok]   {span} in {name}")

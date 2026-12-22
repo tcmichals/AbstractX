@@ -9,19 +9,20 @@
 
 #include <stdint.h>
 #include "abstractx/interrupt_lock.hpp"
+#include "hal/soc.hpp"
 
 namespace hal::clic {
 
 inline constexpr uintptr_t kBase      = 0xE0800000U;
 inline constexpr uintptr_t kIntBase   = kBase + 0x1000U;   // CLIC_INT_REGn: IP, IE, ATTR, CTL bytes
-inline constexpr uintptr_t kSIntcGint = 0x070210C0U;        // S_INTC GINTC_CONFIG_REG0
-inline constexpr uint32_t  kNumLines  = 144;
+inline constexpr uintptr_t kSIntcGint = soc::kGintConfig;
+inline constexpr uint32_t  kNumLines  = soc::kNumLines;
 
 // Lines measured on the board ([SPEC-E906-IRQ-01] table).
 inline constexpr uint32_t kLineTimer  = 7;
-inline constexpr uint32_t kLineMsgbox = 17;
-inline constexpr uint32_t kLineDma    = 88;
-inline constexpr uint32_t kLineGroup0 = 90;   // GIC 32..39; each next line covers 8 more
+inline constexpr uint32_t kLineMsgbox = soc::kLineMsgbox;
+inline constexpr uint32_t kLineDma    = soc::kLineDma;
+inline constexpr uint32_t kLineGroup0 = soc::kLineGroup0;   // GIC 32..39; each next line covers 8 more
 
 inline constexpr uint32_t kGicUart3 = 37;
 inline constexpr uint32_t kGicTwi0  = 42;
