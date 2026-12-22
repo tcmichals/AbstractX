@@ -1359,8 +1359,19 @@ requests ([SPEC-HAL-07]) works on every target because it lives in the shared dr
 * **Implementation Target**: `applib/include/applib/drivers/gps/ublox_gps.hpp`
 
 ### `[SPEC-GPS-02]` U-Blox GPS Coroutine Awaiter & TLP Emission
-* **Requirement**: `co_await gps.next_fix_async()` yields until a verified 3D fix frame is parsed, emitting `Tlp64` containing the full CTF navigation payload.
-* **Verified by**: `host-tests` (`tests/test_sitl_gps.cpp`), `sanitizer-gate`
+* **Requirement**: `co_await gps.next_fix_async()` yields until a verified NAV-PVT frame is parsed, emitting `Tlp64` containing the full CTF navigation payload.
+* **Requirement (receive, 2026-12-22)**: when the UART has a receive ring (`rx_ring()`, `[SPEC-HAL-10]`),
+  `next_fix_async()` itself reads the ring with `read_async(1)`, feeds every byte to the parser and gives
+  back exactly the bytes it parsed; no other code has to feed the driver. Before this the driver waited
+  for a call to `on_uart_rx_ready()` that no application made, so no fix ever arrived on a board. A read
+  that reports `OverrunError` on release restarts the parser and drops a frame finished from those bytes.
+  A read refused or cancelled returns a fix with `valid == false`. A UART with no ring (host mocks)
+  keeps the old path: `on_uart_rx_ready()` feeds the parser.
+* **Requirement (validity, 2026-12-22)**: `valid` is true only when NAV-PVT `flags` bit 0 (`gnssFixOK`,
+  payload byte 21) is set and `fixType` is 2D, 3D or GNSS with dead reckoning. Time-only and
+  dead-reckoning-only solutions are not valid positions. The driver has no timer: the application
+  sets `timestamp_us` when it takes the fix (`gps_producer_task`); it was left 0 before.
+* **Verified by**: `host-tests` (`tests/test_sitl_gps.cpp`, `sim/test_gps_rx_ring.cpp`), `sanitizer-gate`
 * **Implementation Target**: `applib/include/applib/drivers/gps/ublox_gps.hpp`
 
 ---

@@ -182,6 +182,26 @@ inline Tlp64 make_gps_tlp(const GpsFix& f, uint16_t seq) noexcept {
 // Multi-Rate Sensor Producer Coroutines (Zero State Machines)
 // ============================================================================
 
+// One TLP from the I/O processor ([SPEC-APP-12]). Only an automatic read (DmaStream) with the IMU
+// tag is a sample. Everything else in this ring is an answer to a host request (completion,
+// refusal, fusion completion) and goes to the host unchanged: a completion that happened to carry
+// tag 1 was decoded as an IMU sample before, and the others were dropped.
+// @impl [SPEC-APP-12] apps/gps_imu_app/SPECIFICATION.md
+inline bool route_sensor_tlp(const Tlp64& tlp, uint32_t& seq) noexcept {
+    const bool imu = tlp.wire.type == static_cast<uint8_t>(abstractx::TlpType::DmaStream) &&
+                     tlp.tag() == 1 && static_cast<size_t>(tlp.wire.length_dw) * 4U >= 14U;
+    if (!imu) {
+        g_telemetry_ring.push(tlp);
+        return false;
+    }
+    ++seq;
+    const auto raw = tlp.payload();
+    g_imu_channel.try_push(detail_studio_tlp::decode_raw_imu_14b(raw.data(), tlp.wire.timestamp_ns / 1000ULL, seq));
+    g_telemetry_ring.push(detail_studio_tlp::make_imu_tlp_from_raw(
+        raw.data(), static_cast<uint16_t>(seq), tlp.wire.timestamp_ns, 0x01));
+    return true;
+}
+
 // High-Rate IMU Task: Supports both hardware Auto-DMA (PI8 DRDY -> g_sensor_ring)
 // and Polled SPI (imu.next_sample_async()), selectable from AbstractX Studio!
 // @impl [SPEC-IMU-01] [SPEC-IMU-02] [SPEC-HAL-02] [SPEC-TLP-01] docs/DESIGN_SPECIFICATION.md#spec-imu-01
@@ -191,20 +211,7 @@ inline Task<void> imu_producer_task(Icm42688p& imu) {
         bool got_auto = false;
         Tlp64 tlp{};
         while (g_sensor_ring.pop(tlp)) {
-            if (tlp.wire.type == 0x32U) { // ASP_TLP_TYPE_HW_FUSION_CPL
-                g_telemetry_ring.push(tlp);
-                continue;
-            }
-            const auto raw = tlp.payload();
-            if (tlp.tag() == 1 && raw.size() >= 14) {
-                ++seq;
-                ImuSample sample = detail_studio_tlp::decode_raw_imu_14b(
-                    raw.data(), tlp.wire.timestamp_ns / 1000ULL, seq);
-                g_imu_channel.try_push(sample);
-                g_telemetry_ring.push(detail_studio_tlp::make_imu_tlp_from_raw(
-                    raw.data(), static_cast<uint16_t>(seq), tlp.wire.timestamp_ns, 0x01));
-                got_auto = true;
-            }
+            got_auto = route_sensor_tlp(tlp, seq) || got_auto;
         }
         // @impl [SPEC-IMU-03] docs/DESIGN_SPECIFICATION.md (auto mode: one sample per DRDY edge, no polling)
         if (got_auto || hal::get_target_io_processor().is_auto_mode(0)) {
@@ -242,6 +249,7 @@ inline Task<void> gps_producer_task(UbloxGps& gps) {
     uint16_t seq = 0;
     while (true) {
         GpsFix fix = co_await gps.next_fix_async();
+        fix.timestamp_us = hal::get_timer_driver().get_time_us();   // [SPEC-GPS-02]: the driver has no timer
         if (fix.valid) {
             g_gps_channel.try_push(fix);
             g_telemetry_ring.push(detail_studio_tlp::make_gps_tlp(fix, ++seq));
@@ -338,7 +346,7 @@ inline Task<void> app_main(int max_steps = 0) {
     auto& uart  = hal::get_uart_driver(0);
     auto& timer = hal::get_timer_driver();
     auto& spi   = hal::get_spi_driver(0);
-    auto& i2c   = hal::get_i2c_driver();
+    auto& i2c   = hal::get_i2c_driver(1);   // the header bus where there are two (T527: TWI1; TWI0 has no pins)
 
     printf("\n========================================================\n");
     printf("  AbstractX - Multi-Rate Flight Controller & AHRS Node   \n");

@@ -189,8 +189,32 @@ public:
     /*
      * Polymorphic C++20 Coroutine Async Next Fix Ingestion (IGpsDriver)
      */
+    // @impl [SPEC-GPS-02] docs/DESIGN_SPECIFICATION.md
     coro::Task<GpsFix> next_fix_async() override {
-        co_return co_await fix_awaiter();
+        if (uart_.rx_ring() == nullptr) {
+            co_return co_await fix_awaiter();   // no ring (host mocks): on_uart_rx_ready() feeds the parser
+        }
+        for (;;) {
+            const hal::UartRxView view = co_await uart_.read_async(1);
+            if (view.status != hal::UartStatus::Ok && view.status != hal::UartStatus::Timeout) {
+                co_return GpsFix{};             // refused or cancelled: not a fix
+            }
+            GpsFix fix{};
+            bool   got = false;
+            size_t used = 0;
+            const size_t n = view.size();
+            while (used < n && !got) {
+                got = feed_byte(view[used++], fix);
+            }
+            if (uart_.release_rx(used) == hal::UartStatus::OverrunError) {
+                reset_parser();                 // some of these bytes were overwritten while held
+                continue;
+            }
+            if (got) {
+                last_fix_ = fix;
+                co_return fix;
+            }
+        }
     }
 
     void on_uart_rx_ready() noexcept {
@@ -230,7 +254,10 @@ private:
             std::memcpy(&out.alt_msl_mm,       &payload_buf_[36], 4);
             std::memcpy(&out.ground_speed_mm_s,&payload_buf_[60], 4);
             std::memcpy(&out.heading_1e5,      &payload_buf_[64], 4);
-            out.valid = (out.fix_type >= GpsFixType::Fix2D);
+            // [SPEC-GPS-02]: flags bit 0 = gnssFixOK; time-only and dead-reckoning-only are not positions
+            out.valid = (payload_buf_[21] & 0x01U) != 0U &&
+                        (out.fix_type == GpsFixType::Fix2D || out.fix_type == GpsFixType::Fix3D ||
+                         out.fix_type == GpsFixType::GnssPlusDeadReckoning);
             if (out.valid) {
                 trace::g_tracer.trace_gps(
                     out.itow_ms, out.lat_1e7, out.lon_1e7, out.alt_msl_mm,

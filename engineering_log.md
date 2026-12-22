@@ -4558,3 +4558,35 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
     unchanged; to be settled on the A5E by reading both registers back.
 *   **Not checked on a board**: everything. `e902_bringup_app` prints `gps dma=0/1` and the counts of lines 50
     and 51.
+
+## [2026-12-22] - Review after the E902 work: the GPS driver was never fed on a board
+
+### What was found (independent review of `apps/gps_imu_app`, the shared core and the docs)
+* `UbloxGps::next_fix_async()` waited for `on_uart_rx_ready()`, which only an example called. On every
+  board `gps_producer_task` waited for ever and the boot line still printed `GPS=OK`.
+* A fix was called valid for any `fixType >= 2`, so time-only (5) counted, and `gnssFixOK` was not read.
+  `timestamp_us` was never set.
+* `imu_producer_task` decoded any TLP with tag 1 from the I/O processor as an IMU sample, including the
+  completion of a host request, and dropped every other completion.
+* On the T527 the app opened the compass on TWI0, which has no header pins (the compass is on TWI1).
+* Docs: the E902 spec said ports B and J have no data set/clear registers (the A733 manual lists them);
+  README and AbstractX.md claimed MicroPython on the E902 (not built, does not fit); AbstractX.md put the
+  UART ring on DMAC channel 8 (the allocator skips 8-10); the Pico HOWTO wired the console to the GPS pins.
+* `targets/pico2w_rp2350/include/lwipopts.h` started from the pico-examples file without saying so.
+
+### What was done
+* `[SPEC-GPS-02]`: with a receive ring the driver reads it itself (`read_async(1)`, gives back the bytes
+  it parsed, restarts the parser on an overrun). Validity needs `gnssFixOK` and a position fix type.
+  Tests: `sim/test_gps_rx_ring.cpp` (fails on the old driver at its first check), one more case in
+  `tests/test_sitl_gps.cpp`.
+* `[SPEC-APP-12]`: `route_sensor_tlp()`; only a `DmaStream` with tag 1 and 14 bytes is a sample, the
+  rest goes to the host. Test: `sim/test_gps_imu_ingress.cpp` (fails without the type check).
+* Compass on `get_i2c_driver(1)`. No host test: the port table is per target.
+* The doc points above corrected; lwipopts.h credits its origin.
+
+### Not done, still open (reported to the owner)
+* The Pico UART has no receive ring, so the GPS is still not read there.
+* No sensor time-out or restart in the app; the compass correction is kept for ever after the compass
+  stops; `dt` is taken at processing time; telemetry does not match `trace_schema.json`; pushes into
+  full rings are not counted.
+* Nothing here ran on a board.

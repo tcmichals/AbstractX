@@ -228,3 +228,13 @@ On heterogeneous split-core targets (`Allwinner Cubie A5E`), the XuanTie E906 fi
 * **Verified by**: `host-tests` (`sim/test_io_engine.cpp`), `e906-build-layout`
 
 
+### `[SPEC-APP-12]` Sensor Ring Routing: Only an Automatic Read Is a Sample
+The I/O processor puts automatic sensor reads and the answers to host requests into one ring. A TLP
+is an IMU sample only when its type is `DmaStream`, its tag is 1 and it carries at least 14 bytes.
+Every other TLP (completion, refusal, fusion completion) MUST go to the host unchanged. Before
+2026-12-22 a completion with tag 1 was decoded as a sample and all other completions were dropped.
+The compass is opened on the header I2C bus (`get_i2c_driver(1)`): on the T527 that is TWI1, TWI0
+has no header pins.
+* **Refines**: `[SPEC-ARCH-13]`
+* **Method**: `Test`
+* **Verified by**: `host-tests` (`sim/test_gps_imu_ingress.cpp`)

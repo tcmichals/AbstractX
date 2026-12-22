@@ -1,7 +1,9 @@
 #ifndef _LWIPOPTS_H
 #define _LWIPOPTS_H
 
-// Common settings used for Pico W / Pico 2 W in NO_SYS mode
+// Common settings used for Pico W / Pico 2 W in NO_SYS mode.
+// Starting point: lwipopts_examples_common.h of raspberrypi/pico-examples (BSD-3-Clause,
+// Raspberry Pi (Trading) Ltd.); pool sizes and windows changed for [SPEC-PICO-NET-*].
 #define NO_SYS                      1
 #define LWIP_SOCKET                 0
 #define LWIP_NETCONN                0

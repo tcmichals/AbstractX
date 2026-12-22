@@ -89,8 +89,9 @@ Connect your **Raspberry Pi Debug Probe** (or CMSIS-DAP debugger) to the 3-pin J
 * **Pin 3 (Right Pad)**: `SWDIO` (Probe Yellow / D+)
 
 For serial console logging:
-* Pico `GP0` (TX) $\to$ Debug Probe `RX`
-* Pico `GP1` (RX) $\to$ Debug Probe `TX`
+* Pico `GP8` (UART1 TX) $\to$ Debug Probe `RX`
+* Pico `GP9` (UART1 RX) $\to$ Debug Probe `TX`
+* `GP0`/`GP1` (UART0) are the GPS: do not connect the probe there.
 * Serial baud: **115200 8N1**
 
 ---

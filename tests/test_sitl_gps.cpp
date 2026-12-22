@@ -78,7 +78,7 @@ private:
 
 static std::vector<uint8_t> build_ubx_nav_pvt_packet(
     int32_t lat_1e7, int32_t lon_1e7, int32_t alt_mm,
-    int32_t gspeed_mm_s, int32_t heading_1e5, uint8_t sats, uint8_t fix_type) {
+    int32_t gspeed_mm_s, int32_t heading_1e5, uint8_t sats, uint8_t fix_type, uint8_t flags = 0x01) {
     
     std::vector<uint8_t> pkt;
     pkt.push_back(0xB5); // SYNC 1
@@ -98,6 +98,7 @@ static std::vector<uint8_t> build_ubx_nav_pvt_packet(
 
     // fixType at offset 20 (uint8)
     payload[20] = fix_type;
+    payload[21] = flags;   // bit 0 = gnssFixOK
     // numSV at offset 23 (uint8)
     payload[23] = sats;
     // lon at offset 24 (int32)
@@ -182,6 +183,27 @@ TEST(SitlGpsTestGroup, VerifyCorruptChecksumRejection) {
 
     CHECK_FALSE(complete);
     CHECK_FALSE(fix.valid);
+}
+
+TEST(SitlGpsTestGroup, FixValidNeedsGnssFixOkAndPositionFixType) {
+    struct Case { uint8_t fix_type; uint8_t flags; bool valid; };
+    const Case cases[] = {
+        {3, 0x01, true}, {2, 0x01, true}, {4, 0x01, true},
+        {3, 0x00, false},   // 3D claimed, gnssFixOK clear
+        {5, 0x01, false},   // time only
+        {1, 0x01, false},   // dead reckoning only
+        {0, 0x01, false},
+    };
+    for (const Case& c : cases) {
+        auto pkt = build_ubx_nav_pvt_packet(377749000, -1224194000, 120000, 15000, 9000000, 14, c.fix_type, c.flags);
+        GpsFix fix{};
+        bool complete = false;
+        for (uint8_t b : pkt) {
+            if (gps->feed_byte(b, fix)) complete = true;
+        }
+        CHECK_TRUE(complete);
+        CHECK_EQUAL(c.valid, fix.valid);
+    }
 }
 
 TEST(SitlGpsTestGroup, VerifyGpsTlpEncapsulation) {

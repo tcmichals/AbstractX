@@ -426,14 +426,14 @@ During low-level driver audits on the Raspberry Pi Pico 2 W (RP2350 dual Cortex-
 On the Allwinner T527 heterogeneous architecture (quad Cortex-A55 Linux + XuanTie E906 RISC-V coprocessor), real-time UART and SPI traffic are offloaded entirely to hardware DMA:
 1. **Circular UART3 DMA RX Ring (`[SPEC-E906-HAL-02]`)**:
    - *Problem*: Polling or byte-by-byte interrupt receive costs ~0.5 µs per byte (~5% CPU load at 1 Mbit/s, >25% at 5 Mbit/s) and risks hardware FIFO overrun during MicroPython garbage collection sweeps (5–15 ms).
-   - *Architecture*: 16 receive buffers of 64 bytes each (1,024-byte circular ring) allocated in SRAM Space 1 (`.sram_c`). Linked as a circular DMA descriptor chain (LLI 15 links back to LLI 0) mapped to Sunxi DMAC channel 8, triggered by UART3 RX DRQ (port 17).
+   - *Architecture*: 16 receive buffers of 64 bytes each (1,024-byte circular ring) allocated in SRAM Space 1 (`.sram_c`). Linked as a circular DMA descriptor chain (LLI 15 links back to LLI 0) mapped to a DMAC channel from the allocator (never 8, 9 or 10), triggered by UART3 RX DRQ (port 17).
    - *Headroom*: The 1,024 B ring provides **88.8 ms of overrun headroom** at 115,200 baud, guaranteeing zero dropped bytes even under heavy host load.
 2. **APB/AHB Clock Domain Crossing Synchronization (`DmaLli::para = 0x40`)**:
    - When streaming at high baud rates across asynchronous bus clocks, the DMAC peripheral read acknowledge could cause duplicate byte reads. Setting descriptor parameter `DmaLli::para = 0x40` inserts hardware handshake wait states, ensuring exact 1:1 byte transfer fidelity.
 3. **Memory Bus Pipeline Synchronization**:
    - The destination write pointer is synchronized with the Allwinner MBUS commit pipeline in `uart3_dma_sync()`, eliminating stale FIFO slice reads on partial LLI transitions.
 4. **Sunxi DMAC Channel Allocation & TrustZone Firewall Bypass (`[SPEC-E906-HAL-01]`)**:
-   - The Sunxi DMAC controller reserves channels 9 and 10 for OP-TEE TrustZone / HiFi4 DSP hardware firewalls. The AbstractX DMA allocator skips channels 9 and 10 to prevent bus exceptions, routing completion interrupts directly to CLIC line 88.
+   - The Sunxi DMAC controller reserves channels 9 and 10 for OP-TEE TrustZone / HiFi4 DSP hardware firewalls. The AbstractX DMA allocator skips channels 8, 9 and 10 (`soc::kDmaSkipMask`) to prevent bus exceptions, routing completion interrupts directly to CLIC line 88.
 5. **Threshold Balancing (FIFO vs DMA)**:
    - Payload $\le$ 64 bytes: Uses direct FIFO programmed I/O (latency overhead of setting up DMA descriptors exceeds transfer time).
    - Payload $>$ 64 bytes: Dispatches autonomous dual-channel Linked-List Item (LLI) DMA burst clocking with zero CPU wait states.
@@ -486,7 +486,7 @@ The telemetry format is completely self-describing via [`trace/barectf_config.ya
 * UI widget bindings (`artificial_horizon`, `altimeter`, `compass`, `oscilloscope`, `throttle_bar`)
 
 ### AbstractX Studio Observability Framework (`Python + imgui-bundle`)
-Implemented on the host PC in Python ([`tools/visualizer/abstractx_studio.py`](tools/visualizer/abstractx_studio.py)) using `imgui-bundle` (`Dear ImGui` + `ImPlot` + `HelloImGui` / GLFW/OpenGL), while **MicroPython** runs on the **XuanTie E906 / E902** RISC-V coprocessor (`apps/e906_repl_app/`) for hardware offloading, interactive experiments, and quick peripheral investigation:
+Implemented on the host PC in Python ([`tools/visualizer/abstractx_studio.py`](tools/visualizer/abstractx_studio.py)) using `imgui-bundle` (`Dear ImGui` + `ImPlot` + `HelloImGui` / GLFW/OpenGL), while **MicroPython** runs on the **XuanTie E906** RISC-V coprocessor (`apps/e906_repl_app/`) for hardware offloading, interactive experiments, and quick peripheral investigation:
 * **Platform Topology**: Live graph of discovered processor cores, hardware coprocessors, clock frequencies, and lock-free queue saturation.
 * **Dual-Plane Execution Timeline**: Correlating hardware driver latency (Plane 1) against cooperative coroutine tasks (Plane 2), with interactive one-click jumping to exact C++ source locations (`__FILE__` : `__LINE__`).
 * **Multi-Core Utilization**: Real-time breakdown of CPU/SPU cores, host process load, and mailbox doorbell latency.

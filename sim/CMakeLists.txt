@@ -129,6 +129,10 @@ add_abstractx_sim(test_event_trace        test_event_trace.cpp)
 add_abstractx_sim(test_gps_imu_coro_pool   test_gps_imu_coro_pool.cpp)
 target_include_directories(test_gps_imu_coro_pool PRIVATE ${PROJECT_SOURCE_DIR}/apps/gps_imu_app/include)
 target_link_libraries(test_gps_imu_coro_pool PRIVATE abstractx_drivers)
+# [SPEC-APP-12] only an automatic read is an IMU sample; host answers go to the host
+add_abstractx_sim(test_gps_imu_ingress     test_gps_imu_ingress.cpp)
+target_include_directories(test_gps_imu_ingress PRIVATE ${PROJECT_SOURCE_DIR}/apps/gps_imu_app/include)
+target_link_libraries(test_gps_imu_ingress PRIVATE abstractx_drivers)
 
 # E906 RPMsg core and trace transport, run on the host against fake vrings
 # and a fake message box ([SPEC-E906-IPC-04]).
@@ -307,6 +311,9 @@ add_abstractx_sim(test_i2c_messages       test_i2c_messages.cpp)
 # [SPEC-MAG-01] applib HMC5883L / QMC5883L drivers on a fake I2C bus (EL-1027-23)
 add_abstractx_sim(test_mag_drivers        test_mag_drivers.cpp)
 target_link_libraries(test_mag_drivers PRIVATE abstractx_applib)
+# [SPEC-GPS-02] the u-blox driver reads the UART receive ring itself
+add_abstractx_sim(test_gps_rx_ring        test_gps_rx_ring.cpp)
+target_link_libraries(test_gps_rx_ring PRIVATE abstractx_applib)
 add_abstractx_sim(test_hal_cancel         test_hal_cancel.cpp)
 add_abstractx_sim(test_uart_rx_ring       test_uart_rx_ring.cpp)
 add_abstractx_sim(test_wake_handshake    test_wake_handshake.cpp)

@@ -101,8 +101,10 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
   4. A segment not finished 5 ms + 8 us per byte after its start ends the transaction with `Timeout`, resets the FIFOs and releases CS.
   5. The I/O engine and coroutines share port 0: a busy bus drops an engine transfer (counted) and delays a
      coroutine's.
-* **Known risk**: PB4 shares the port B data register with Linux, which has no set/clear registers. Both sides
-  read-modify-write it. No Linux driver may drive another port B GPIO while this firmware runs.
+* **Known risk**: PB4 shares the port B data register with Linux, and both sides read-modify-write it. No
+  Linux driver may drive another port B GPIO while this firmware runs. The A733 manual lists `PB_DAT_SET`
+  (`0x0114`) and `PB_DAT_CLR` (`0x0118`), which would remove the risk on this side; the firmware does not
+  use them yet (not checked on a board). An earlier version of this text said they do not exist.
 * **Assumption**: the A733 controller has the register layout of the A523 (`spi-sun6i.c`); not checked on silicon.
 * **Verified by**: `host-tests`
 * **Not implemented yet**: DMA (at 10 MHz one interrupt per 64 bytes is one per 51 us single, 26 us dual)
@@ -169,7 +171,8 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Requirement**: the E906 I2C driver ([SPEC-E906-HAL-04]: interrupt per bus step, deadline, bus recovery) on
   TWI7 `0x02517000`, header pins 3 (PJ23 SDA) and 5 (PJ22 SCK), mux function 6, 24 MHz input clock. An
   application reaches it as bus 1, the header bus on the A5E too; I2C bridge requests from Linux use it.
-* **Constraint**: the bus recovery drives PJ22 and PJ23 through port J's data register, which has no set/clear.
-  No Linux driver may drive a port J GPIO while this firmware runs.
+* **Constraint**: the bus recovery drives PJ22 and PJ23 by read-modify-write of port J's data register.
+  No Linux driver may drive a port J GPIO while this firmware runs. The manual lists `PJ_DAT_SET` (`0x0514`)
+  and `PJ_DAT_CLR` (`0x0518`); not used yet (not checked on a board).
 * **Verified by**: `host-tests` (`sim/test_e906_twi.cpp`, built for both chips), `e902-build-layout`
 * **Implementation Target**: `targets/allwinner_e906/src/i2c.cpp`, `targets/allwinner_e906/include/hal/engine_i2c.hpp`, `targets/allwinner_e902/src/ports.cpp`
