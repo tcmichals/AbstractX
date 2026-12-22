@@ -669,9 +669,14 @@ public:
         // @impl [SPEC-ARCH-10] docs/DESIGN_SPECIFICATION.md
         void await_resume() noexcept {
             if (!granted_ && sem_.count_ > 0) --sem_.count_;   // hand-off already owns its permit
+            granted_ = false;                                  // the caller has it now
         }
 
         ~AcquireAwaiter() {
+            if (granted_) {   // granted, then destroyed before it ran: pass the permit on
+                sem_.release();
+                return;
+            }
             if (handle_) {
                 AcquireAwaiter** curr = &sem_.waiters_head_;
                 AcquireAwaiter* prev = nullptr;
@@ -716,18 +721,22 @@ public:
         std::coroutine_handle<> h_{};
         PopAwaiter* next_{nullptr};
         bool linked_{false};
+        bool handed_{false};   // item_ holds a hand-off nobody has taken yet
 
         explicit PopAwaiter(AsyncQueue& q) noexcept : q_(q) {}
         PopAwaiter(const PopAwaiter&) = delete;
         PopAwaiter& operator=(const PopAwaiter&) = delete;
-        ~PopAwaiter() { if (linked_) q_.unlink(q_.poppers_, q_.poppers_tail_, this); }
+        ~PopAwaiter() {
+            if (linked_) q_.unlink(q_.poppers_, q_.poppers_tail_, this);
+            else if (handed_) q_.put_back(item_);   // destroyed before it ran: the item is not lost
+        }
 
         bool await_ready() noexcept { return q_.try_pop(item_); }
         void await_suspend(std::coroutine_handle<> h) noexcept {
             h_ = h;
             q_.append(q_.poppers_, q_.poppers_tail_, this);
         }
-        T await_resume() noexcept { return std::move(item_); }  // filled by the hand-off
+        T await_resume() noexcept { handed_ = false; return std::move(item_); }  // filled by the hand-off
     };
 
     struct PushAwaiter {
@@ -797,6 +806,7 @@ private:
         if (PopAwaiter* c = poppers_) {
             unlink(poppers_, poppers_tail_, c);
             c->item_ = std::move(val);
+            c->handed_ = true;
             abstractx::post(c->h_);  // [SPEC-ARCH-10]: never inline
             return true;
         }
@@ -804,6 +814,15 @@ private:
         buffer_[head_ & kMask] = std::move(val);
         ++head_;
         return true;
+    }
+
+    // The oldest item, handed to a consumer that was destroyed before it ran: to the next consumer,
+    // else back to the front. Counted in rejected() if the queue has filled up since.
+    void put_back(T& val) noexcept {
+        if (poppers_ == nullptr && is_full()) { ++rejected_; return; }
+        if (poppers_ != nullptr) { (void)push_or_hand_off(val); return; }
+        --tail_;
+        buffer_[tail_ & kMask] = std::move(val);
     }
 
     template <typename W>
@@ -1088,6 +1107,7 @@ public:
         size_t min_count{1};
         Channel channel{Channel::Telemetry};
         bool refused{false};
+        std::coroutine_handle<> mine_{};
 
         bool await_ready() const noexcept { return out.empty(); }
 
@@ -1102,6 +1122,7 @@ public:
             engine.stream_batch_min_[ch] = target;
             engine.stream_batch_count_[ch] = 0;
             engine.register_stream_awaiter(ch, coro);
+            mine_ = coro;
             return true;
         }
 
@@ -1112,7 +1133,7 @@ public:
 
         ~StreamBatchAwaiter() {
             const auto ch = static_cast<uint8_t>(channel);
-            if (ch < 8 && engine.stream_batch_out_[ch].data() == out.data()) {
+            if (mine_ && ch < 8 && engine.stream_awaiters_[ch] == mine_) {   // never another waiter's
                 engine.stream_batch_out_[ch] = {};
                 engine.stream_awaiters_[ch] = nullptr;
             }
@@ -1172,7 +1193,7 @@ public:
 
     StreamBatchAwaiter async_await_stream_batch(std::span<Tlp64> out, size_t min_count = 1,
                                                 Channel channel = Channel::Telemetry) noexcept {
-        return StreamBatchAwaiter{*this, out, min_count, channel, false};
+        return StreamBatchAwaiter{*this, out, min_count, channel, false, {}};
     }
 
 private:
@@ -1266,6 +1287,10 @@ private:
     template <size_t Index>
     void start_one() {
         auto& task = std::get<Index>(tasks_);
+        if (task.done()) {   // finished before when_all: its hook will never fire
+            notify_done();
+            return;
+        }
         // resume: when_all starts a child ([SPEC-ARCH-11])
         task.resume();
     }

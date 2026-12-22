@@ -112,6 +112,11 @@ public:
 
     bool gpio(const asp_tlp_gpio_req_header_t& req, uint8_t& level) noexcept override {
         const uint32_t bits = req.mask ? req.mask : (1U << req.pin);   // pin < 32 checked by the engine
+#if ABSTRACTX_PICO_WIFI
+        // GPIO 23, 24, 25 and 29 are the CYW43's power, data, chip select and clock: Core 0 owns them.
+        constexpr uint32_t kCyw43Pins = (1U << 23) | (1U << 24) | (1U << 25) | (1U << 29);
+        if ((bits & kCyw43Pins) != 0U || ((kCyw43Pins >> req.pin) & 1U) != 0U) return false;
+#endif
         switch (req.cmd) {
         case ASP_GPIO_CMD_CONFIG:
             hal::get_gpio().configure_pin(req.pin, static_cast<hal::PinMode>(req.mode),
@@ -137,13 +142,22 @@ public:
         }
     }
 
-    // Virtual BAR: the onboard LED is GPIO 25.
+    // Virtual BAR: the onboard LED, on boards that have it on an RP2350 pin. The Pico 2 W has it on
+    // the CYW43 (Core 0 shows the link state on it); its GPIO 25 is the CYW43's chip select.
+    // @impl [SPEC-PICO-HAL-02] targets/pico2w_rp2350/SPECIFICATION.md
+#ifdef PICO_DEFAULT_LED_PIN
+    static constexpr int kLedPin = PICO_DEFAULT_LED_PIN;
+#else
+    static constexpr int kLedPin = -1;
+#endif
+    static bool is_led(uint32_t addr) noexcept {
+        return kLedPin >= 0 && addr >= bar::LedBase && addr < bar::LedBase + 0x1000;
+    }
     uint32_t read_reg(uint32_t addr) noexcept override {
-        if (addr >= bar::LedBase && addr < bar::LedBase + 0x1000) return hal::get_gpio().read_pin(25) ? 1U : 0U;
-        return 0;
+        return is_led(addr) && hal::get_gpio().read_pin(static_cast<uint32_t>(kLedPin)) ? 1U : 0U;
     }
     void write_reg(uint32_t addr, uint32_t value) noexcept override {
-        if (addr >= bar::LedBase && addr < bar::LedBase + 0x1000) hal::get_gpio().write_pin(25, value != 0);
+        if (is_led(addr)) hal::get_gpio().write_pin(static_cast<uint32_t>(kLedPin), value != 0);
     }
 
     // Completions and the dispatcher share Core 1; the interrupt itself wakes wfe.

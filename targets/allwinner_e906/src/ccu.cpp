@@ -19,9 +19,13 @@ namespace hal {
 /* ========================================================================= */
 /* MCU Local PRCM Register Offsets (Base: SUNXI_MCU_PRCM_BASE = 0x07102000)  */
 /* ========================================================================= */
-#define MCU_PRCM_TIMER_BGR_REG      (*(volatile uint32_t *)(SUNXI_MCU_PRCM_BASE + 0x004C))
-#define MCU_PRCM_MSGBOX_BGR_REG     (*(volatile uint32_t *)(SUNXI_MCU_PRCM_BASE + 0x005C))
-#define MCU_PRCM_DMA_BGR_REG        (*(volatile uint32_t *)(SUNXI_MCU_PRCM_BASE + 0x006C))
+#define MCU_PRCM_TIMER_BGR_REG      (*(volatile uint32_t *)(SUNXI_MCU_PRCM_BASE + 0x008C))
+#define MCU_PRCM_MSGBOX_BGR_REG     (*(volatile uint32_t *)(SUNXI_MCU_PRCM_BASE + 0x0128))
+#define MCU_PRCM_DMA_BGR_REG        (*(volatile uint32_t *)(SUNXI_MCU_PRCM_BASE + 0x0104))
+
+static_assert(static_cast<int>(Ccu::BusModule::Uart7) - static_cast<int>(Ccu::BusModule::Uart0) == 7);
+static_assert(static_cast<int>(Ccu::BusModule::Twi5) - static_cast<int>(Ccu::BusModule::Twi0) == 5);
+static_assert(static_cast<int>(Ccu::BusModule::Spi2) - static_cast<int>(Ccu::BusModule::Spi0) == 2);
 
 void Ccu::init() noexcept
 {
@@ -85,6 +89,8 @@ void Ccu::enable_module(BusModule mod) noexcept
     case BusModule::McuMsgBox:
         MCU_PRCM_MSGBOX_BGR_REG |= (1U << 16);
         MCU_PRCM_MSGBOX_BGR_REG |= (1U << 0);
+        break;
+    case BusModule::Twi7:   // A733 only: no such port on the T527
         break;
     case BusModule::McuDma:
         MCU_PRCM_DMA_BGR_REG |= (1U << 16);
@@ -152,6 +158,8 @@ void Ccu::disable_module(BusModule mod) noexcept
         MCU_PRCM_MSGBOX_BGR_REG &= ~(1U << 0);
         MCU_PRCM_MSGBOX_BGR_REG &= ~(1U << 16);
         break;
+    case BusModule::Twi7:   // A733 only: no such port on the T527
+        break;
     case BusModule::McuDma:
         MCU_PRCM_DMA_BGR_REG &= ~(1U << 0);
         MCU_PRCM_DMA_BGR_REG &= ~(1U << 16);
@@ -200,6 +208,8 @@ bool Ccu::is_module_enabled(BusModule mod) noexcept
         return (MCU_PRCM_TIMER_BGR_REG & (1U << 0)) != 0;
     case BusModule::McuMsgBox:
         return (MCU_PRCM_MSGBOX_BGR_REG & (1U << 0)) != 0;
+    case BusModule::Twi7:   // A733 only: no such port on the T527
+        break;
     case BusModule::McuDma:
         return (MCU_PRCM_DMA_BGR_REG & (1U << 0)) != 0;
     default:

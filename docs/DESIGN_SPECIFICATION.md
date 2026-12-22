@@ -313,6 +313,10 @@ completions are Zephyr RTIO / Linux io_uring; DMA streams are serial DMA (V4L2 /
   a destroyed frame (this also covers `Event`, timers and every other waker). `when_any` destroys its
   loser (cancelling its requests) instead of detaching it; `with_timeout` therefore cancels the
   operation that lost. (Review 2026-11-04 T-3, Q-5, Q-6, Q-7, Q-9.)
+  **A grant is not lost (2026-12-22)**: a waiter that was already handed a semaphore permit, a queue
+  item or a bus lock and is destroyed before it runs gives it on: the permit and the bus go to the next
+  waiter (or become free), the item to the next consumer or back to the front of the queue (counted in
+  `rejected()` if the queue filled up in between).
 * **Requirement (9, remote consumers and unmapped data)**: an IoProcessor only pushes: it sends each
   completion or stream packet out on its channel, fire-and-forget, like serial. The receiving
   processor delivers only to a consumer explicitly mapped to that channel (endpoint, subscription or
@@ -445,6 +449,7 @@ sequenceDiagram
 ### `[SPEC-ARCH-11]` Combinators: when_all Joins, when_any Cancels the Loser
 * **Requirement (when_all)**: `co_await when_all(t...)` starts every task, resumes the caller exactly
   once after the last one completes, in any completion order, and returns their results as a tuple.
+  A task that had already finished counts as complete.
 * **Requirement (when_any)**: `co_await when_any(a, b)` resumes the caller exactly once, when the first
   task completes, with that task's result. The other task is **cancelled** (2026-11-04): it is
   destroyed, which cancels every request it has pending (`[SPEC-ARCH-16]` requirement 8: skipped if not

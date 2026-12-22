@@ -14,7 +14,7 @@
  * 1. PURE SRAM & DDR ARCHITECTURE: There is NO ITCM and NO DTCM on E906.
  * 2. 0x00020000 (128 KB) IS HIFI4 DSP MEMORY: Physically wired to the DSP as its local RAM.
  *    E906 must never boot or run from here!
- * 3. 0x00044000 (160 KB) IS OP-TEE / TRUSTZONE MEMORY (SRAM A2): Firewalled for secure boot.
+ * 3. 0x00044000 (128 KB) IS OP-TEE / TRUSTZONE MEMORY (SRAM A2): Firewalled for secure boot.
  * 4. STAY OUT OF DSP SECONDARY RAM: 0x00400000 - 0x0044FFFF belongs to HiFi4 DSP.
  * 5. E906 FIRMWARE LIVES IN SRAM (core address -> host physical address):
  *    - SRAM Space 0: 0x3FFC0000 -> 0x07280000 (256 KB, r_sram)
@@ -29,8 +29,8 @@
 /* Forbidden Non-E906 Regions (DO NOT USE FOR E906!) */
 #define DSP_LOCAL_RAM_BASE          0x00020000  /* 128 KB HiFi4 DSP Local Memory */
 #define DSP_LOCAL_RAM_SIZE          0x00020000
-#define OPTEE_SRAM_A2_BASE          0x00044000  /* 160 KB OP-TEE / TrustZone SRAM A2 */
-#define OPTEE_SRAM_A2_SIZE          0x00028000
+#define OPTEE_SRAM_A2_BASE          0x00044000  /* 128 KB OP-TEE / TrustZone SRAM A2 (to 0x00063FFF) */
+#define OPTEE_SRAM_A2_SIZE          0x00020000
 
 /* Verified Hardware Memory Windows for E906 (SRAM Pools) */
 #define SRAM_A3_BASE                0x3FFC0000  /* Primary E906 Execution Window (Space 0) */
@@ -60,7 +60,7 @@
 #define R_SRAM_SIZE                 SRAM_SIZE
 
 /* Hardware REMAP Control Register (Offset 0x364) */
-#define SUNXI_DSP_CCU_BASE          0x07140000  /* DSP CCU Base on T527 (sun60iw1) */
+#define SUNXI_DSP_CCU_BASE          0x07140000  /* DSP CCU of the T736 (sun60iw1), not the T527 */
 #define SUNXI_PRCM_R_CCU_BASE       0x07010000  /* R_CCU / PRCM Base on A527 (sun55iw3) */
 #define SUNXI_REMAP_CTRL_OFFSET     0x0364
 #define SUNXI_REMAP_CTRL_REG_T527   (SUNXI_DSP_CCU_BASE + SUNXI_REMAP_CTRL_OFFSET)
@@ -101,7 +101,7 @@
 #define R_PIO_BASE                  0x07022000  /* PRCM R_PIO Controller (PL, PM) */
 
 /* Core Frequency Definition */
-#define CPU_FREQ_HZ                 200000000ULL /* XuanTie E906/E906 Core Frequency: Up to 200 MHz */
+#define CPU_FREQ_HZ                 200000000ULL /* XuanTie E906 Core Frequency: Up to 200 MHz */
 
 #endif /* IOPROCESSOR_MEMORY_MAP_H */
 

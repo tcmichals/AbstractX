@@ -65,7 +65,7 @@ public:
     // @impl [SPEC-ARCH-10] docs/DESIGN_SPECIFICATION.md (timed waits: the driver posts the handle)
     struct SleepAwaiter {
         AsyncTimerDriver&       driver;
-        uint32_t                duration_us;
+        uint64_t                duration_us;   // 64 bits: ms * 1000 passes 32 bits after 71 minutes
         TimerResult             result{};
         uint64_t                deadline_us{0};
         std::coroutine_handle<> handle{};
@@ -73,7 +73,7 @@ public:
         SleepAwaiter*           next{nullptr};
         std::atomic<bool>       linked{false};  // shared: list owner and the destructor; atomic
 
-        SleepAwaiter(AsyncTimerDriver& d, uint32_t us) noexcept : driver(d), duration_us(us) {}
+        SleepAwaiter(AsyncTimerDriver& d, uint64_t us) noexcept : driver(d), duration_us(us) {}
         SleepAwaiter(const SleepAwaiter&) = delete;
         SleepAwaiter& operator=(const SleepAwaiter&) = delete;
         ~SleepAwaiter() noexcept {  // destroyed task leaves the list
@@ -97,7 +97,7 @@ public:
     };
 
     SleepAwaiter sleep_us_async(uint32_t us) noexcept { return SleepAwaiter{*this, us}; }
-    SleepAwaiter sleep_ms_async(uint32_t ms) noexcept { return SleepAwaiter{*this, ms * 1000u}; }
+    SleepAwaiter sleep_ms_async(uint32_t ms) noexcept { return SleepAwaiter{*this, uint64_t{ms} * 1000u}; }
 
     // Post every sleep whose deadline has passed (result written first), re-arm the alarm for the
     // next deadline and wake the host. Called by the target's alarm (Armed) or service_due_us().

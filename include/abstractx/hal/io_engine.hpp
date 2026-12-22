@@ -316,13 +316,15 @@ private:
             AutoState& a = autos_[i];
             if (!a.pending.load(std::memory_order_acquire)) continue;
             if (a.snap.bus_type != bus || a.snap.bus_index != bus_index) continue;
+            // Claim it: step() and a completion interrupt both come here, only one may start it.
+            if (!a.pending.exchange(false, std::memory_order_acq_rel)) continue;
             if (start_auto_transfer(a)) {
-                a.pending.store(false, std::memory_order_release);
                 break;
             } else {
-                if (!is_bus_in_flight(bus, bus_index)) {
+                if (is_bus_in_flight(bus, bus_index)) {
+                    a.pending.store(true, std::memory_order_release);
+                } else {
                     failed_.fetch_add(1, std::memory_order_relaxed);  // never silent ([SPEC-ARCH-16] 7)
-                    a.pending.store(false, std::memory_order_release);
                     a.busy.store(false, std::memory_order_release);
                 }
             }

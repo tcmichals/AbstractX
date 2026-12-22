@@ -98,10 +98,11 @@ The production silicon on the Waveshare board is **ESP32-P4 Revision v3.x** (spe
 * **AbstractX Solution**:
   ```c
   // In ESP-IDF SPI & GDMA configuration:
-  // Prohibit SPI_DMA_CH_AUTO if it picks Channel 0; lock to Channel 1 or 2
+  // SPI_DMA_CH1 / CH2 exist only for the original ESP32, so the channel cannot be chosen here.
+  // Avoiding channel 0 on v3.0 silicon is open until an ESP32-P4 driver is written.
   spi_bus_config_t buscfg = {};
   // ...
-  spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH1); // Explicitly Channel 1
+  spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO);
   ```
 
 #### 2. `[MSPI-750]` PSRAM Unaligned DMA Read Stale Data Hazard
@@ -137,6 +138,12 @@ The production silicon on the Waveshare board is **ESP32-P4 Revision v3.x** (spe
 ## 3. Waveshare ESP32-P4-WiFi6 Pinout & Peripheral Mapping
 
 ### 1. SPI2 IMU Bus (ICM-42688-P 6-Axis Motion Sensor)
+> [!WARNING]
+> **The SPI2 and UART1 pins in this table are not usable as they stand (2026-12-22).** On the Waveshare
+> ESP32-P4-WIFI6 family GPIO 7 / 8 are the on-board I2C bus (SDA / SCL: codec, camera, touch) and
+> GPIO 9 to 13 are the ES8311 audio codec's I2S. Choose free header pins from the schematic of the exact
+> board before wiring or writing the driver.
+
 Connect to the 40-pin GPIO header:
 
 | Signal | GPIO Pin | Function |

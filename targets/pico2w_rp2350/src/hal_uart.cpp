@@ -127,7 +127,7 @@ size_t PicoUart::read(std::span<uint8_t> buffer) {
 }
 
 void PicoUart::on_rx_byte_from_isr(uint8_t ch) noexcept {
-    rx_queue_.push(ch);
+    if (!rx_queue_.push(ch)) rx_dropped_.fetch_add(1, std::memory_order_relaxed);   // never silent
 }
 
 void PicoUart::on_tx_ready_from_isr() noexcept {

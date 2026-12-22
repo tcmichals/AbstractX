@@ -16,6 +16,7 @@
  * 2. when_any cancels its loser: a loser waiting on something that never happens frees its frame at
  *    once (before: it kept the frame forever; 200 races leaked 25,600 B of pool); with_timeout won by
  *    the operation cancels its timer (no sleep left pending)
+ * 6. a waiter destroyed after its permit, item or bus was granted, before it ran, passes it on
  */
 #undef NDEBUG
 #include "abstractx/abstractx.hpp"
@@ -27,6 +28,7 @@
 #include <thread>
 
 #include "linux_spi_driver.hpp"
+#include "abstractx/hal/bus_lock.hpp"
 #include "abstractx/hal/uart_rx.hpp"
 
 using namespace abstractx;
@@ -244,6 +246,92 @@ void other_awaiters_withdraw() {
     std::printf("[+] 5 UART RX read destroyed while waiting: data arrived, resumed %d\n", g_resumed_after);
     assert(g_resumed_after == 0);
 }
+// 6. A waiter that was already granted something and is destroyed before it runs passes it on.
+Semaphore g_sem;
+AsyncQueue<int, 4> g_q;
+int g_got = 0;
+Task<void> takes_permit() { co_await g_sem.acquire(); ++g_got; }
+Task<void> takes_item(int& out) { out = co_await g_q.pop(); ++g_got; }
+Task<void> takes_bus(hal::BusLock& l) { auto g = co_await hal::BusLockAwaiter{l}; ++g_got; }
+Task<int> done_already() { co_return 5; }
+
+void granted_then_destroyed() {
+    g_got = 0;
+    {
+        auto a = takes_permit(); a.resume();  // resume: starts the never-run task; waits
+        g_sem.release();                      // handed to a
+    }                                         // a destroyed before step()
+    std::printf("[+] 6 semaphore permit after its waiter was destroyed: count %zu\n", g_sem.count());
+    assert(g_sem.count() == 1 && g_got == 0 && "the permit is not lost");
+    {
+        auto a = takes_permit(); a.resume();  // resume: starts the never-run task; takes it at once
+        assert(g_got == 1 && a.done());
+    }
+    assert(g_sem.count() == 0 && "a consumed permit is not given back");
+
+    int x = 0, y = 0;
+    g_got = 0;
+    {
+        auto a = takes_item(x); a.resume();   // resume: starts the never-run task; waits
+        assert(g_q.try_push(1));              // handed to a
+        assert(g_q.try_push(2));
+    }                                         // a destroyed before step()
+    assert(g_q.size() == 2 && g_q.try_pop(x) && x == 1 && g_q.try_pop(x) && x == 2 && "kept, in order");
+    {
+        auto a = takes_item(x); a.resume();   // resume: starts the never-run task; waits
+        auto b = takes_item(y); b.resume();   // resume: starts the never-run task; waits behind a
+        assert(g_q.try_push(7));              // handed to a
+        a.cancel();                           // goes on to b
+        while (step() == kNow) {}
+        assert(b.done() && y == 7 && g_got == 1);
+    }
+    assert(g_q.is_empty() && g_q.rejected() == 0);
+
+    hal::BusLock lock;
+    g_got = 0;
+    const uint32_t t = lock.try_acquire();
+    {
+        auto a = takes_bus(lock); a.resume();  // resume: starts the never-run task; waits
+        lock.release(t);                       // granted to a
+        assert(lock.held());
+    }                                          // a destroyed before step()
+    std::printf("[+] 6 bus lock after its next holder was destroyed: held=%d\n", static_cast<int>(lock.held()));
+    assert(!lock.held() && g_got == 0 && "the bus does not stay locked");
+    { auto a = takes_bus(lock); a.resume(); assert(g_got == 1); }  // resume: starts the never-run task
+    assert(!lock.held());
+
+    // An empty batch read must not withdraw the reader that is waiting on the channel.
+    static SpscTlpRing<> tx, rx;
+    static CoroutineIoEngine eng(tx, rx);
+    static int streamed = 0;
+    auto r = []() -> Task<void> { (void)co_await eng.async_await_stream(Channel::Telemetry); ++streamed; }();
+    r.resume();                                // resume: starts the never-run task; waits
+    auto e = []() -> Task<void> { (void)co_await eng.async_await_stream_batch({}, 1, Channel::Telemetry); }();
+    e.resume();                                // resume: starts the never-run task; returns at once
+    const uint8_t b[1] = {1};
+    assert(rx.push(Tlp64::make_stream_tx(Channel::Telemetry, 0, std::span<const uint8_t>(b, 1), 0)));
+    const size_t polled = eng.poll_completions();
+    while (step() == kNow) {}
+    std::printf("[+] 6 stream: polled %zu, no_consumer %u, r.done %d, e.done %d\n", polled,
+                eng.stream_drops(static_cast<uint8_t>(Channel::Telemetry)).no_consumer, static_cast<int>(r.done()), static_cast<int>(e.done()));
+    assert(streamed == 1 && "the waiting reader still gets its packet");
+
+    // when_all with a task that finished before it was handed over.
+    static int sum = 0;
+    auto w = []() -> Task<void> {
+        auto t0 = done_already();
+        t0.resume();                           // resume: starts the never-run task; finishes
+        auto [p, q] = co_await when_all(std::move(t0), done_already());
+        sum = p + q;
+    }();
+    w.resume();                                // resume: starts the never-run task
+    while (step() == kNow) {}
+    assert(w.done() && sum == 10 && "when_all does not hang on a finished task");
+
+    auto z = hal::get_timer_driver().sleep_ms_async(5'000'000u);  // 83 minutes: past 32 bits of us
+    assert(z.duration_us == 5'000'000'000ull);
+    std::puts("[+] 6 granted-then-destroyed, empty batch, finished when_all child, long sleep");
+}
 } // namespace
 
 int main() {
@@ -255,6 +343,7 @@ int main() {
     driver_requests_are_cancelled();
     linux_worker_skips_abandoned();
     other_awaiters_withdraw();
+    granted_then_destroyed();
     std::puts("[SUCCESS] cancellation [SPEC-ARCH-16]");
     return 0;
 }

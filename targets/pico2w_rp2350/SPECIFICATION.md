@@ -307,6 +307,10 @@ The Pico side of `[SPEC-HAL-01]` (`docs/DESIGN_SPECIFICATION.md`).
   registered instance. The back end had its own `PicoSpi`; the IMU driver's later `init()` took
   the registration, so every auto-DMA transfer completed on the wrong instance, its job never
   finished and `g_sensor_ring` stayed empty (found on the board 2026-11-03).
+* **Requirement** (2026-12-22): with Wi-Fi on, the I/O back end refuses GPIO commands for pins 23, 24, 25
+  and 29 (the CYW43's power, data, chip select and clock, used by Core 0). The LED register drives
+  `PICO_DEFAULT_LED_PIN` and does nothing on a board without one. **Why**: it wrote GPIO 25, which on the
+  Pico 2 W is the CYW43's chip select, not the LED.
 * **Verified by**: `host-tests` (build only on the host), `board-bringup` (DRDY edges counted on
   GP20; auto-DMA TLPs reach `g_sensor_ring`; IMU rate equals the configured ODR)
 * **Implementation Target**: `targets/pico2w_rp2350/src/io_processor.cpp`, `targets/pico2w_rp2350/src/hal_spi.cpp`, `targets/pico2w_rp2350/src/hal_platform.cpp`

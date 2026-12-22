@@ -23,10 +23,10 @@ public:
         Twi0,
         Twi1,
         Twi2,
-        Twi7,   // A733 only; @impl [SPEC-E902-HAL-03] targets/allwinner_e902/SPECIFICATION.md
         Twi3,
         Twi4,
-        Twi5,
+        Twi5,   // Uart0..7, Twi0..5, Spi0..2: consecutive, the bit in the bus gating register is the offset
+        Twi7,   // A733 only; @impl [SPEC-E902-HAL-03] targets/allwinner_e902/SPECIFICATION.md
         Spi0,
         Spi1,
         Spi2,

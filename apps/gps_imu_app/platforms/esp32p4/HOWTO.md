@@ -55,6 +55,12 @@ graph TD
 
 ## 2. Hardware Pinout & Wiring
 
+> [!WARNING]
+> **The SPI2 and UART1 pins in this table are not usable as they stand (2026-12-22).** On the Waveshare
+> ESP32-P4-WIFI6 family GPIO 7 / 8 are the on-board I2C bus (SDA / SCL: codec, camera, touch) and
+> GPIO 9 to 13 are the ES8311 audio codec's I2S. Choose free header pins from the schematic of the exact
+> board before wiring or writing the driver.
+
 | Peripheral | Signal | ESP32-P4 GPIO | Description |
 | :--- | :--- | :--- | :--- |
 | **SPI2 (IMU Bus)** | `SCK` | **GPIO 7** | Serial Clock to ICM-42688-P (up to 24 MHz) |

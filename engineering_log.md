@@ -4511,3 +4511,23 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
     the firmware behind it never used `mtime`.
 *   `SpiBus::init()` now reports an interrupt that could not be attached.
 *   **Not checked**: any board. `e902_bringup_app` must print about 200000 kcycles per second.
+
+## [2026-12-22] - Review: E906 facts, shared core, Pico and ESP32-P4
+
+*   **E906 facts against the T527 manual V0.94**: the MCU timer, message box and DMA clock registers were wrong
+    (`0x4C` / `0x5C` / `0x6C`; now `0x8C` / `0x128` / `0x104`), and `Twi7`, added for the A733, had shifted the
+    clock bits of `Twi3` to `Twi5`. Nothing used either. The bit order is now a `static_assert`. The cache
+    helpers ended in a fence with empty sets, which orders nothing.
+*   **Grants lost on cancellation**: a waiter handed a semaphore permit, a queue item or the bus lock, then
+    destroyed before it ran (a lost `when_any` race, a timeout), took it along. The bus stayed locked for good.
+*   **Stream samples had the wrong type**: `make_stream_tx` said `MemWrite`, so `CoroutineIoEngine` read them as
+    completions of a tag and never delivered them. The board test accepted both types, which hid it.
+*   **Also in the core**: an empty batch read withdrew another reader; `when_all` hung on a finished task;
+    `sleep_ms_async` wrapped after 71 minutes; `step()` and an interrupt could start one pending transfer twice.
+*   **Pico 2 W**: the LED register wrote GPIO 25, the Wi-Fi chip's chip select. Those pins are now refused. Lost
+    receive bytes are counted; a blocking I2C write alone ends with STOP.
+*   **ESP32-P4 (still a stub)**: the documented SPI and GPS pins are the board's own I2C and audio pins, and
+    `SPI_DMA_CH1` does not exist for that chip. Both are marked; the pins are still to be chosen.
+*   **Tests**: `sim/test_cancellation.cpp` part 6 fails on the old core. The double start and the Pico changes
+    have no test (a race of a few instructions; no Pico host harness).
+*   **Not checked**: any board.

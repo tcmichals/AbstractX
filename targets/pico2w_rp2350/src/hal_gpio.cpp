@@ -81,7 +81,7 @@ void PicoGpio::write_pin(uint32_t pin, bool level) {
 void PicoGpio::toggle_pin(uint32_t pin) {
 #ifdef PICO_ON_DEVICE
     if (pin >= 48) return;
-    gpio_xor_mask(1u << pin);
+    gpio_put(pin, !gpio_get_out_level(pin));   // also right for pins 32..47 (RP2350B)
 #else
     (void)pin;
 #endif

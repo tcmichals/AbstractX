@@ -75,6 +75,7 @@ public:
     void on_tx_ready_from_isr() noexcept;
 
     uint32_t tx_dropped() const noexcept { return tx_dropped_.load(std::memory_order_relaxed); }
+    uint32_t rx_dropped() const noexcept { return rx_dropped_.load(std::memory_order_relaxed); }
 
 protected:
     // [SPEC-PICO-HAL-01] UART send queue: completes with the bytes taken, QueueFull if not all fit.
@@ -90,6 +91,7 @@ protected:
 private:
     abstractx::MpscRingBuffer<uint8_t, 512> rx_queue_{};
     abstractx::MpscRingBuffer<uint8_t, 512> tx_queue_{};
+    std::atomic<uint32_t> rx_dropped_{0};   // shared: the RX interrupt increments, any thread reads; atomic
     std::atomic<uint32_t> tx_dropped_{0};   // shared: any writer increments, any thread reads; atomic
     bool queue_byte(uint8_t ch) noexcept;   // false: FIFO and queue full, byte dropped and counted
 };

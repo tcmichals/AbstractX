@@ -78,14 +78,19 @@ have separate memory maps, cache rules, drivers, and specifications.
 * `0x01 MemRd`: Memory-Mapped Register Read Request.
 * `0x02 MemWr`: Memory-Mapped Register Write Request.
 * `0x03 CplD`: Completion with Data (Response to `MemRd`).
-* `0x04 DMA_Stream`: Autonomous streaming data packet (e.g. IMU Auto-DMA sample).
-* `0x05 DMA_Cfg`: Configuration packet for Auto-DMA hardware engines.
+* `0x04 Cpl`: Completion status without data.
+* `0x10 DMA_Stream`: Autonomous streaming data packet (e.g. IMU Auto-DMA sample).
+* `0x11 DMA_Cfg`: Configuration packet for Auto-DMA hardware engines.
 
 ### 1.3 Channel Identifiers (`Channel`)
-* `0x00`: System Management & BAR Registers.
-* `0x01`: Flight Controller Core / Attitude Command.
-* `0x02`: High-Rate Sensor Telemetry (IMU, Baro, Mag, GPS).
-* `0x03`: Actuator Outputs (DShot, PWM, GPIO).
+* `0x01`: Control plane (register access).
+* `0x02`: Telemetry (IMU and other sensor streams).
+* `0x03`: Flight log.
+* `0x04`: Debug trace.
+* `0x05`: ESC serial tunnel.
+* `0x06`: SPI bridge.
+* `0x07`: I2C bridge.
+* `0x08`: GPIO bridge.
 
 ---
 

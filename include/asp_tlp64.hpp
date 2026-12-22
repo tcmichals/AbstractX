@@ -495,7 +495,7 @@ struct alignas(64) Tlp64 {
     // Construct a generic Stream TX packet
     static Tlp64 make_stream_tx(Channel ch, uint16_t seq, std::span<const uint8_t> data, uint8_t tag = 0) noexcept {
         Tlp64 packet{};
-        packet.wire.type = static_cast<uint8_t>(TlpType::MemWrite);
+        packet.wire.type = static_cast<uint8_t>(TlpType::DmaStream);
         packet.wire.tag = tag;
         packet.wire.channel = static_cast<uint8_t>(ch);
         packet.wire.sequence = seq;

@@ -73,8 +73,14 @@ graph TD
 | **MIPI-CSI Camera** | `CSI_D0/D1` | **Dedicated D-PHY**| 2-lane MIPI-CSI (OV5647 5MP Camera) |
 | **Wi-Fi 6 Co-Processor** | `SDIO_SLAVE` | **SDMMC Slot 1** | Onboard ESP32-C6 (802.11ax / BT 5) |
 
+> [!WARNING]
+> **The SPI2 and UART1 pins in this table are not usable as they stand (2026-12-22).** On the Waveshare
+> ESP32-P4-WIFI6 family GPIO 7 / 8 are the on-board I2C bus (SDA / SCL: codec, camera, touch) and
+> GPIO 9 to 13 are the ES8311 audio codec's I2S. Choose free header pins from the schematic of the exact
+> board before wiring or writing the driver.
+
 > [!IMPORTANT]
-> **Silicon Errata & Video-to-SDCard Guide**: For complete analysis of **[DMA-767]**, **[MSPI-750]**, **[APM-560]**, and the video recording pipeline, read the [ESP32-P4 Waveshare & Errata Specification](../../docs/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md).
+> **Silicon Errata & Video-to-SDCard Guide**: For complete analysis of **[DMA-767]**, **[MSPI-750]**, **[APM-560]**, and the video recording pipeline, read the [ESP32-P4 Waveshare & Errata Specification](../../docs/tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md).
 
 ---
 
@@ -84,7 +90,7 @@ When implementing HAL drivers under `targets/esp32p4/src/`, AI agents must use s
 
 ### 3.1 SPI Master & GDMA Burst (`hal_spi.cpp`)
 * **Header**: `#include "driver/spi_master.h"`
-* **Bus Initialization** (Workaround for `[DMA-767]`: lock to Channel 1):
+* **Bus Initialization** (`[DMA-767]` has no workaround through this call; open until a driver is written):
   ```c
   spi_bus_config_t buscfg = {};
   buscfg.mosi_io_num = 8;
@@ -93,8 +99,8 @@ When implementing HAL drivers under `targets/esp32p4/src/`, AI agents must use s
   buscfg.quadwp_io_num = -1;
   buscfg.quadhd_io_num = -1;
   buscfg.max_transfer_sz = 4096;
-  // Use SPI_DMA_CH1 to avoid [DMA-767] Channel 0 transaction ID conflict on v3.0 silicon
-  spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH1);
+  // SPI_DMA_CH1 exists only for the original ESP32; on the P4 the driver picks the channel.
+  spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO);
   ```
 * **Device Interface & Mode 3**:
   ```c

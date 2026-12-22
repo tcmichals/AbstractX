@@ -57,8 +57,8 @@ bool PicoI2c::write_read_sync(uint8_t slave_addr,
                              std::span<uint8_t> rx_data) {
 #ifdef PICO_ON_DEVICE
     if (!tx_data.empty()) {
-        // Repeated-start: nostop = true
-        int res = i2c_write_blocking(i2c0, slave_addr, tx_data.data(), tx_data.size(), true);
+        // Hold the bus only for a read that follows (repeated start); a write alone ends with STOP.
+        int res = i2c_write_blocking(i2c0, slave_addr, tx_data.data(), tx_data.size(), !rx_data.empty());
         if (res < 0) return false;
     }
     if (!rx_data.empty()) {

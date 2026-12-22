@@ -181,7 +181,10 @@ struct BusLockAwaiter {
     uint32_t        token{0};
 
     ~BusLockAwaiter() noexcept {
-        if (token == 0 && node.granted == 0) {
+        const uint32_t t = token != 0 ? token : node.granted;
+        if (t != 0) {
+            lock.release(t);   // granted, then destroyed before it ran: the bus must not stay held
+        } else {
             lock.remove(&node);
         }
     }
@@ -196,6 +199,7 @@ struct BusLockAwaiter {
     }
     BusLockGuard await_resume() noexcept {
         const uint32_t t = token != 0 ? token : node.granted;
+        token = node.granted = 0;   // the guard owns it now
         return t != 0 ? BusLockGuard(&lock, t) : BusLockGuard{};
     }
 };

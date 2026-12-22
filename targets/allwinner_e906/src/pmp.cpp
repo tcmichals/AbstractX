@@ -2,6 +2,11 @@
 
 namespace hal {
 
+#if defined(__riscv)
+// Tina's cache code ends in the word 0x0000000f: a fence with empty sets, which orders nothing.
+static inline void full_fence() noexcept { asm volatile("fence iorw, iorw" ::: "memory"); }
+#endif
+
 void Pmp::init() noexcept {
 #if defined(__riscv)
     // 1. Initial barrier
@@ -84,7 +89,7 @@ void Pmp::dcache_clean_range(uintptr_t addr, size_t len) noexcept {
     for (; i < end; i += 32) {
         asm volatile(".word 0x0297800b" ::: "memory"); // dcache.cpa a5
     }
-    asm volatile(".word 0x0000000f" ::: "memory");     // sync fence
+    full_fence();
 #else
     (void)addr; (void)len;
 #endif
@@ -92,13 +97,13 @@ void Pmp::dcache_clean_range(uintptr_t addr, size_t len) noexcept {
 
 void Pmp::dcache_invalidate_range(uintptr_t addr, size_t len) noexcept {
 #if defined(__riscv)
-    // Verified Allwinner Tina implementation (32-byte cache line, dcache.iva a5)
+    // Verified Allwinner Tina implementation (32-byte cache line, dcache.ipa a5)
     register uintptr_t i asm("a5") = addr & ~0x1FUL;
     uintptr_t end = addr + len;
     for (; i < end; i += 32) {
-        asm volatile(".word 0x02a7800b" ::: "memory"); // dcache.iva a5
+        asm volatile(".word 0x02a7800b" ::: "memory"); // dcache.ipa a5
     }
-    asm volatile(".word 0x0000000f" ::: "memory");     // sync fence
+    full_fence();
 #else
     (void)addr; (void)len;
 #endif
@@ -106,13 +111,13 @@ void Pmp::dcache_invalidate_range(uintptr_t addr, size_t len) noexcept {
 
 void Pmp::dcache_clean_invalidate_range(uintptr_t addr, size_t len) noexcept {
 #if defined(__riscv)
-    // Verified Allwinner Tina implementation (32-byte cache line, dcache.civa a5)
+    // Verified Allwinner Tina implementation (32-byte cache line, dcache.cipa a5)
     register uintptr_t i asm("a5") = addr & ~0x1FUL;
     uintptr_t end = addr + len;
     for (; i < end; i += 32) {
-        asm volatile(".word 0x02b7800b" ::: "memory"); // dcache.civa a5
+        asm volatile(".word 0x02b7800b" ::: "memory"); // dcache.cipa a5
     }
-    asm volatile(".word 0x0000000f" ::: "memory");     // sync fence
+    full_fence();
 #else
     (void)addr; (void)len;
 #endif
@@ -122,7 +127,7 @@ void Pmp::dcache_flush_all() noexcept {
 #if defined(__riscv)
     // Allwinner Tina: dcache.ciall
     asm volatile(".word 0x0030000b" ::: "memory");
-    asm volatile(".word 0x0000000f" ::: "memory");
+    full_fence();
 #endif
 }
 
