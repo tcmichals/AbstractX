@@ -254,7 +254,8 @@ void E906Uart::on_irq() noexcept {
                     // DMA mode 1 with DMA_REQ_EN = 0x07: the DMAC drains trigger batches and timeout
                     // tails; the CPU never reads RBR. On 0x04 wait for one byte drained so IIR
                     // clears; on 0x0C wait for RFL == 0 plus the MBUS write before the tail sync.
-                    const uint32_t target_rfl = (iir == 0x0CU) ? 0U : 63U;
+                    // Below the half-full trigger: 63 on the T527's 128 B FIFO ([SPEC-E902-HAL-02]).
+                    const uint32_t target_rfl = (iir == 0x0CU) ? 0U : (port_.fifo_bytes / 2U - 1U);
                     for (uint32_t spin = 0; spin < 1024U && (reg(kRfl) & 0x1FFU) > target_rfl; ++spin) {
                         for (uint32_t d = 0; d < 32U; ++d) {
                             asm volatile("nop");
@@ -384,8 +385,9 @@ bool E906Uart::set_baud_rate(uint32_t baud) {
 UartCapabilities E906Uart::capabilities() const noexcept {
     UartCapabilities caps{};
     caps.fifo_bytes = port_.fifo_bytes;
-    caps.rx_dma = ::hal::DmaController::kAvailable;
-    caps.tx_dma = ::hal::DmaController::kAvailable;
+    // In use now, not merely built in: false after a fall back to interrupts ([SPEC-E902-HAL-02]).
+    caps.rx_dma = dma_active_;
+    caps.tx_dma = dma_active_;
     return caps;
 }
 

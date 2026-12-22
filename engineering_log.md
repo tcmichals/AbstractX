@@ -4531,3 +4531,30 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
 *   **Tests**: `sim/test_cancellation.cpp` part 6 fails on the old core. The double start and the Pico changes
     have no test (a race of a few instructions; no Pico host harness).
 *   **Not checked**: any board.
+
+## [2026-12-22] - E902: GPS UART by DMA, with a test copy before a channel is used
+
+*   **What**: the E906 DMA driver now also runs on the A733's DMAC0 (`[SPEC-E902-HAL-04]`), so the E902 receives
+    the GPS by circular DMA like the E906 (owner: every continuous serial stream uses DMA). The chip
+    differences are constants in `soc.hpp`; the E906's `init()` and `handle_irq()` compile to the same
+    instructions as before.
+*   **hardware-fact** (A733 user manual 13.1, not run on a board): interrupt enable and pending are a register
+    pair per channel (`+0x34`, `+0x38`), not two shared registers; channels are non-secure after reset; E902
+    lines 50 and 51; UART4 is request port 18; memory port 0 (SRAM) goes over AHB, port 1 (DRAM) over MBUS.
+*   **Decision**: nobody has run this DMAC from the E902, so a channel is handed out only after a 32-byte copy
+    on it arrived, set its queue-end bit, raised line 50 or 51, and let the line fall again. Anything else
+    leaves the UART on interrupts. The firmware reads the clock gates first and writes no DMAC register while
+    they are off, so an overlay without the DMA clocks still works. The DRAM port is never tried: an SRAM
+    address sent over MBUS could land in Linux memory.
+*   **product-bug found by the new test** (before any commit): the first version skipped the line checks
+    whenever a line was already pending, so a line stuck high from a failed test let the next channel pass.
+    The checks are now skipped only after a channel has passed them. Scenario `line_sticks`.
+*   **Checks that the test notices a broken driver**: handler without the enable mask, no clock check, failed
+    channels tried again, line not required, stuck line accepted, no poll bound (hangs), DRAM port, wrong SRAM
+    offset (a `static_assert`): each makes a scenario of `sim/test_e902_uart_dma.cpp` fail.
+*   **hardware-fact, open**: both manuals put `UART_DMA_REQ_EN` at `0x8C` (reset value 3: receive and transmit
+    requests on, timeout bit off); `0xB4` is `UART_DBG_DLH`. `uart.cpp` writes `0x07` and `0x00` to `0xB4`. The
+    E906 board tests pass with it, so DMA mode 1 seems to move the frame tail without the timeout bit. Left
+    unchanged; to be settled on the A5E by reading both registers back.
+*   **Not checked on a board**: everything. `e902_bringup_app` prints `gps dma=0/1` and the counts of lines 50
+    and 51.

@@ -14,7 +14,7 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Requirement**: RV32EMC, 16 integer registers, no FPU, no A extension, 200 MHz, machine mode. Built with
   `-march=rv32emc_zicsr_zifencei -mabi=ilp32e`.
 * **Requirement**: this target follows the E906. The platform, idle, timer, interrupt dispatch, GPIO edge,
-  message box, RPMsg, trace, UART and I2C sources in `targets/allwinner_e906` are compiled for this core, never
+  message box, RPMsg, trace, UART, DMA and I2C sources in `targets/allwinner_e906` are compiled for this core, never
   copied, and their `[SPEC-E906-*]` requirements hold here. What differs between the chips is in
   `targets/allwinner_e906/include/hal/soc.hpp`. This directory holds only what cannot be shared: startup and
   trap entry (register file), atomics, linker script, SPI, port table.
@@ -58,6 +58,7 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
   | Port M (data ready, PM3) | - | 28 | direct (`GPIOM_NS`) |
   | S_SPI (IMU) | - | 38 | direct |
   | Message box | - | 39 | direct (`CPUS_MBOX_READ`) |
+  | DMAC0, channels 8-15 | - | 50, 51 | direct (`DMAC0_CPUS_NS`, `DMAC0_CPUS_S`), [SPEC-E902-HAL-04] |
   | UART4 (GPS) | 38 | 54 | `INTC_CONFIG_REG0` bit 6 |
   | TWI7 (compass) | 50 | 56 | `INTC_CONFIG_REG0` bit 18 |
   | SPI2 (FPGA) | 58 | 57 | `INTC_CONFIG_REG0` bit 26 |
@@ -108,12 +109,54 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Implementation Target**: `targets/allwinner_e902/src/spi.cpp`
 
 ### `[SPEC-E902-HAL-02]` UART4 (GPS)
-* **Requirement**: the E906 UART driver on UART4 `0x02504000`, 8N1, 24 MHz input clock. This target hands out
-  no DMA channel, so the driver receives by interrupt (FIFO half full, or idle for 4 characters) into the same
-  receive ring its DMA path uses.
-* **Verified by**: `e902-build-layout`
-* **Not implemented yet**: DMA
-* **Implementation Target**: `targets/allwinner_e906/src/uart.cpp`, `targets/allwinner_e902/src/ports.cpp`
+* **Requirement**: the E906 UART driver on UART4 `0x02504000`, 8N1, 24 MHz input clock, DMA request port 18
+  (A733 user manual table 13-2). A continuous stream is received by circular DMA, as on the E906
+  ([SPEC-E906-HAL-02]: 16 buffers of 64 B, end of frame by the receive timeout), when [SPEC-E902-HAL-04] hands
+  out a channel. A write larger than the FIFO is sent by DMA.
+* **Requirement (fallback)**: without a channel the driver receives by interrupt (FIFO half full, or idle for
+  4 characters) into the same receive ring, and sends from its transmit ring. The GPS works either way; only
+  the interrupt count differs (at 115200 baud about 360 a second by interrupt).
+* **Requirement (FIFO)**: the port table gives 64 B. The manual gives UART1-6 256 B (section 18.10.1); 64 is
+  safe for sending whichever is true, and the DMA path waits for the receive level to fall below half of the
+  port table's value, which is below the trigger level in both cases.
+* **Not checked on a board**: everything in this section. The `PKG_NUM` and `CUR_DEST` lead times of
+  [SPEC-E906-HAL-02] were measured on the T527 only.
+* **Verified by**: `host-tests` (`sim/test_e902_uart_dma.cpp`), `e902-build-layout`
+* **Implementation Target**: `targets/allwinner_e906/src/uart.cpp`, `targets/allwinner_e906/include/hal/ports.hpp`
+
+### `[SPEC-E902-HAL-04]` DMA (DMAC0)
+* **Requirement**: the E906 DMA driver ([SPEC-E906-HAL-01]) on DMAC0 `0x04601000` (A733 user manual 13.1),
+  channels 8 to 15. What differs from the T527 is in `soc.hpp`:
+  1. Interrupt enable and pending are one register pair per channel (`0x134 + N*0x40`, `0x138 + N*0x40`;
+     bit 0 half, 1 package, 2 queue end, 3 timeout), not two shared registers.
+  2. The E902 sees SRAM A2 at `0x40000000`; the DMAC needs the bus address (`- 0x3FFC0000`, so `0x40004000`
+     is `0x00044000`).
+  3. Interrupt lines 50 (`DMAC0_CPUS_NS`) and 51 (`DMAC0_CPUS_S`); the handler is attached to both.
+  4. Channels 8 to 15 are routed to the E902 and away from Linux (`0x34` bits 8-15 cleared, `0x38` = `0xFF00`),
+     the same registers as on the T527.
+* **Requirement (clocks)**: Linux remoteproc holds the bus gate, MBUS gate and reset (overlay clocks `dma-bus`,
+  `dma-mbus`, reset `dma`). The firmware never sets them. Before it touches the DMAC it reads the clock
+  controller (`0x02002704` bits 0 and 16, `0x020025E4` bit 0); if any is off it writes no DMAC register and
+  hands out no channel.
+* **Requirement (self-test)**: nobody has run this DMAC from the E902, so a channel is handed out only after
+  it has passed a test, once, when it is first asked for:
+  1. 32 bytes are copied inside SRAM A2 on that channel, with only the queue-end interrupt enabled.
+  2. Pass: the queue-end bit is pending and the bytes arrived within 500 us; line 50 or 51 is pending; and the
+     line is no longer pending within 50 us of the channel's bit being cleared. Once a channel has passed,
+     the line checks are left out for a later channel while a running channel holds a line pending; before
+     that, a line that is already pending fails the test.
+  3. A channel that fails is not tried again. Lines 50 and 51 are enabled after the first pass, never before.
+  The test runs with interrupts masked. A failing channel costs up to 0.55 ms (4.4 ms once, at start, on a
+  board where no channel works); a passing one has not been measured. Each wait also ends after 2000 polls,
+  so a timer whose clock is off cannot hold the firmware in the test.
+* **Requirement (memory port)**: the memory side of every descriptor is the SRAM port (0), which the manual
+  routes over the AHB master port to SRAM and I/O (table 13-1). The DRAM port (1), which the T527 path uses,
+  goes over MBUS and is never tried here: an SRAM address sent that way could land in Linux memory.
+* **Rationale**: the manual does not say whether DMAC0 reaches SRAM A2, which line a channel raises, or
+  whether channels are held back as 8 to 10 are on the T527. A wrong guess must cost only the DMA, not the GPS.
+* **Not checked on a board**: everything in this section.
+* **Verified by**: `host-tests` (`sim/test_e902_uart_dma.cpp`), `e902-build-layout`
+* **Implementation Target**: `targets/allwinner_e906/src/dma.cpp`, `targets/allwinner_e906/src/dma_selftest.cpp`, `targets/allwinner_e906/include/hal/dma.hpp`, `targets/allwinner_e906/include/hal/soc.hpp`, `targets/allwinner_e902/src/ports.cpp`
 
 ### `[SPEC-E902-IPC-01]` Message box and RPMsg
 * **Requirement**: the E906 drivers ([SPEC-E906-IPC-02], [SPEC-E906-IRQ-04]). The E902 receives in

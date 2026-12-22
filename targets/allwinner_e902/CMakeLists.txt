@@ -10,6 +10,8 @@ add_library(abstractx_target_e902 STATIC
     src/io_processor.cpp
     # The E906's source, compiled for this core ([SPEC-E902-ARCH-01]); differences: hal/soc.hpp
     ${E906_DIR}/bsp/resource_table.c
+    ${E906_DIR}/src/dma.cpp
+    ${E906_DIR}/src/dma_selftest.cpp
     ${E906_DIR}/src/driver_wait.cpp
     ${E906_DIR}/src/gpio_irq.cpp
     ${E906_DIR}/src/i2c.cpp

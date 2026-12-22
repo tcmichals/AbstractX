@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include "hal/soc.hpp"
+
 #include <stdint.h>
 #include <stddef.h>
 #include <etl/delegate.h>
@@ -19,10 +21,10 @@
 namespace hal {
 
 /* ========================================================================= */
-/* Sunxi DMA Hardware Register Offsets (Base: 0x03002000 / 0x07121000)       */
+/* Sunxi DMA Hardware Register Offsets (base: soc::kDmaBase)                 */
 /* ========================================================================= */
 #ifndef SUNXI_DMA_BASE
-#define SUNXI_DMA_BASE              0x03002000U
+#define SUNXI_DMA_BASE              (::hal::soc::kDmaBase)
 #endif
 
 #define DMA_IRQ_EN_REG0             (*(volatile uint32_t *)(SUNXI_DMA_BASE + 0x0000))
@@ -44,6 +46,9 @@ namespace hal {
 #define DMA_CHAN_CUR_CNT_REG(ch)    (*(volatile uint32_t *)(DMA_CHAN_BASE(ch) + 0x0018))
 #define DMA_CHAN_CUR_PARA_REG(ch)   (*(volatile uint32_t *)(DMA_CHAN_BASE(ch) + 0x001C))
 #define DMA_CHAN_PKG_NUM_REG(ch)    (*(volatile uint32_t *)(DMA_CHAN_BASE(ch) + 0x0030))
+// A733 only (soc::kDmaIrqPerChan): bit 0 half, 1 package, 2 queue end, 3 timeout ([SPEC-E902-HAL-04])
+#define DMA_CHAN_IRQ_EN_REG(ch)     (*(volatile uint32_t *)(DMA_CHAN_BASE(ch) + 0x0034))
+#define DMA_CHAN_IRQ_PEND_REG(ch)   (*(volatile uint32_t *)(DMA_CHAN_BASE(ch) + 0x0038))
 
 /* DRQ Endpoint Ports (T527 manual V0.94 Table 2-12) */
 constexpr uint8_t DRQ_SRAM  = 0;
@@ -93,21 +98,18 @@ constexpr uint8_t DMA_IRQ_QUEUE = 0x4;  // whole chain done
 class DmaController {
 public:
     // @impl [SPEC-E906-HAL-01] targets/allwinner_e906/SPECIFICATION.md
-#if defined(TARGET_ALLWINNER_E902)
-    static constexpr bool kAvailable = false;   // no channel is ever handed out ([SPEC-E902-HAL-02])
-#else
-    static constexpr bool kAvailable = true;
-#endif
+    // @impl [SPEC-E902-HAL-04] targets/allwinner_e902/SPECIFICATION.md
+    static constexpr bool kAvailable = true;    // the driver has DMA; allocate_channel() says if a channel works
     static constexpr bool is_dma_sram(uintptr_t da) noexcept {
-        return da >= 0x3FFC0000U && da < 0x40040000U;
+        return da >= soc::kDmaSramFirst && da < soc::kDmaSramEnd;
     }
     static bool is_dma_sram(const volatile void* p) noexcept {
         return is_dma_sram(reinterpret_cast<uintptr_t>(p));
     }
 
-    // E906 address -> DMAC (physical) address: SRAM Space 0 and 1 share one offset.
+    // Core address -> DMAC (bus) address; peripheral addresses are the same on both sides.
     static constexpr uint32_t pa(uintptr_t da) noexcept {
-        return is_dma_sram(da) ? static_cast<uint32_t>(da - 0x38D40000U)
+        return is_dma_sram(da) ? static_cast<uint32_t>(da - soc::kDmaSramOffset)
                                : static_cast<uint32_t>(da);
     }
     static uint32_t pa(const volatile void* p) noexcept { return pa(reinterpret_cast<uintptr_t>(p)); }
@@ -148,7 +150,7 @@ public:
         uint32_t next_pa = LLI_LAST_ITEM
     ) noexcept {
         DmaLli lli{};
-        lli.cfg = build_cfg(DRQ_SDRAM, burst, width, DMA_MODE_LINEAR,
+        lli.cfg = build_cfg(soc::kDmaMemPort, burst, width, DMA_MODE_LINEAR,
                             dst_drq, burst, width, DMA_MODE_IO);
         lli.src = pa(src_buf);
         lli.dst = static_cast<uint32_t>(dst_reg);
@@ -170,7 +172,7 @@ public:
     ) noexcept {
         DmaLli lli{};
         lli.cfg = build_cfg(src_drq, burst, width, DMA_MODE_IO,
-                            DRQ_SDRAM, burst, width, DMA_MODE_LINEAR);
+                            soc::kDmaMemPort, burst, width, DMA_MODE_LINEAR);
         lli.src = static_cast<uint32_t>(src_reg);
         lli.dst = pa(dst_buf);
         lli.len = len;
@@ -199,8 +201,21 @@ public:
     static uint32_t current_src_pa(uint8_t channel) noexcept;
     static uint32_t pkg_num(uint8_t channel) noexcept;
 
-    // Top-half ISR on CLIC line 88
+    // Top-half ISR on CLIC line soc::kLineDma (and kLineDmaAlt where there is one)
     static void handle_irq() noexcept;
+
+    // Per-channel interrupt control, shared (T527) or per channel (A733) by soc::kDmaIrqPerChan.
+    // @impl [SPEC-E902-HAL-04] targets/allwinner_e902/SPECIFICATION.md
+    static void irq_clear(uint8_t channel) noexcept;
+    static void irq_set(uint8_t channel, uint8_t irq_type) noexcept;   // 0 = off
+    static uint32_t irq_pending(uint8_t channel) noexcept;             // raw, not masked by the enable
 };
+
+// Chips with soc::kDmaSelfTest (dma_selftest.cpp): copy 32 bytes on `channel` and check the data, the
+// channel's queue-end bit and the interrupt line. line_proven: an earlier channel passed the line
+// checks, so they may be left out while a running channel holds the line. Interrupts masked by the
+// caller; at most 0.55 ms.
+// @impl [SPEC-E902-HAL-04] targets/allwinner_e902/SPECIFICATION.md
+bool dma_self_test(uint8_t channel, bool line_proven) noexcept;
 
 } // namespace hal

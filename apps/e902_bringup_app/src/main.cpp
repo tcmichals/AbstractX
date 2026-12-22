@@ -72,6 +72,9 @@ ax::coro::Task<void> report() {
         hal::Trace::printf("irq timer=%u drdy=%u imu=%u mbox=%u uart=%u i2c=%u fpga=%u spurious=%u\n", hal::irq::count(7),
                            hal::irq::count(28), hal::irq::count(38), hal::irq::count(39), hal::irq::count(54), hal::irq::count(56),
                            hal::irq::count(57), hal::irq::spurious());
+        // [SPEC-E902-HAL-04]: 1 = the GPS is received by DMA, 0 = by interrupt (no clocks, or the test copy failed)
+        hal::Trace::printf("gps dma=%u irq dma-ns=%u dma-s=%u\n", ax::hal::get_uart_driver().capabilities().rx_dma ? 1U : 0U,
+                           hal::irq::count(50), hal::irq::count(51));
         co_await timer.sleep_ms_async(1000);
     }
 }

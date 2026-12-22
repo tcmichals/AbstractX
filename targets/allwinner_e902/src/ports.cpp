@@ -15,14 +15,16 @@
 // Linux remoteproc holds clocks and resets for the whole run.
 void hal::Ccu::enable_module(BusModule) noexcept {}
 
-// No DMA on this target yet: no channel is handed out, so the UART receives by interrupt.
-// @impl [SPEC-E902-HAL-02] targets/allwinner_e902/SPECIFICATION.md
-void hal::DmaController::init() noexcept {}
-int  hal::DmaController::allocate_channel() noexcept { return -1; }
-bool hal::DmaController::start_transfer(uint8_t, const DmaLli*, CompletionCallback, uint8_t, bool) noexcept { return false; }
-void hal::DmaController::stop_transfer(uint8_t) noexcept {}
-uint32_t hal::DmaController::current_dst_pa(uint8_t) noexcept { return 0; }
-uint32_t hal::DmaController::pkg_num(uint8_t) noexcept { return 0; }
+// DMAC0's bus gate and reset (DMA0_BGR_REG) and its memory-bus gate (MBUS_GATE_EN_REG), A733 user
+// manual 4.1.6. Linux remoteproc sets them; this only reads the clock controller, which is always on.
+// @impl [SPEC-E902-HAL-04] targets/allwinner_e902/SPECIFICATION.md
+static_assert(hal::DmaController::pa(uintptr_t{0x40004000U}) == 0x00044000U, "SRAM A2 bus address");
+
+bool hal::soc::dma_clocked() noexcept {
+    const uint32_t bgr  = *reinterpret_cast<volatile uint32_t*>(0x02002704U);
+    const uint32_t mbus = *reinterpret_cast<volatile uint32_t*>(0x020025E4U);
+    return (bgr & 0x00010001U) == 0x00010001U && (mbus & 0x1U) != 0;
+}
 
 void hal::soc::init() noexcept {}
 
