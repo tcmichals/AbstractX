@@ -45,7 +45,7 @@ ax::coro::Task<void> report() {
     const bool armed = hal::gpio_irq::arm(hal::kImuDrdyPin, true, nullptr, nullptr);
     uint32_t cycles = mcycle();
     for (uint32_t s = 0;; ++s) {
-        if (s > 0) hal::Trace::init();   // trace0 is 1 KB and does not wrap: keep the newest report
+        if (s > 0) hal::Trace::init();   // trace0 is 1 KB and wraps: start each report at the top
         hal::Trace::printf("E902 bring-up, data-ready armed=%u\n", armed ? 1U : 0U);
         uint8_t id = 0;
         const auto i = co_await imu.read_reg_async(kImu, 0x75, id);

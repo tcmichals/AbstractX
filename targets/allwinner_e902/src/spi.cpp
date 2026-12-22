@@ -25,10 +25,9 @@ constexpr uint32_t BCC_DUAL = 1U << 28;
 constexpr uint32_t kPb4 = 1U << 4;
 } // namespace
 
-void SpiBus::init() noexcept {
+bool SpiBus::init() noexcept {
     abstractx::InterruptGuard guard;
-    if (ready_) return;
-    ready_ = true;
+    if (ready_) return true;
     mmio::wr32(base_ + GCR, GCR_EN | GCR_MASTER | GCR_TP);
     mmio::wr32(base_ + TCR, TCR_CS_MANUAL | TCR_CS_HIGH | TCR_SDM);
     reset_fifos();
@@ -39,8 +38,9 @@ void SpiBus::init() noexcept {
         line_ = clic::line_for_gic(gic_);
         clic::route_gic(gic_, true);
     }
-    (void)irq::attach(line_, +[](void* ctx) { static_cast<SpiBus*>(ctx)->on_irq(); }, this);
-    irq::describe(line_, name_, &errors_);
+    ready_ = irq::attach(line_, +[](void* ctx) { static_cast<SpiBus*>(ctx)->on_irq(); }, this);
+    if (ready_) irq::describe(line_, name_, &errors_);
+    return ready_;
 }
 
 void SpiBus::reset_fifos() noexcept { mmio::wr32(base_ + FCR, FCR_RESET); }
@@ -58,7 +58,7 @@ void SpiBus::select(bool active) noexcept {
 
 bool SpiBus::start(const Phase& p, bool last, Done done) noexcept {
     if (busy_) return false;
-    init();
+    (void)init();   // no interrupt: the deadline ends the transfer
     busy_ = true;
     p_ = p;
     last_ = last;
@@ -159,8 +159,7 @@ public:
     }
 
     bool init(const SpiConfig&) override {   // the clock is Linux's ([SPEC-E902-HAL-01] 3)
-        bus_.init();
-        return true;
+        return bus_.init();
     }
     void select(bool active) override { bus_.select(active); }
 

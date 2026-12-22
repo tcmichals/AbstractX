@@ -49,6 +49,7 @@ uint64_t g_ticks = 0;
 uint64_t g_wake = ~0ULL;
 struct Irq { hal::irq::Handler fn; void* ctx; };
 std::map<uint32_t, Irq> g_irq;
+bool g_attach_fails = false;
 
 Model& model(uintptr_t a, uint32_t& off) {
     const bool imu = a >= E902_S_SPI0_BASE && a < E902_S_SPI0_BASE + 0x1000;
@@ -173,6 +174,7 @@ uint64_t hal::Timer::get_ticks() noexcept { return g_ticks; }
 uint64_t hal::Timer::get_time_us() noexcept { return g_ticks / TICKS_PER_US; }
 void hal::Timer::arm_wake(uint64_t t) noexcept { g_wake = t; }
 bool hal::irq::attach(uint32_t line, Handler fn, void* ctx) noexcept {
+    if (g_attach_fails) return false;
     assert(!g_irq.count(line));
     g_irq[line] = {fn, ctx};
     return true;
@@ -184,6 +186,9 @@ int main() {
     ISpi& imu = *get_spi_port(0);
     ISpi& fpga = *get_spi_port(2);
     assert(get_spi_port(3) == nullptr);
+    g_attach_fails = true;                                // no interrupt line: init says so, and can be repeated
+    assert(!imu.init({}));
+    g_attach_fails = false;
     assert(imu.init({}) && fpga.init({}));
     assert(!(imu.capabilities().lanes & spi_lane_bit(SpiLanes::Dual)));
     assert(fpga.capabilities().lanes & spi_lane_bit(SpiLanes::Dual));

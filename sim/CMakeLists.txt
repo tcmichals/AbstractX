@@ -161,6 +161,12 @@ target_include_directories(test_e906_timer_irq BEFORE PRIVATE ${E906_DIR}/includ
 target_compile_options(test_e906_timer_irq PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/e906_shim/fake_mtime.h)
 target_link_libraries(test_e906_timer_irq PRIVATE abstractx_core)
 add_test(NAME sim_test_e906_timer_irq COMMAND test_e906_timer_irq)
+add_executable(test_e902_timer_irq test_e906_timer_irq.cpp ${E906_DIR}/src/timer.cpp)
+target_include_directories(test_e902_timer_irq BEFORE PRIVATE ${E906_DIR}/include ${E906_DIR}/include/hal)
+target_compile_definitions(test_e902_timer_irq PRIVATE TARGET_ALLWINNER_E902=1)
+target_compile_options(test_e902_timer_irq PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/e906_shim/fake_mtime.h)
+target_link_libraries(test_e902_timer_irq PRIVATE abstractx_core)
+add_test(NAME sim_test_e902_timer_irq COMMAND test_e902_timer_irq)
 
 # E906 UART driver against a register model of the 8250 and a fake DMAC ([SPEC-E906-HAL-04])
 add_executable(test_e906_uart

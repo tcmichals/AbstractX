@@ -3,6 +3,7 @@
 #include "hal/clic.hpp"
 #include "abstractx/isr_dispatcher.hpp"
 #include "abstractx/trace/event_trace.hpp"
+#include <numeric>
 #include <atomic>
 #include <etl/intrusive_list.h>
 
@@ -13,7 +14,7 @@ extern "C" { volatile uint32_t g_irq_sample_only = 0; }
 namespace hal {
 
 // @impl [SPEC-E906-IRQ-03] targets/allwinner_e906/SPECIFICATION.md
-// T-Head core timer (measured): mtime 0xE000BFF8, mtimecmp 0xE0004000, 24 MHz.
+// T-Head core timer: mtime 0xE000BFF8, mtimecmp 0xE0004000 (measured on the E906, fixed in the E902 manual).
 // Overridable so a host test can compile this file against fake registers ([SPEC-E906-IRQ-03]).
 #ifndef E906_MTIMECMP_BASE
 #define E906_MTIMECMP_BASE 0xE0004000U
@@ -94,7 +95,8 @@ uint64_t Timer::get_time_us() noexcept {
 }
 
 uint64_t Timer::get_time_ns() noexcept {
-    return (get_ticks() * 125ULL) / 3ULL;
+    constexpr uint64_t kGcd = std::gcd(uint64_t{1000}, TICKS_PER_US);
+    return get_ticks() * (1000ULL / kGcd) / (TICKS_PER_US / kGcd);
 }
 
 uint32_t Timer::get_time_ms() noexcept {

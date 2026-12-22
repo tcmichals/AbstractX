@@ -21,7 +21,9 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Atomics**: the compiler calls `__atomic_*`; `src/atomics.c` implements them for 1, 2 and 4 bytes with
   interrupts masked. That is atomic on this single core, never against Linux: memory shared with Linux uses
   plain aligned loads and stores plus fences.
-* **Not used**: the E906's cache, `mcountinhibit` and `mcounteren` CSRs; whether the E902 has them is unknown.
+* **Not used**: `mcountinhibit` and `mcounteren`, which the open E902 core source does not have, and the optional
+  instruction cache (`mhcr` bit 0, off after reset; speed only). There is no data cache. In CLIC mode `mip` reads 0,
+  so startup has nothing to clear.
 * **Method**: `Analysis`
 * **Verified by**: `e902-build-layout`
 * **Implementation Target**: `targets/allwinner_e902/bsp/startup.S`, `targets/allwinner_e902/src/atomics.c`, `targets/allwinner_e902/src/crash.cpp`
@@ -45,6 +47,9 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 ### `[SPEC-E902-IRQ-01]` Interrupt lines
 * **Requirement**: the same T-Head CLIC, dispatcher, core timer and `wfi` idle as the E906
   (`[SPEC-E906-IRQ-01]` to `[SPEC-E906-IRQ-06]`). Nothing is polled; a deadline is served by a timer wake.
+* **Requirement (timer clock)**: `mtime` counts `RISCV_24M_CLK_REG` (`0x07010210`), off after reset and, despite its
+  name, fed by the **26 MHz** crystal. Linux remoteproc must hold it (overlay clock `timer`); without it `mtime`
+  stands still and the first delay never ends. `soc::kTimerMHz` is 26 here, 24 on the T527.
 * **Lines** (A733 user manual table 12-2; none measured on a board):
 
   | Source | GIC | Line | Route |
@@ -59,11 +64,11 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 
   The router is at `0x02056010`; GIC IRQ `g` is bit `(g-32) % 32` and arrives on line `54 + (g-32)/8`.
 * **From the vendor device tree**: UART4 = GIC 38, TWI7 = GIC 50.
-* **Inferred**: the bit order inside a router byte, the CLIC base
-  `0xE0800000`, the timer registers and their 24 MHz rate. `e902_bringup_app` counts every line and prints
-  the core cycles per timer second to check them.
-* **Verified by**: `e902-build-layout`
-* **Implementation Target**: `targets/allwinner_e906/include/hal/soc.hpp`, `targets/allwinner_e906/include/hal/clic.hpp`
+* **From the E902 user manual**: CLIC `0xE0800000` (fixed in hardware), `mtimecmp` `0xE0004000`, `mtime` `0xE000BFF8`.
+* **Inferred**: only the bit order inside a router byte. `e902_bringup_app` counts every line and prints the core
+  cycles per timer second: about 200000 kcycles if the crystal is 26 MHz.
+* **Verified by**: `host-tests` (`sim/test_e906_timer_irq.cpp`, built for both chips), `e902-build-layout`
+* **Implementation Target**: `targets/allwinner_e906/include/hal/soc.hpp`, `targets/allwinner_e906/include/hal/clic.hpp`, `targets/allwinner_e906/include/hal/timer.hpp`
 
 ### `[SPEC-E902-IRQ-02]` Data-ready edge on PM3
 * **Requirement**: PM3 (pin number 387) is an edge interrupt through `hal::gpio_irq` ([SPEC-E906-IRQ-07]); the

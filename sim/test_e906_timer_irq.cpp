@@ -50,6 +50,14 @@ Coro sleeper(uint64_t ticks) {
 } // namespace
 
 int main() {
+    // One second of the crystal: 24 MHz on the T527, 26 MHz on the A733.
+#if defined(TARGET_ALLWINNER_E902)
+    set_now(26'000'000);
+#else
+    set_now(24'000'000);
+#endif
+    assert(hal::Timer::get_time_us() == 1'000'000 && hal::Timer::get_time_ms() == 1000);
+    assert(hal::Timer::get_time_ns() == 1'000'000'000);
     set_now(1000);
     auto a = sleeper(100);   // due at 1100
     auto b = sleeper(5000);  // due at 6000

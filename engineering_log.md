@@ -4498,3 +4498,16 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
 *   **Not checked**: any board. The A5E runs the same changed timer, I2C and UART code and needs a retest.
 *   **`py_test_studio_gui_clicks` timeouts**: it hangs while the desktop is locked, because the window waits for a
     screen refresh that never comes. The test now runs without vsync.
+
+## [2026-12-22] - E902 timer clock: off after reset, and 26 MHz
+
+*   **Found by reading the sources, not the board**: `mtime` on the A733 counts `RISCV_24M_CLK_REG`, which is off
+    after reset. Only the vendor BL31 turned it on, with the `scp.fex` our image leaves out. The first
+    `delay_us()` would never have ended. Linux remoteproc now holds it (overlay clock `timer`).
+*   **Its source is the 26 MHz crystal**, not 24 MHz: every timeout and rate would have been 8 % off.
+    `soc::kTimerMHz` is 26 on the A733 and 24 on the T527 (measured there).
+*   **Lesson**: a list of "inferred" facts is a list of things to look up. The A733 manual, the E902 manual and
+    core source, and the vendor firmware answered all but one. An older note said this clock was not needed;
+    the firmware behind it never used `mtime`.
+*   `SpiBus::init()` now reports an interrupt that could not be attached.
+*   **Not checked**: any board. `e902_bringup_app` must print about 200000 kcycles per second.

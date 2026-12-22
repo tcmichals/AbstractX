@@ -3,15 +3,16 @@
 #include <stdint.h>
 #include <coroutine>
 #include <etl/intrusive_links.h>
+#include "hal/soc.hpp"
 
 namespace hal {
 
 class Timer {
 public:
-    // Allwinner Architectural Counter frequency is 24 MHz (24 ticks per microsecond)
-    static constexpr uint64_t CLOCK_FREQ_HZ = 24'000'000ULL;
-    static constexpr uint64_t TICKS_PER_US   = 24ULL;
-    static constexpr uint64_t TICKS_PER_MS   = 24'000ULL;
+    // mtime counts the crystal: 24 MHz on the T527, 26 MHz on the A733
+    static constexpr uint64_t TICKS_PER_US   = soc::kTimerMHz;
+    static constexpr uint64_t TICKS_PER_MS   = TICKS_PER_US * 1'000ULL;
+    static constexpr uint64_t CLOCK_FREQ_HZ  = TICKS_PER_US * 1'000'000ULL;
 
     static void init() noexcept;
 

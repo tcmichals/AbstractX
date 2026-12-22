@@ -19,7 +19,7 @@ public:
     bool init_channel(const hal::AutoChannelConfig& ch) noexcept override {
         if (ch.bus_type == hal::BusType::I2c) return i2c_.init(ch.bus_speed_hz);
         if (ch.bus_type != hal::BusType::Spi || ch.bus_index > 2) return false;
-        bus(ch.bus_index).init();
+        if (!bus(ch.bus_index).init()) return false;
         if (ch.trigger_mode != hal::TriggerMode::GpioEdge) return true;
         armed_ = ::hal::gpio_irq::arm(ch.trigger_pin, ch.trigger_rising, &E902IoBackend::on_edge, this);
         pin_ = ch.trigger_pin;

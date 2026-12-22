@@ -32,7 +32,7 @@ public:
     constexpr SpiBus(uintptr_t base, bool gpio_cs, uint32_t gic, uint32_t line, const char* name) noexcept
         : base_(base), gpio_cs_(gpio_cs), gic_(gic), line_(line), name_(name) {}
 
-    void init() noexcept;                 // once; later calls do nothing
+    bool init() noexcept;                 // once; false: its interrupt could not be attached
     bool busy() const noexcept { return busy_; }
     // Runs one phase, CS asserted before it and released after it when `last`. False: bus busy.
     bool start(const Phase& p, bool last, Done done) noexcept;

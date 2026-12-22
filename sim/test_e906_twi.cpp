@@ -40,7 +40,7 @@ int g_attached = 0;
 
 namespace hal {
 uint64_t Timer::get_ticks() noexcept { return g_ticks; }
-uint64_t Timer::get_time_ns() noexcept { return g_ticks * 1000ULL / 24ULL; }
+uint64_t Timer::get_time_ns() noexcept { return g_ticks * 1000ULL / TICKS_PER_US; }
 void Timer::arm_wake(uint64_t t) noexcept { g_wake = t; }
 void Timer::delay_us(uint32_t us) noexcept { g_ticks += us * TICKS_PER_US; }
 void Ccu::enable_module(BusModule) noexcept {}
@@ -93,7 +93,7 @@ struct Slave {
 
 // Called by the driver while it waits: perform one bus step for the command in CNTR.
 void bus_step(uint64_t) noexcept {
-    g_ticks += 24 * 100;  // 100 us per step
+    g_ticks += ::hal::Timer::TICKS_PER_US * 100;  // 100 us per step
     uint32_t c = regs[kCntr];
     if (c & kMStp) {  // STOP finishes
         regs[kCntr] = c & ~kMStp;
@@ -229,10 +229,10 @@ int main() {
         const uint64_t t0 = g_ticks;
         auto task = async_read(dut, s.dev, 6, got, res, 5'000);
         task.resume();
-        CHECK(g_wake == t0 + 5'000ULL * 24ULL);
+        CHECK(g_wake == t0 + 5'000ULL * ::hal::Timer::TICKS_PER_US);
         g_wake = 0;                           // another deadline used the shared alarm
         dut.poll_timeout();
-        CHECK(g_wake == t0 + 5'000ULL * 24ULL);
+        CHECK(g_wake == t0 + 5'000ULL * ::hal::Timer::TICKS_PER_US);
         pump(res, 100);
         CHECK(res.status == I2cStatus::Ok && got == 0x5A && res.msgs_done == 2);
         CHECK(!dut.is_busy());
