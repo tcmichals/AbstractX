@@ -164,6 +164,7 @@ void platform_init() noexcept {
 // Core 1 has no network stack (Core 0 runs Wi-Fi); this is the per-step driver poll.
 void platform_poll_network() noexcept {
     poll_pico_i2c_timeouts();   // async I2C deadlines ([SPEC-PICO-HAL-01])
+    g_pico_uart.poll_deadline();  // UART read deadline ([SPEC-PICO-HAL-05])
 }
 
 void platform_launch_processing_domain(void (*entry)()) noexcept {

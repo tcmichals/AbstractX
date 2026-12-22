@@ -2,10 +2,10 @@
  * Copyright (C) 2026 Tim Michals
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * AbstractX Raspberry Pi Pico 2 W (RP2350): I/O processor back end (Core 0).
+ * AbstractX Raspberry Pi Pico 2 W (RP2350): I/O processor back end, on the application's core.
  * The shared IoEngine ([SPEC-ARCH-13]) decodes TLPs; this file maps its transfers onto the
- * shared PicoSpi DMA request queue and PicoI2c, its triggers onto GPIO edge interrupts, and its host
- * notification onto the SIO FIFO doorbell to Core 1.
+ * shared PicoSpi DMA request queue and PicoI2c, its triggers onto GPIO edge interrupts, with no
+ * doorbell: the dispatcher runs on the same core ([SPEC-PICO-CORE-01]).
  */
 
 #include "abstractx/hal/io_engine.hpp"
@@ -215,7 +215,7 @@ private:
         return nullptr;
     }
 
-    // GPIO interrupt context on Core 0: only starts the transfer, never resumes.
+    // GPIO interrupt context: only starts the transfer, never resumes.
     static void on_gpio_edge(uint32_t pin, void* ctx) {
         auto* self = static_cast<PicoIoBackend*>(ctx);
         if (self && self->engine_) self->engine_->on_trigger(pin, self->now_ns());

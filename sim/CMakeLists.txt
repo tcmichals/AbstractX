@@ -227,6 +227,13 @@ target_include_directories(test_pico_frame_ring PRIVATE ${PICO_DIR}/include)
 target_link_libraries(test_pico_frame_ring PRIVATE Threads::Threads)
 add_test(NAME sim_test_pico_frame_ring COMMAND test_pico_frame_ring)
 
+# Pico 2 W UART0 driver against a PL011 / pico-sdk model: receive ring ([SPEC-PICO-HAL-05])
+add_executable(test_pico_uart_rx test_pico_uart_rx.cpp ${PICO_DIR}/src/hal_uart.cpp)
+target_include_directories(test_pico_uart_rx BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/pico_shim ${PICO_DIR}/include)
+target_compile_definitions(test_pico_uart_rx PRIVATE PICO_ON_DEVICE=1)
+target_link_libraries(test_pico_uart_rx PRIVATE abstractx_core abstractx_drivers)
+add_test(NAME sim_test_pico_uart_rx COMMAND test_pico_uart_rx)
+
 # Zynq-7000 UIO Bridge & Target IoProcessor data plane test ([SPEC-ZYNQ-01..03])
 if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test_zynq_target.cpp)
     set(ZYNQ_DIR ${PROJECT_SOURCE_DIR}/targets/zynq7000)

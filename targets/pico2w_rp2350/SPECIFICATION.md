@@ -55,7 +55,7 @@ The Pico 2 W HAL assigns hardware peripherals to the following GPIO pins:
 | | `SPI1_TX` (MOSI) | **GP11** (Pin 15) | Master Out Slave In |
 | | `SPI1_RX` (MISO) | **GP12** (Pin 16) | Master In Slave Out |
 | | `SPI1_CS_N` | **GP13** (Pin 17) | Active-Low Hardware Chip Select |
-| **IMU Interrupt** | `IMU_DRDY` | **GP20** (Pin 26) / **Pin 3** | Data-Ready Rising Edge Interrupt from IMU |
+| **IMU Interrupt** | `IMU_DRDY` | **GP20** (Pin 26) | Data-Ready Rising Edge Interrupt from IMU |
 | **I2C0 (Sensor Bus)**| `I2C0_SDA` | **GP4** (Pin 6) | I2C Serial Data (Barometer / Magnetometer) |
 | | `I2C0_SCL` | **GP5** (Pin 7) | I2C Serial Clock (400 kHz Fast Mode) |
 | **UART0 (GPS Bus)**| `UART0_TX` | **GP0** (Pin 1) | Transmits configuration commands to GPS |
@@ -164,8 +164,7 @@ When implementing HAL drivers under `targets/pico2w_rp2350/src/`, AI agents must
   1. Captures monotonic nanoseconds: `uint64_t ts_ns = time_us_64() * 1000ULL;`
   2. Constructs a 64-byte `ASP_CHANNEL_GPIO_BRIDGE` event TLP (`Tlp64::make_gpio_event(pin, level, edge, ts_ns)`).
   3. Pushes into `ingress_rx_ring`.
-  4. Rings SIO FIFO doorbell: `sio_hw->fifo_wr = 0x01;` to wake Core 1.
-  5. Zero polling / zero coroutine calls in top-half ISR!
+  4. Zero polling / zero coroutine calls in top-half ISR!
 
 ### 3.4 UART Streaming (`hal_uart.cpp`)
 * **Header**: `#include "hardware/uart.h"`
@@ -177,6 +176,9 @@ When implementing HAL drivers under `targets/pico2w_rp2350/src/`, AI agents must
   uart_set_hw_flow(uart0, false, false);
   uart_set_format(uart0, 8, 1, UART_PARITY_NONE);
   ```
+* **Receive interrupt, ring, end of frame and errors**: `[SPEC-PICO-HAL-05]`. The SDK's
+  `uart_set_irqs_enabled()` is not used: each call rewrites the whole `UARTIMSC` and the receive
+  FIFO trigger level.
 
 ### 3.5 Monotonic Hardware Timer (`hal_timer.cpp`)
 * **Header**: `#include "hardware/timer.h"`
@@ -187,21 +189,21 @@ When implementing HAL drivers under `targets/pico2w_rp2350/src/`, AI agents must
   }
   ```
 
-### 3.6 Inter-Core Multicore Launch & SIO Doorbell
+### 3.6 Inter-Core Multicore Launch & Wake
 * **Headers**: `#include "pico/multicore.h"` and `#include "hardware/sync.h"`
 * **Launching Core 1**:
   ```c
   multicore_launch_core1(core1_coroutine_entry);
   ```
-* **Signaling Inter-Core Doorbell**:
-  ```c
-  sio_hw->fifo_wr = 0x01; // Non-blocking hardware SIO FIFO write
-  ```
+* **Signaling the other core**: `__sev()` ends its `wfe` (`[SPEC-PICO-CORE-01]`). The SIO FIFO is not used
+  as a doorbell: drivers, their interrupts and the dispatcher run on the same core.
 
 ### [SPEC-PICO-TRACE-01] Zero-Copy Trace & Telemetry over UDP
-The Pico side of `[SPEC-TRACE-07]` (`docs/DESIGN_SPECIFICATION.md`): the trace
-packet buffer **is** the lwIP pbuf that gets transmitted, so no memcpy happens
-between the trace engine and the Wi-Fi driver.
+The Pico side of `[SPEC-TRACE-07]` (`docs/DESIGN_SPECIFICATION.md`): no memcpy happens
+between the trace engine and lwIP. **The firmware uses the frame ring of `[SPEC-PICO-CORE-01]`**: the
+tracer fills a static ring slot on Core 1 and Core 0 sends that slot as a `PBUF_REF` pbuf. The
+acquire / commit rules below are for `PicoUdpTraceTransport` (`PBUF_POOL`), the single-core
+alternative where the trace packet buffer is itself the pbuf.
 * **Goal**: zero memory copies between the trace engine and the lwIP UDP network stack on Pico 2 W.
 * **acquire**: `pbuf_alloc(PBUF_TRANSPORT, max_bytes, PBUF_POOL)` from the static
   `memp` pool. `PBUF_POOL_BUFSIZE` (lwIP default ≈ `TCP_MSS` + headers ≈ 1.5 KB
@@ -210,10 +212,11 @@ between the trace engine and the Wi-Fi driver.
   otherwise treat as acquire failure). Returns `p->payload` as the span.
 * **commit**: `pbuf_realloc(p, used)`, `udp_sendto(pcb, p, &dest, 9870)`, `pbuf_free(p)`.
   lwIP holds its own reference until the frame leaves the CYW43 driver.
-* **Not allowed**: `PBUF_RAM` (lwIP heap, `MEM_SIZE`) and `PBUF_REF` over a
-  static trace buffer (the buffer could be reused while a frame is still queued
-  for ARP or the driver). The current `platform_send_telemetry()` uses
-  `PBUF_RAM` + `memcpy` and must be replaced.
+* **Not allowed**: `PBUF_RAM` (lwIP heap, `MEM_SIZE`), and `PBUF_REF` over a buffer that is reused
+  before `udp_sendto()` has returned. `PBUF_REF` over a frame-ring slot is allowed and is what
+  `drain_ring()` in `hal_platform.cpp` does: the slot is released only after `udp_sendto()` returns,
+  and lwIP copies `PBUF_REF` data it has to queue. `platform_send_telemetry()` pushes into a frame
+  ring; it no longer uses `PBUF_RAM`.
 * **Pool sizing**: `PBUF_POOL_SIZE` (24 today) is shared with RX; reserve at
   least 2 for trace so a full pool drops trace, not network RX. Trace never
   blocks: on acquire failure events are counted as discarded.
@@ -221,8 +224,8 @@ between the trace engine and the Wi-Fi driver.
   `cyw43_arch_poll()` (`pico_cyw43_arch_lwip_poll` is not thread-safe). Since 2026-11-03 trace
   frames are produced on Core 1 into a frame ring and sent by Core 0 (`[SPEC-PICO-CORE-01]`);
   `PicoUdpTraceTransport` is kept for a single-core build and its host test.
-* **Static Pool Elision**: When `platform_trace_transport()` provides this native
-  zero-copy transport, `ABSTRACTX_STATIC_TRACE_PACKETS = 0` elides the fallback
+* **Static Pool Elision**: `platform_trace_transport()` provides a zero-copy
+  transport (the frame ring), so `ABSTRACTX_STATIC_TRACE_PACKETS = 0` elides the fallback
   static trace pool on Pico 2 W (`[SPEC-TRACE-07]`).
 * **Refines**: `[SPEC-TRACE-07]`
 * **Method**: `Test`
@@ -282,8 +285,9 @@ The Pico side of `[SPEC-HAL-01]` (`docs/DESIGN_SPECIFICATION.md`).
   run. Before, the start returned with the driver marked busy and nothing ever completed it.
 * **Not yet covered**: not run on hardware.
 * **Refines**: `[SPEC-HAL-01]`, `[SPEC-HAL-02]`
-* **Method**: `Inspection` (cross-build only; no Pico host test harness or board run yet)
-* **Verified by**: `memory-footprint` (Pico cross-build `cmake --build build_pico2w`), `board-bringup` (not run)
+* **Method**: `Inspection` (SPI, I2C, timer: cross-build only, no board run yet), `Test` (UART send queue)
+* **Verified by**: `memory-footprint` (Pico cross-build `cmake --build build_pico2w`), `host-tests`
+  (`sim/test_pico_uart_rx.cpp`: UART send queue), `board-bringup` (not run)
 * **Implementation Target**: `targets/pico2w_rp2350/src/hal_spi.cpp`, `targets/pico2w_rp2350/src/hal_i2c.cpp`, `targets/pico2w_rp2350/include/abstractx_pico.hpp`
 
 ---
@@ -296,8 +300,8 @@ The Pico side of `[SPEC-HAL-01]` (`docs/DESIGN_SPECIFICATION.md`).
   callback for DRDY, so either DRDY or every `PicoGpio` pin interrupt was silently lost. The back
   end also used GP13 for every channel whatever its `cs_pin` said.
 * **Requirement**: a `GpioEdge` channel arms its pin through `hal::get_gpio().configure_interrupt()`
-  (`PicoGpio`'s per-pin table, the only SDK callback). The handler runs on Core 0, stamps the edge
-  with `now_ns()` and calls `IoEngine::on_trigger`; it never resumes a coroutine.
+  (`PicoGpio`'s per-pin table, the only SDK callback). The handler runs on the core that armed the pin
+  (Core 1 with Wi-Fi on, `[SPEC-PICO-CORE-01]`; Core 0 with Wi-Fi off, `[SPEC-PICO-CFG-01]`), stamps the edge with `now_ns()` and calls `IoEngine::on_trigger`; it never resumes a coroutine.
 * **Requirement**: `PicoSpi` drives one chip select (GP13, `cs_pin` 0). A SPI channel with another
   `cs_pin` is refused by `init_channel` instead of reading the wrong device.
 * **Requirement** (2026-11-03): there is exactly one `PicoSpi` for SPI1 (`hal::get_pico_spi()`,
@@ -341,6 +345,53 @@ The Pico side of `[SPEC-HAL-01]` (`docs/DESIGN_SPECIFICATION.md`).
   Any other number returns `nullptr`. UART1 (GP8/GP9) is the stdio console ([SPEC-PICO-HAL-03]), not a port.
 * **Verified by**: `memory-footprint` (the Pico build links), `hw-sw-register-parity`
 * **Implementation Target**: `targets/pico2w_rp2350/include/hal/ports.hpp`, `targets/pico2w_rp2350/src/hal_platform.cpp`
+
+### [SPEC-PICO-HAL-05] UART0 Receive Ring, Filled by the Receive Interrupt
+The Pico side of `[SPEC-HAL-10]`.
+* **Why (2026-12-22)**: `PicoUart` had no `rx_ring()`, so `read_async()` answered `NotSupported`, and
+  `UbloxGps` (`[SPEC-GPS-02]`), which reads through the ring, got no bytes on this target.
+* **Requirement (ring)**: `rx_ring()` returns the driver's `UartRxRing<64, 8>` (512 bytes, the size of the
+  polled queue it replaces). `UART0_IRQ` copies the FIFO into it and calls `produced_from_isr()`. No DMA:
+  one interrupt per 7 bytes at 115200 baud is about 1650 per second.
+* **Requirement (interrupts)**: unmasked are the receive level (`RXIM`, trigger 1/4 = 8 of 32 bytes), the
+  receive time-out (`RTIM`: FIFO not empty and nothing received for 32 bit periods, 0.28 ms at 115200,
+  3.3 ms at 9600) and the overrun (`OEIM`). The transmit path changes only `TXIM`.
+* **Requirement (end of frame)**: only the time-out ends a frame. The time-out needs a byte in the FIFO, so
+  the level interrupt takes 7 bytes (trigger - 1) and always leaves at least one; if it emptied the
+  FIFO, a frame whose last byte it took would never get its end of frame and a reader waiting for more
+  bytes would hang. If the FIFO is still at the trigger, the interrupt is still pending and runs again.
+  The time-out clears `RTIC` first, then takes at most 32 bytes and passes `end_of_frame`; bytes that
+  arrive meanwhile raise their own interrupt. No interrupt loops without a bound.
+* **Requirement (line errors)**: framing, parity and break come from the status bits read with each byte
+  (`UARTDR`); a break counts as a break only, not also as framing or parity. The byte stays in the ring, as
+  on the E906. An overrun is counted from `UARTRIS.OERIS` (then cleared), once per event, not from
+  `UARTDR.OE`, which the hardware reports only with a later byte. The hardware does not say how many bytes
+  an overrun lost. Errors are flagged before the bytes, so the view that has the bytes has the flag.
+* **Requirement (one consumer)**: until a coroutine reads the ring, `read_byte()` / `read()` take bytes
+  from it (under `InterruptGuard`, at most 64 bytes per lock). After the first accepted `read_async()`
+  (`claimed()`) they return nothing. A full ring overwrites the oldest bytes and counts them
+  (`rx_stats().dropped_bytes`, `rx_dropped()`); the polled queue used to drop the newest.
+* **Requirement (core)**: `init()` enables `UART0_IRQ` on the core that calls it. The reader, the polled
+  calls and `init()` run on that same core: Core 1 with Wi-Fi on (`[SPEC-PICO-CORE-01]`), Core 0 with
+  Wi-Fi off.
+* **Requirement (init again)**: `init()` disables `UART0_IRQ` while it resets the UART. It discards unread
+  bytes if no coroutine reads the ring; it never resets the ring, so a read that is waiting survives a
+  baud change.
+* **Requirement (read deadline)**: the ring's deadline hook stores the deadline and sets one SDK alarm that
+  only wakes a `wfe` idle (it runs on the alarm pool's core, Core 0). `platform_poll_network()` (every
+  `step()`) calls `poll_deadline()`, which pends `UART0_IRQ` once the time has passed, and the handler calls
+  `deadline_from_isr()`: interrupt context, as `post_from_isr()` requires (`[SPEC-ARCH-16]`), and never at
+  the same time as the receive path. With no SDK alarm free, the deadline ends the read at the first
+  `step()` after it.
+* **Not yet covered**: not run on hardware; no receive DMA; `set_baud_rate()` is still the base class
+  default, which changes nothing (use `init()`).
+* **Refines**: `[SPEC-HAL-10]`
+* **Method**: `Test`
+* **Verified by**: `host-tests` (`sim/test_pico_uart_rx.cpp`: the real `hal_uart.cpp` against a PL011 and SDK
+  model, `sim/pico_shim/`), `boundary-race-review`, `memory-footprint` (Pico cross-build),
+  `board-bringup` (not run)
+* **Implementation Target**: `targets/pico2w_rp2350/include/abstractx_pico.hpp`,
+  `targets/pico2w_rp2350/src/hal_uart.cpp`, `targets/pico2w_rp2350/src/hal_platform.cpp`
 
 ### [SPEC-PICO-NET-01] Non-Blocking Wi-Fi Join with Retry; LED Shows Link State
 * **Why**: until 2026-11-03 `platform_init()` made one blocking 15 s
@@ -450,20 +501,20 @@ The Pico side of `[SPEC-HAL-01]` (`docs/DESIGN_SPECIFICATION.md`).
   (`board-bringup`) of a Wi-Fi-off image.
 
 ### 4.1 IMU Auto-Sample Pipeline
-1. **ICM-42688-P asserts `DRDY` (GP20 / Pin 3)**:
-   - Hardware triggers GPIO interrupt on Core 0.
-   - Core 0 ISR latches `uint64_t timestamp_ns = hal::get_timer().get_time_ns()`.
-2. **Core 0 Triggers Full-Duplex DMA Burst**:
+Every step runs on the application's core: Core 1 with Wi-Fi on (`[SPEC-PICO-CORE-01]`), Core 0 with Wi-Fi off.
+1. **ICM-42688-P asserts `DRDY` (GP20 / Pin 26)**:
+   - Hardware triggers the GPIO interrupt.
+   - The ISR latches `uint64_t timestamp_ns = hal::get_timer().get_time_ns()`.
+2. **The ISR Triggers the Full-Duplex DMA Burst**:
    - Asserts CS (`GP13 = 0`).
    - Starts simultaneous 15-byte SPI1 TX/RX DMA burst (`TEMP_DATA1` through `GYRO_DATA_Z0`).
 3. **DMA Completion ISR**:
    - De-asserts CS (`GP13 = 1`).
    - Formats a 64-byte `DMA_Stream` TLP (`Channel = 0x02`, `Tag = 0x01`, latched `timestamp_ns`, 15-byte payload).
    - Enqueues into `g_sensor_ring.push_from_isr(tlp)`.
-   - Writes to SIO FIFO (`sio_hw->fifo_wr = 1`) to awaken Core 1.
-4. **Core 1 Awakening & Coroutine Execution**:
-   - SIO FIFO interrupt awakens Core 1 from `__wfe()`.
-   - Core 1 pops the TLP from `g_sensor_ring`, matches the awaiting coroutine, and resumes `imu_task`.
+4. **Coroutine Execution**:
+   - The interrupt itself ends the core's `wfe`; there is no SIO FIFO doorbell.
+   - `abstractx::step()` pops the TLP from `g_sensor_ring`, matches the awaiting coroutine, and resumes `imu_task`.
 
 ---
 

@@ -4626,3 +4626,18 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
 
 ### Not checked
 * Nothing ran on a board. The 200 ms and 1 s values are choices.
+
+## [2026-12-22] - Pico 2 W: UART0 receive ring, so the GPS is read
+
+### What was done
+* `[SPEC-PICO-HAL-05]`: `PicoUart::rx_ring()`, a 512-byte ring filled by `UART0_IRQ`. Before,
+  `read_async()` answered NotSupported and `UbloxGps` got no bytes on the Pico.
+* Hardware fact: the PL011 receive time-out needs a byte in the FIFO. The level interrupt therefore
+  takes 7 of 8 bytes; emptying the FIFO would lose the end of a frame at some lengths.
+* The transmit path changes only `TXIM`; the SDK call used before rewrote the whole interrupt mask.
+* Test `sim/test_pico_uart_rx.cpp` on a PL011 / SDK model (`sim/pico_shim`); fails on the old driver.
+
+### Not checked
+* No board run: interrupt timing, load and a real GPS are open.
+* Suspected, not changed: `PicoI2c::poll_timeout()` completes from thread context through the
+  `_from_isr` path. `set_baud_rate()` on the Pico returns success and changes nothing.

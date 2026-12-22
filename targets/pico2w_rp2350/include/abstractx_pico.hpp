@@ -56,11 +56,12 @@ private:
 using PicoPioDualSpi = PicoSpi; // Compatibility alias
 
 // ----------------------------------------------------------------------------
-// PicoUart: Non-blocking Interrupt-Driven UART0
+// PicoUart: Non-blocking Interrupt-Driven UART0, receive into a ring ([SPEC-PICO-HAL-05])
 // ----------------------------------------------------------------------------
+// @impl [SPEC-PICO-HAL-05] targets/pico2w_rp2350/SPECIFICATION.md
 class PicoUart : public IUart {
 public:
-    PicoUart() = default;
+    PicoUart() noexcept { ring_.set_deadline_hook(&PicoUart::arm_deadline, this); }
 
     void init(uint32_t baudrate) override;
     void write_byte(uint8_t ch) override;
@@ -70,12 +71,13 @@ public:
     bool read_byte(uint8_t& ch) override;
     size_t read(std::span<uint8_t> buffer) override;
     void flush() override {}
+    UartRxRingBase* rx_ring() noexcept override { return &ring_; }
 
-    void on_rx_byte_from_isr(uint8_t ch) noexcept;
-    void on_tx_ready_from_isr() noexcept;
+    void on_irq_from_isr() noexcept;   // UART0_IRQ
+    void poll_deadline() noexcept;     // read deadline; reader's core, called by platform_poll_network()
 
     uint32_t tx_dropped() const noexcept { return tx_dropped_.load(std::memory_order_relaxed); }
-    uint32_t rx_dropped() const noexcept { return rx_dropped_.load(std::memory_order_relaxed); }
+    uint32_t rx_dropped() const noexcept { return ring_.stats().dropped_bytes; }   // reader's core only
 
 protected:
     // [SPEC-PICO-HAL-01] UART send queue: completes with the bytes taken, QueueFull if not all fit.
@@ -89,9 +91,20 @@ protected:
     }
 
 private:
-    abstractx::MpscRingBuffer<uint8_t, 512> rx_queue_{};
+    static void arm_deadline(void* ctx, uint32_t timeout_us, uint32_t token) noexcept;
+    void receive_from_isr(size_t max_bytes, bool end_of_frame) noexcept;
+    void on_tx_ready_from_isr() noexcept;
+
+    // shared: UART0_IRQ produces, one reader on the same core consumes; UartRxRingBase atomics
+    UartRxRing<64, 8> ring_{};
+    uint32_t rx_wr_{0};                       // shared: UART0_IRQ only; bytes written to ring_ since start
+    std::atomic<uint32_t> deadline_token_{0}; // shared: reader arms, UART0_IRQ reads; atomic
+    std::atomic<bool> deadline_due_{false};   // shared: poll_deadline sets, UART0_IRQ takes; atomic
+    uint64_t deadline_us_{0};                 // reader's thread context only, as the next two
+    bool     deadline_armed_{false};
+    int32_t  deadline_alarm_{0};              // SDK alarm id that wakes a wfe idle
+
     abstractx::MpscRingBuffer<uint8_t, 512> tx_queue_{};
-    std::atomic<uint32_t> rx_dropped_{0};   // shared: the RX interrupt increments, any thread reads; atomic
     std::atomic<uint32_t> tx_dropped_{0};   // shared: any writer increments, any thread reads; atomic
     bool queue_byte(uint8_t ch) noexcept;   // false: FIFO and queue full, byte dropped and counted
 };
