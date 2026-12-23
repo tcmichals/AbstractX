@@ -337,7 +337,7 @@ sequenceDiagram
 > **Zero Polling & Zero Busy-Wait Invariant**:
 > Every hardware peripheral in AbstractX (`hal_spi`, `hal_uart`, `hal_timer`, `hal_pio`, `hal_mailbox`) **MUST be 100% ISR-driven or DMA-based**.
 >
-> 1. **SPI**: High-speed transfers must use hardware DMA channels (e.g. Sunxi DMAC DRQ 22 on Allwinner E906, RP2350 DMA with `spi_get_dreq` on Pico 2). Manual byte-by-byte FIFO polling loops (`while (!(SPI_ISR & TC))`) are **strictly prohibited**.
+> 1. **SPI**: A transfer larger than the hardware FIFO uses DMA (e.g. Sunxi DMAC DRQ 22 on Allwinner E906, RP2350 DMA with `spi_get_dreq` on Pico 2); one that fits uses the FIFO and one completion interrupt ([SPEC-E906-HAL-01]). Manual byte-by-byte FIFO polling loops (`while (!(SPI_ISR & TC))`) are **strictly prohibited**.
 > 2. **UART**: Serial transmission and reception must be completely non-blocking. Transmit uses TX FIFO empty interrupts or DMA TX; receive uses circular DMA or Receiver Timeout (RTO) interrupts (`IIR == 0x0C`) draining into lock-free SPSC rings. Busy loops (`while (!(UART_LSR & TX_EMPTY))`) are **strictly prohibited**.
 > 3. **Timer & Delays**: Waiting must be asynchronous (`co_await timer.sleep_ms_async(...)`) using hardware timer interrupts (`MTIP` / alarms) to resume coroutines. Spinning loops (`while ((now - start) < delay) { asm("nop"); }`) are **strictly prohibited**.
 > 4. **CPU Idle State**: When no coroutines are ready and no I/O is pending, the CPU core **must execute low-power wait-for-interrupt/event instructions** (`wfi` on RISC-V XuanTie E906, `__wfe()` on ARM Cortex-M33 RP2350), never an active spinning loop.

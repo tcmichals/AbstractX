@@ -705,7 +705,8 @@ and by `testFreeRTOS` (cubie-a5e, 2026-10-20). Numbers not in this table are not
 * **Requirement (the rule, decided 2026-10-22)**: **a transfer larger than the peripheral's hardware
   FIFO uses DMA; a transfer that fits the FIFO uses the FIFO and one completion interrupt.** One
   driver per bus applies the rule per transfer (per segment), so device drivers (IMU, flash, GPS)
-  never choose. FIFO sizes (T527 manual V0.94): SPI0/SPI2 64 B TX + 64 B RX (§8.16.1); UART1-7
+  never choose. FIFO sizes (T527 manual V0.94): SPI0/SPI2 64 B TX + 64 B RX (§8.16.1;
+  `SPI_FSR` counts up to 192 B received, FIFO plus read buffer, §8.16.6.6); UART1-7
   128 B, UART0 / S_UART 64 B (§8.19.1); TWI driver mode: send/receive FIFO (§8.14, depth to be
   read from the manual). A UART receive stream counts as larger than the FIFO when more than a
   FIFO of data can arrive before the reader takes it, which is always the case for continuous

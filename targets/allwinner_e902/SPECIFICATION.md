@@ -116,6 +116,10 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Register layout**: checked against the A733 user manual, 18.8. On a Cubie A7Z (2026-12-23) both
   ports completed every single-lane and dual-read transfer for 230 s; no device has answered with valid data yet.
 * **Verified by**: `host-tests`
+* **Buffer sizes** (A733 user manual V1.00, 18.8.1 and `SPI_FSR`): transmit 64-byte FIFO plus a 4-byte buffer; receive
+  64-byte FIFO plus a 128-byte buffer, so up to 192 received bytes can wait. The driver uses 64 both ways: a
+  single-lane read also sends 64 fill bytes. A dual read sends nothing, so it could use bursts of up to 192 bytes
+  (one interrupt per three TLPs from the FPGA); not implemented, not tried on a board.
 * **No DMA, on purpose**: the IMU burst (15 bytes) and one TLP (64 bytes) fit the FIFO, so DMA saves little. For longer
   transfers it is not implemented (at 10 MHz one interrupt per 64 bytes is one per 51 us single, 26 us dual).
 * **Implementation Target**: `targets/allwinner_e902/src/spi.cpp`
