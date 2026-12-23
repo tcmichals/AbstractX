@@ -18,6 +18,7 @@ public:
     using Done = etl::delegate<void(Status)>;
     static constexpr size_t   kFifo = 64;
     static constexpr uint32_t kTimeoutUs = 5'000;
+    static constexpr uint32_t kResetUs = 20;      // a reset takes a few clocks of the 10 MHz module clock
 
     struct Phase {
         const uint8_t* tx{nullptr};
@@ -42,9 +43,11 @@ public:
     void select(bool active) noexcept;
 
 private:
+    bool setup() noexcept;                // soft reset, then the registers; false: the reset did not end
     void burst() noexcept;
     void finish(Status st) noexcept;
-    void reset_fifos() noexcept;
+    bool reset_fifos() noexcept;
+    bool wait_clear(uint32_t reg, uint32_t bits) noexcept;
 
     uintptr_t base_;
     bool      gpio_cs_;

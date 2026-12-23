@@ -39,6 +39,11 @@ struct Model {
     std::vector<Burst> bursts;
     uint8_t next = 0;      // device answers 0, 1, 2 ...
     bool dead = false;     // never finishes a burst
+    bool xch = false;      // burst running: TCR and the counters cannot be written
+    int fifo_reset = 0;    // reads of FCR until its reset bits clear
+    int soft_reset = 0;    // the same for GCR
+    bool stuck_reset = false;
+    size_t lost = 0;       // bytes written during a FIFO reset
     bool ext_cs = false;   // CS is PB4
 };
 
@@ -69,7 +74,7 @@ void exchange(Model& m) {
     if (dual) assert(mtc == 0 || mtc == mbc);            // half duplex
     const bool cs = m.ext_cs ? (g_pb & (1U << 4)) == 0 : (tcr & (1U << 7)) == 0;
     m.bursts.push_back({{m.txf.begin(), m.txf.end()}, (tcr & (1U << 8)) ? 0U : mbc, dual, cs, static_cast<uint8_t>(tcr & 3U)});
-    if (m.dead) return;
+    if (m.dead) { m.xch = true; return; }
     m.txf.clear();
     if (!(tcr & (1U << 8))) {
         for (uint32_t i = 0; i < mbc; ++i) m.rxf.push_back(m.next++);
@@ -107,10 +112,12 @@ SpiResult run(F f) {
     pump();
     if (!done) {                                  // no interrupt came: only the deadline can end it
         assert(g_wake != ~0ULL);                  // and the idle core has a wake armed for it
-        ::hal::spi_deadlines();
-        pump();
-        assert(!done);                            // not before its time
-        g_ticks = g_wake;
+        if (g_ticks < g_wake) {
+            ::hal::spi_deadlines();
+            pump();
+            assert(!done);                        // not before its time
+            g_ticks = g_wake;
+        }
         ::hal::spi_deadlines();
         pump();
     }
@@ -133,6 +140,16 @@ uint32_t rd32(uintptr_t a) noexcept {
     uint32_t off = 0;
     Model& m = model(a, off);
     if (off == 0x1C) return static_cast<uint32_t>(m.rxf.size());
+    if (off == 0x18) {
+        if (m.stuck_reset) g_ticks += 100;                // time passes while the driver polls
+        else if (m.fifo_reset > 0) --m.fifo_reset;
+        return m.fifo_reset > 0 ? (1U << 31) | (1U << 15) : 0U;
+    }
+    if (off == 0x04) {
+        if (m.soft_reset > 0) --m.soft_reset;
+        return m.r[off] | (m.soft_reset > 0 ? 1U << 31 : 0U);
+    }
+    if (off == 0x08) return m.r[off] | (m.xch ? 1U << 31 : 0U);
     return m.r[off];
 }
 void wr32(uintptr_t a, uint32_t v) noexcept {
@@ -146,8 +163,21 @@ void wr32(uintptr_t a, uint32_t v) noexcept {
     Model& m = model(a, off);
     switch (off) {
     case 0x14: m.r[off] &= ~v; break;                     // W1C
-    case 0x18: if (v >> 31) m.txf.clear(); if (v & (1U << 15)) m.rxf.clear(); break;
+    case 0x04:
+        if (v >> 31) {                                    // soft reset: ends a stuck burst, registers to default
+            m.xch = false;
+            m.txf.clear();
+            m.rxf.clear();
+            m.r.clear();
+            m.r[0x08] = 0x87;
+            m.soft_reset = 3;
+        }
+        m.r[off] = v & ~(1U << 31);
+        break;
+    case 0x30: case 0x34: case 0x38: if (!m.xch) m.r[off] = v; break;
+    case 0x18: if (v >> 31) m.fifo_reset = 3; if (v >> 31) m.txf.clear(); if (v & (1U << 15)) m.rxf.clear(); break;
     case 0x08:
+        if (m.xch) break;
         m.r[off] = v & ~(1U << 31);
         if (v >> 31) exchange(m);
         break;
@@ -166,6 +196,7 @@ void wr8(uintptr_t a, uint8_t v) noexcept {
     uint32_t off = 0;
     Model& m = model(a, off);
     assert(off == 0x200 && m.txf.size() < 64);
+    if (m.fifo_reset > 0) { ++m.lost; return; }           // the A733 loses it
     m.txf.push_back(v);
 }
 } // namespace hal::mmio
@@ -240,6 +271,19 @@ int main() {
         assert(r.status == SpiStatus::Timeout && (g_fpga.r[0x08] & (1U << 7)));
         reset();
         r = run([&] { return fpga.read_reg_async(kDev, 1, v); });
+        assert(r.status == SpiStatus::Ok);
+        assert(g_fpga.lost == 0 && g_imu.lost == 0);
+    }
+    // A FIFO reset that never ends: a timeout from the main loop, nothing sent, and the next transfer works.
+    {
+        reset();
+        g_imu.stuck_reset = true;
+        uint8_t v = 0;
+        auto r = run([&] { return imu.read_reg_async(kDev, 1, v); });
+        assert(r.status == SpiStatus::Timeout && g_imu.bursts.empty() && (g_pb & (1U << 4)));
+        g_imu.stuck_reset = false;
+        reset();
+        r = run([&] { return imu.read_reg_async(kDev, 1, v); });
         assert(r.status == SpiStatus::Ok);
     }
     // The I/O engine holds the bus: the coroutine waits for it, then runs.

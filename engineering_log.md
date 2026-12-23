@@ -4686,3 +4686,16 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
   `docs/verification/evidence/2026-12/runnervmee2he.jsonl` and are the new comparison. The limit is the
   same, and it still adds up over all commits since the last committed record.
 * They come from CI and not from a local build: the local Pico SDK is 2.2.0, CI's is 2.3.0.
+
+## [2026-12-23] - E902 SPI: a byte written during the FIFO reset, and no way out of a stuck burst
+
+* `incorrect-assumption`: on the first Cubie A7Z run both SPI ports timed out (`imu error 2`, `fpga error 2`),
+  with `XCH` set, `MTC` 1 and an empty TX FIFO. `burst()` wrote `SPI_TXD` right after setting the FIFO reset
+  bits. They clear when the reset has completed, and both vendor drivers wait for that. Confirmed: the cubie-a5e
+  session reproduced it on SPI2 from Linux with a slow module clock (3 of 3 stuck without the wait, 3 of 3
+  complete with it), and the fixed firmware ran 230 s on the A7Z with no SPI error (462 interrupts per port).
+* `incorrect-assumption`: after a timeout the driver cleared `SPI_GCR.EN`. The manual names only the soft reset
+  as clearing `XCH`, and while it is set the control and count registers ignore writes, so every later
+  transfer failed too.
+* `process-gap`: the register model in `sim/test_e902_spi.cpp` finished resets at once and let a stuck burst
+  go away by itself. It models both now, and the driver before this change fails the test (`[SPEC-E902-HAL-01]`).

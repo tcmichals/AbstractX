@@ -98,14 +98,20 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
      direction per segment: the caller sends a single- or dual-lane command, then reads. Only port 2 has it.
   3. The bus clock is the module clock Linux set in the overlay (10 MHz). `init()` does not change it, and a
      device that asks for more runs at 10 MHz.
-  4. A segment not finished 5 ms + 8 us per byte after its start ends the transaction with `Timeout`, resets the FIFOs and releases CS.
+  4. A segment not finished 5 ms + 8 us per byte after its start ends the transaction with `Timeout` and releases CS.
+     The controller gets a soft reset (`SPI_GCR` bit 31) and its setup again: while `XCH` is set it ignores
+     writes to its control and count registers, and only a soft reset clears `XCH` (A733 user manual 18.8.8).
   5. The I/O engine and coroutines share port 0: a busy bus drops an engine transfer (counted) and delays a
      coroutine's.
+  6. After a FIFO reset the driver waits until the reset bits in `SPI_FCR` read 0 before it writes a byte
+     (they clear "when completing reset operation"). Both waits are bounded at 20 us; a FIFO reset
+     that does not end sends nothing and ends the transfer with `Timeout`.
 * **Known risk**: PB4 shares the port B data register with Linux, and both sides read-modify-write it. No
   Linux driver may drive another port B GPIO while this firmware runs. The A733 manual lists `PB_DAT_SET`
   (`0x0114`) and `PB_DAT_CLR` (`0x0118`), which would remove the risk on this side; the firmware does not
   use them yet (not checked on a board). An earlier version of this text said they do not exist.
-* **Assumption**: the A733 controller has the register layout of the A523 (`spi-sun6i.c`); not checked on silicon.
+* **Register layout**: checked against the A733 user manual, 18.8. On a Cubie A7Z (2026-12-23) both
+  ports completed every single-lane and dual-read transfer for 230 s; no device has answered with valid data yet.
 * **Verified by**: `host-tests`
 * **Not implemented yet**: DMA (at 10 MHz one interrupt per 64 bytes is one per 51 us single, 26 us dual)
 * **Implementation Target**: `targets/allwinner_e902/src/spi.cpp`

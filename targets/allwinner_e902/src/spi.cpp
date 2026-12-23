@@ -16,7 +16,7 @@ namespace {
 constexpr uint32_t GCR = 0x04, TCR = 0x08, IER = 0x10, ISR = 0x14, FCR = 0x18, FSR = 0x1C;
 constexpr uint32_t MBC = 0x30, MTC = 0x34, BCC = 0x38, TXD = 0x200, RXD = 0x300;
 
-constexpr uint32_t GCR_EN = 1U << 0, GCR_MASTER = 1U << 1, GCR_TP = 1U << 7;
+constexpr uint32_t GCR_EN = 1U << 0, GCR_MASTER = 1U << 1, GCR_TP = 1U << 7, GCR_SRST = 1U << 31;
 constexpr uint32_t TCR_CS_MANUAL = 1U << 6, TCR_CS_HIGH = 1U << 7, TCR_DHB = 1U << 8;
 constexpr uint32_t TCR_SDM = 1U << 13, TCR_XCH = 1U << 31;   // SDM: normal sampling, up to 24 MHz
 constexpr uint32_t ISR_TC = 1U << 12;
@@ -28,12 +28,7 @@ constexpr uint32_t kPb4 = 1U << 4;
 bool SpiBus::init() noexcept {
     abstractx::InterruptGuard guard;
     if (ready_) return true;
-    mmio::wr32(base_ + GCR, GCR_EN | GCR_MASTER | GCR_TP);
-    mmio::wr32(base_ + TCR, TCR_CS_MANUAL | TCR_CS_HIGH | TCR_SDM);
-    reset_fifos();
-    select(false);
-    mmio::wr32(base_ + ISR, 0xFFFFFFFFU);
-    mmio::wr32(base_ + IER, ISR_TC);
+    (void)setup();   // a failure shows again, and is reported, in the first burst
     if (gic_ != 0) {
         line_ = clic::line_for_gic(gic_);
         clic::route_gic(gic_, true);
@@ -43,7 +38,32 @@ bool SpiBus::init() noexcept {
     return ready_;
 }
 
-void SpiBus::reset_fifos() noexcept { mmio::wr32(base_ + FCR, FCR_RESET); }
+// The soft reset is the only way to end a burst that is stuck: with XCH set the controller ignores writes
+// to TCR and to the counters.
+bool SpiBus::setup() noexcept {
+    mmio::wr32(base_ + GCR, GCR_EN | GCR_MASTER | GCR_TP | GCR_SRST);
+    const bool ok = wait_clear(GCR, GCR_SRST);
+    mmio::wr32(base_ + GCR, GCR_EN | GCR_MASTER | GCR_TP);
+    mmio::wr32(base_ + TCR, TCR_CS_MANUAL | TCR_CS_HIGH | TCR_SDM);
+    select(false);
+    mmio::wr32(base_ + ISR, 0xFFFFFFFFU);
+    mmio::wr32(base_ + IER, ISR_TC);
+    return ok;
+}
+
+bool SpiBus::wait_clear(uint32_t reg, uint32_t bits) noexcept {
+    const uint64_t end = Timer::get_ticks() + kResetUs * static_cast<uint64_t>(Timer::TICKS_PER_US);
+    while ((mmio::rd32(base_ + reg) & bits) != 0) {
+        if (Timer::get_ticks() >= end) return (mmio::rd32(base_ + reg) & bits) == 0;
+    }
+    return true;
+}
+
+// A byte written before the reset has completed is lost, and the burst then waits for it for ever.
+bool SpiBus::reset_fifos() noexcept {
+    mmio::wr32(base_ + FCR, FCR_RESET);
+    return wait_clear(FCR, FCR_RESET);
+}
 
 void SpiBus::select(bool active) noexcept {
     if (gpio_cs_) {
@@ -84,7 +104,11 @@ void SpiBus::burst() noexcept {
     // A dual read sends nothing; a single-lane read clocks out the fill byte.
     const bool sends = p_.tx != nullptr || !p_.dual;
     mmio::wr32(base_ + ISR, 0xFFFFFFFFU);
-    reset_fifos();
+    if (!reset_fifos()) {   // send nothing; the main loop reports it, never start() itself
+        deadline_ = Timer::get_ticks();
+        Timer::arm_wake(deadline_);
+        return;
+    }
     mmio::wr32(base_ + MBC, n);
     mmio::wr32(base_ + MTC, sends ? n : 0U);
     mmio::wr32(base_ + BCC, p_.dual ? BCC_DUAL : n);
@@ -129,11 +153,7 @@ void SpiBus::on_irq() noexcept {
 void SpiBus::finish(Status st) noexcept {
     if (st != Status::Ok) {
         errors_ = errors_ + 1U;
-        // Stop the controller: a late burst must not reach the next transfer.
-        mmio::wr32(base_ + GCR, 0);
-        reset_fifos();
-        mmio::wr32(base_ + ISR, 0xFFFFFFFFU);
-        mmio::wr32(base_ + GCR, GCR_EN | GCR_MASTER | GCR_TP);
+        (void)setup();   // a late burst must not reach the next transfer
     }
     if (last_ || st != Status::Ok) select(false);
     busy_ = false;
