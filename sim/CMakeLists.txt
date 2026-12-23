@@ -57,6 +57,14 @@ target_link_libraries(test_e902_uart_dma PRIVATE abstractx_core)
 foreach(scn clocks_off ok line51 first_dead no_copy no_line line_sticks timer_stopped)
     add_test(NAME sim_test_e902_uart_dma_${scn} COMMAND test_e902_uart_dma ${scn})
 endforeach()
+# [SPEC-E902-IRQ-02] real gpio_irq.cpp on memory mapped at the A733's R_PIO address
+add_executable(test_e902_gpio_irq test_e902_gpio_irq.cpp
+               ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/src/gpio_irq.cpp)
+target_include_directories(test_e902_gpio_irq BEFORE PRIVATE
+               ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/include ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
+target_compile_definitions(test_e902_gpio_irq PRIVATE TARGET_ALLWINNER_E902=1)
+target_link_libraries(test_e902_gpio_irq PRIVATE abstractx_core)
+add_test(NAME sim_test_e902_gpio_irq COMMAND test_e902_gpio_irq)
 # [SPEC-LINUX-GPIO-01] GPIO-edge auto channel on SITL
 add_abstractx_sim(test_linux_drdy_auto     test_linux_drdy_auto.cpp)
 # [SPEC-LINUX-HAL-01] real Linux SPI/I2C drivers deliver their own results

@@ -17,6 +17,8 @@ namespace {
 
 // @impl [SPEC-E906-IRQ-07] targets/allwinner_e906/SPECIFICATION.md
 constexpr uint32_t  kFuncEint = 0xEU;
+constexpr uint32_t  kDebHosc  = 1U;    // Pn_INT_DEB: sample at 24 MHz, not 32 kHz
+constexpr uint32_t  kDebMask  = 0x71U; // clock select and prescale
 using Bank = soc::GpioBank;   // + 0x30 * bank: mux; + 0x200 + 0x20 * bank: CFG0..3, CTL, STA, DEB
 
 constexpr uint32_t line_of(const Bank& b) noexcept {
@@ -104,6 +106,8 @@ bool arm(uint32_t gpio, bool rising, Callback cb, void* ctx) noexcept {
         reg(cfg_reg(gpio)) = (reg(cfg_reg(gpio)) & ~(0xFU << sh)) | (kFuncEint << sh);
         const uintptr_t ecfg = eint(gpio, ((gpio % 32U) / 8U) * 4U);
         reg(ecfg) = (reg(ecfg) & ~(0xFU << sh)) | ((rising ? 0U : 1U) << sh);
+        // The 32 kHz reset default samples every 30 us and misses the IMU's 8 us pulse.
+        reg(eint(gpio, 0x18U)) = (reg(eint(gpio, 0x18U)) & ~kDebMask) | kDebHosc;
         reg(eint(gpio, 0x14U)) = bit;   // drop an edge latched before arming
         reg(eint(gpio, 0x10U)) = reg(eint(gpio, 0x10U)) | bit;
     }

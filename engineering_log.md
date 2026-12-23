@@ -4699,3 +4699,15 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
   transfer failed too.
 * `process-gap`: the register model in `sim/test_e902_spi.cpp` finished resets at once and let a stuck burst
   go away by itself. It models both now, and the driver before this change fails the test (`[SPEC-E902-HAL-01]`).
+
+## [2026-12-23] - E902: the data-ready pulse was shorter than the interrupt's sample period
+
+* `incorrect-assumption`: with the IMU sampling, the E902 got no data-ready interrupt at all. Sampled from Linux, PM3 had
+  1,008 pulses per second, about 7 us long. `gpio_irq::arm()` left `PM_INT_DEB` at its reset value, which samples the
+  pin at 32 kHz, once per 30 us. It selects 24 MHz now (`[SPEC-E902-IRQ-02]`, `[SPEC-E906-IRQ-07]`).
+* `process-gap`: nothing tested `gpio_irq.cpp`. `sim/test_e902_gpio_irq.cpp` runs it on memory at the A733's register
+  address, and fails on the code before.
+* Cubie A7Z, inav's E902 program with this fix: 25,224 samples at Linux in 25 s, 1,008.9 Hz, steps 964 to 1,018 us,
+  no gap; gravity 1.018 g at rest.
+* Open: `gps_imu_app` on the E902 runs the IMU at 8 kHz and Linux got about 395 samples per second, with 790 gaps in 12 s, and no
+  compass or GPS packets under tags 3 and 2. Not investigated (`TODO.md`).

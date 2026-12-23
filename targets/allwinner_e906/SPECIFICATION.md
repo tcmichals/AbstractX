@@ -645,6 +645,8 @@ and by `testFreeRTOS` (cubie-a5e, 2026-10-20). Numbers not in this table are not
 * **Requirement**: the driver writes only PI8's 4-bit fields and bit 8, read-modify-write under
   `InterruptGuard`: `PI_CFG1` also holds the UART3 pins (PI11/PI12) and the bank's other EINT bits
   belong to whoever owns those pins.
+* **Requirement**: `arm()` sets the bank's `EINT_DEB` to 24 MHz sampling (bit 0 = 1, prescale 0), so that an 8 us
+  pulse is seen ([SPEC-E902-IRQ-02]). It applies to the whole bank. Not run on an A5E since this was added (2026-12-23).
 * **Requirement**: the line-100 handler checks `EINT_STA` bit 8 (the line is shared by the eight
   GIC sources 112..119), clears it (W1C) before starting the read, records `mcycle` at entry as
   the edge timestamp, counts the edge, and never resumes a coroutine ([SPEC-E906-IRQ-01]).
