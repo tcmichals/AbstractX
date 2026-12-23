@@ -4765,7 +4765,10 @@ PREEMPT_RT 7.1.0, thread SCHED_FIFO 95 on CPU 7 (A76), 9 to 10 s per run. "Load"
 * The E902 samples evenly under any Linux load, but its data can reach the Linux thread 2 ms late, idle included. The
   cause is not known. Linux's own timer is far better than that.
 * The E902 reads the IMU without DMA, by design ([SPEC-E902-HAL-01]): 15 bytes fit the SPI's 64-byte FIFO. DMA would save
-  little (owner, 2026-12-23; cubie-a5e's coprocessor guide has the same rule).
+  little here: the SPI interrupt, which copies the bytes out, takes 12 us of about 185 us (owner, 2026-12-23).
+  cubie-a5e's coprocessor guide says otherwise: DMA for SPI transfers over 4 bytes, IMU bursts included. The E906 does that.
+* "Auto-DMA" is the feature (the sensor's edge starts the read, no task involved), not the mechanism: DMA on the E906,
+  FIFO and one interrupt on the E902.
 * Where the CPU time goes at 1 kHz, about 185 us per sample from the live status: main loop outside tasks and
   interrupts about 129 us (2,223 passes a second, about 58 us each), data-ready interrupt 29 us, SPI interrupt 12 us, IMU
   task 12 us. The main loop is the thing to make cheaper, not the SPI.
