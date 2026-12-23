@@ -86,15 +86,67 @@ the wait for the reader's next look.
 ## CPU speed and temperature
 
 `schedutil`, the default, changes CPU speed with load. That made the RPMsg path slower, but not the shared-memory path,
-so the A7Z can keep its normal speed control. Switching the chip's heat slowdown on by hand (2,002 to 1,794 MHz and
+so with the E902 reading the IMU, the A7Z can keep its normal speed control. When Linux reads the IMU itself, speed
+changes cost samples (next section). Switching the chip's heat slowdown on by hand (2,002 to 1,794 MHz and
 1,794 to 1,508 MHz) made no difference to the shared-memory path either: 57 us typical, 69 us worst.
 
 The chip was at 49 to 50 C, and 55 C at most after short loads. Its own slowdown starts at 70 C.
 
 ## Compared with Linux reading the IMU itself
 
-A plain Linux program reading the IMU over SPI took 52 us idle, slightly less than the E902 path. With seven cores loaded
-it took 103 us (worst 322 us), and at 8 kHz it lost 23 of 40,000 samples. The E902 path stays at 57 us and lost none.
+**There is no fair verdict yet.** Linux still loses samples, and its setup is not finished. Until it loses none, these
+numbers show what has to be fixed, not which path is better.
+
+In a first run, a plain Linux program reading the IMU over SPI took 52 us idle, slightly less than the E902 path. With
+seven cores loaded it took 103 us (worst 322 us), and at 8 kHz it lost 23 of 40,000 samples.
+
+A second comparison, 4 seconds per run, counted the lost samples with 0, 7 and 8 cores loaded. With 8, the core that
+reads the IMU is loaded too.
+
+| Lost samples, load 0 / 7 / 8 cores | CPU speed | 4 kHz, of 16,000 | 8 kHz, of 32,000 |
+| :--- | :--- | :--- | :--- |
+| E902, shared memory | either | 0 / 0 / 0 | 0 / 0 / 0 |
+| Plain Linux | fixed (`performance`) | 0 / 0 / 5 | 0 / 78 / 1,749 |
+| Plain Linux | `schedutil` | 2,479 / 1 / 7 | 8,683 / 182 / 3,008 |
+| AbstractX on Linux | fixed (`performance`) | 0 / 1 / 150 | 1 / 2,495 / 3,425 |
+| AbstractX on Linux | `schedutil` | 3,309 / 1 / 292 | 8,185 / 2,685 / 2,601 |
+
+The E902 path took 56 to 57 us typical and 157 us at worst in all 24 of its runs. Three samples arrived late, all at
+8 kHz with 8 cores loaded.
+
+### Why Linux loses samples
+
+* **CPU speed changes.** The large losses on an idle system are gone at fixed speed. We suspect a kernel lock that is
+  held during a speed change and that the SPI driver needs for every transfer. That comes from reading the code and is
+  not proven.
+* **Load.** Some samples are still lost at fixed speed. The cause is not known.
+
+### What the Linux setup is missing
+
+The kernel has `PREEMPT_RT`, a 1000 Hz tick and support for isolated cores, but the board does not use all of it yet:
+
+| Missing | Why it matters | Planned |
+| :--- | :--- | :--- |
+| No core reserved for the IMU | Other work can run on the core that reads the IMU | Isolate core 7 with kernel boot options |
+| All device interrupts on core 0 | The IMU's interrupts share a core with all the others | Move the IMU's GPIO and SPI interrupts to core 7 and keep the others off it |
+| CPU speed follows the load | Samples are lost at each change | Fixed speed; the chip's heat protection stays on |
+| No kernel tracing (`CONFIG_FTRACE`) | The remaining losses cannot be traced to their cause | A debug kernel with tracing |
+
+None of these has been measured yet. Linux could also read through the IMU's own 2 KB buffer, as ArduPilot does. A stall
+shorter than the buffer then delays samples instead of losing them.
+
+### A lock bug in AbstractX on Linux
+
+During these runs the A7Z stopped answering. The serial console showed one thread of the test program spinning at
+real-time priority on core 7 for more than two hours.
+
+From the code, the cause is AbstractX's own lock on Linux, which was a spin lock. The thread holding it could sleep in a
+system call while a second thread, on the same core at the same priority, spun and never let it run again. A waiting
+thread now has to sleep and lend its priority to the holder. That fix is written but not released, and not yet tested on
+the board.
+
+The "AbstractX on Linux" rows were measured with the old lock and have to be repeated. Whether the lock also caused lost
+samples is not known. Plain Linux and the E902 do not use it.
 
 ## What is not proven yet
 
@@ -102,11 +154,14 @@ it took 103 us (worst 322 us), and at 8 kHz it lost 23 of 40,000 samples. The E9
 * The shared-memory runs had only the IMU on the E902. GPS and compass were not running.
 * The ring is a prototype that Linux opens through `/dev/mem` as root. A product needs its own device tree entry.
 * INAV does not use the ring yet.
+* On the E902, about 13 us pass between the data-ready interrupt and the start of the SPI read. That is too long, and the
+  reason is not known yet.
 * The E906 (Cubie A5E) shares fix 1. It builds, but has not been run.
 
 ## Repeat it
 
 Firmware: `apps/imu_latency_app` (`imu_latency_4k`, `imu_latency_ring_4k`, and the same for 8 kHz). Linux program:
 `tests/board/imu_latency.cpp`, run as `imu_latency ring 4 7 4` for the ring at 4 kHz on core 7 for 4 seconds, or with
-`e902` for RPMsg. All raw results are in `engineering_log.md` under 2026-12-23; the ring is specified in
+`e902` for RPMsg. The raw results of the three fixes are in `engineering_log.md` under 2026-12-23; those of the second comparison
+with Linux follow there with the lock fix. The ring is specified in
 [`[SPEC-IMULAT-02]`](../../apps/imu_latency_app/SPECIFICATION.md).
