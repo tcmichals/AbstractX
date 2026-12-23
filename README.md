@@ -189,6 +189,7 @@ Task<void> imu_acquisition_task(hal::ISpi& spi, hal::ITimer& timer) {
 * **Test in Simulation**: Launch Studio in simulation mode (`--sim`) to test application logic, sensor failovers, and CTF 1.8 decoding without physical hardware.
 * 📖 **Read the Full Observability Deep Dives**:
   * [**MicroPython on XuanTie E906: Studio Timeline & Profiler Case Study**](docs/articles/micropython-on-e906/README.md#7-firmware-observability-with-abstractx-studio)
+  * [**How the IMU Path on the Cubie A7Z Got Faster**](docs/articles/A7Z_IMU_LATENCY.md)
   * [**Embedded Firmware Observability with Pure GitHub & MemBrowse**](docs/articles/GITHUB_NATIVE_EMBEDDED_OBSERVABILITY.md)
 
 ```bash
