@@ -5,6 +5,7 @@
  * AbstractX Allwinner XuanTie E906 Platform Hooks & Driver Factories
  */
 
+#include <cstring>
 #include "abstractx/hal/platform.hpp"
 #include "abstractx/domain_dispatcher.hpp"
 #include "abstractx/interrupt_lock.hpp"
@@ -235,11 +236,7 @@ void platform_send_telemetry(const uint8_t* data, size_t len) noexcept {
             g_telemetry_dropped = g_telemetry_dropped + 1u;
             return;
         }
-        // Caller's bytes may be unaligned: copy byte-wise into the slot.
-        auto* d = reinterpret_cast<uint8_t*>(slot);
-        for (size_t i = 0; i < kTlp; ++i) {
-            d[i] = data[off + i];
-        }
+        std::memcpy(slot, data + off, kTlp);   // either side may be unaligned
     }
 }
 

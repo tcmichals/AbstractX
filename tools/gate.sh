@@ -21,7 +21,7 @@ run_suite() {
     shift 3
     echo "== gate: $name ($dir)"
     mkdir -p "$dir"
-    cmake -S . -B "$dir" -DABSTRACTX_TARGET=host "$@" >/dev/null
+    cmake -S . -B "$dir" -DABSTRACTX_TARGET=host -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "$@" >/dev/null
     if ! cmake --build "$dir" -j"$JOBS" >"$dir/gate_build.log" 2>&1; then
         grep -E "error|Error" "$dir/gate_build.log" | head -20
         echo "[FAIL] gate: $name build failed (full log: $dir/gate_build.log); no tests run"

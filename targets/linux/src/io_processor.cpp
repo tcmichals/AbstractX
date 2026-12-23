@@ -41,6 +41,13 @@ public:
 
     // @impl [SPEC-LINUX-GPIO-01] targets/linux/SPECIFICATION.md
     bool init_channel(const hal::AutoChannelConfig& ch) noexcept override {
+        // The worker before the trigger: creating its thread takes milliseconds under mlockall(),
+        // and edges that arrive meanwhile are lost samples (Cubie A7Z, 2026-12-23).
+        if (ch.bus_type == hal::BusType::Spi) {
+            if (!spi_.is_running()) start_spi(ch.bus_index, static_cast<uint8_t>(ch.cs_pin), ch.bus_speed_hz);
+        } else if (ch.bus_type == hal::BusType::I2c) {
+            if (!i2c_.is_running()) i2c_.start(::hal::ports::kI2c1Dev);
+        }
         if (ch.trigger_mode == hal::TriggerMode::GpioEdge) {
             InterruptGuard lock;
             size_t idx = num_triggers_;
@@ -63,11 +70,6 @@ public:
             const int fd = t.monitor.get_fd();
             if (fd >= 0) reactor_.add_fd_u64(fd, EPOLLIN | EPOLLET, FD_TAG_TRIGGER_BASE + idx);
             if (idx == num_triggers_) ++num_triggers_;
-        }
-        if (ch.bus_type == hal::BusType::Spi) {
-            if (!spi_.is_running()) start_spi(ch.bus_index, static_cast<uint8_t>(ch.cs_pin), ch.bus_speed_hz);
-        } else if (ch.bus_type == hal::BusType::I2c) {
-            if (!i2c_.is_running()) i2c_.start(::hal::ports::kI2c1Dev);
         }
         return true;
     }

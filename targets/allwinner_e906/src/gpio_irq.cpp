@@ -48,11 +48,11 @@ inline volatile uint32_t& reg(uintptr_t addr) noexcept {
 }
 inline uintptr_t cfg_reg(uint32_t gpio) noexcept {   // Pn_CFGx: 8 pins per register
     const Bank& b = *find_bank(gpio);   // callers checked the bank
-    return b.base + static_cast<uint32_t>(b.name - b.first) * 0x30U + ((gpio % 32U) / 8U) * 4U;
+    return b.base + static_cast<uintptr_t>(b.name - b.first) * 0x30U + static_cast<uintptr_t>((gpio % 32U) / 8U) * 4U;
 }
 inline uintptr_t eint(uint32_t gpio, uint32_t off) noexcept {
     const Bank& b = *find_bank(gpio);
-    return b.base + 0x200U + static_cast<uint32_t>(b.name - b.first) * 0x20U + off;
+    return b.base + 0x200U + static_cast<uintptr_t>(b.name - b.first) * 0x20U + off;
 }
 inline uint32_t field_shift(uint32_t gpio) noexcept { return ((gpio % 32U) % 8U) * 4U; }
 

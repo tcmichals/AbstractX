@@ -369,6 +369,15 @@ The visualizer MUST provide a Flow Integrity & Pacing Eye tab (within `CoreStudi
 * **Verified by**: `host-tests` (`tests/test_raw_sensor_frames.py`)
 * **Implementation Target**: `tools/visualizer/raw_sensor_frames.py`, `tools/visualizer/abstractx_studio.py`
 
+### `[SPEC-STUDIO-20]` Profiler Report Without a Window
+* **Requirement**: `tools/profile_report.py` prints, for a running target and its ELF: the share of samples per function,
+  and per interrupt line, coroutine resume and idle the count, median and worst duration and the longest gap between
+  two starts (a stall). It uses Studio's own decoders ([SPEC-STUDIO-11], [SPEC-STUDIO-17]), and says so when a stream is
+  missing. An interrupt handler cannot be sampled; its time comes from the timeline ([SPEC-TRACE-10]).
+* **Rationale**: finding a slow function must take one command, also over ssh and for an AI agent (AGENTS.md 10.12).
+* **Verified by**: `host-tests` (`tests/test_profile_report.py`)
+* **Implementation Target**: `tools/profile_report.py`
+
 ### `[SPEC-STUDIO-18]` Which Board We Are Talking To
 * **Requirement**: every Connect and Reconnect first asks the board (`tools/board_target.py` `detect()`:
   device-tree model, remoteproc state and firmware name) and shows the answer in the status bar: model,

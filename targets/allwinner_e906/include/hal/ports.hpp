@@ -19,24 +19,24 @@
 namespace hal::ports {
 
 struct PinMux {
-    uintptr_t cfg;   // PIO config register, 0 = pins not routed
-    uint32_t  mask;
-    uint32_t  func;
+    uintptr_t cfg{};   // PIO config register, 0 = pins not routed
+    uint32_t  mask{};
+    uint32_t  func{};
 };
 
 // @impl [SPEC-HAL-15] docs/DESIGN_SPECIFICATION.md
 struct TwiPort {
-    uintptr_t        base;
-    uint32_t         gic;    // routed to its CLIC group line ([SPEC-E906-IRQ-02])
-    Ccu::BusModule   clock;
-    PinMux           pins;
-    const char*      name;
+    uintptr_t        base{};
+    uint32_t         gic{};    // routed to its CLIC group line ([SPEC-E906-IRQ-02])
+    Ccu::BusModule   clock{};
+    PinMux           pins{};
+    const char*      name{};
 };
 
 // Where a pin pair (SCL, SDA = the next pin) is in its port's data register, for the bus recovery.
 struct PinData {
-    uintptr_t dat;
-    uint32_t  scl;
+    uintptr_t dat{};
+    uint32_t  scl{};
 };
 constexpr PinData pin_data(const PinMux& p) noexcept {
     const bool main_pio = p.cfg >= soc::kPioBank0 && p.cfg < soc::kPioBank0 + 11U * soc::kPioBankStep;
@@ -58,14 +58,14 @@ static_assert(pin_data(kTwi1.pins).dat == PIO_BASE + 0x40U && pin_data(kTwi1.pin
 #endif
 
 struct UartPort {
-    uintptr_t        base;
-    uint32_t         gic;    // routed to its CLIC group line ([SPEC-E906-IRQ-02])
-    Ccu::BusModule   clock;
-    uint8_t          drq;    // DMA request port
-    PinMux           pins;
-    PinMux           pull;   // pull-up on RX
-    uint16_t         fifo_bytes;
-    const char*      name;
+    uintptr_t        base{};
+    uint32_t         gic{};    // routed to its CLIC group line ([SPEC-E906-IRQ-02])
+    Ccu::BusModule   clock{};
+    uint8_t          drq{};    // DMA request port
+    PinMux           pins{};
+    PinMux           pull{};   // pull-up on RX
+    uint16_t         fifo_bytes{};
+    const char*      name{};
     bool             rx_dma{true};   // receive by circular DMA unless set_dma() says otherwise
 };
 

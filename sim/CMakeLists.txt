@@ -61,6 +61,11 @@ endforeach()
 add_executable(test_e906_tick_math test_e906_tick_math.cpp)
 target_include_directories(test_e906_tick_math PRIVATE ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
 add_test(NAME sim_test_e906_tick_math COMMAND test_e906_tick_math)
+# [SPEC-E902-ARCH-01] the E902's memcpy and memset under other names
+add_executable(test_e902_mem test_e902_mem.cpp ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/src/mem.c)
+set_source_files_properties(${CMAKE_SOURCE_DIR}/targets/allwinner_e902/src/mem.c PROPERTIES
+               COMPILE_OPTIONS "-fno-builtin;-Dmemcpy=e902_memcpy;-Dmemset=e902_memset")
+add_test(NAME sim_test_e902_mem COMMAND test_e902_mem)
 # [SPEC-E902-IRQ-02] real gpio_irq.cpp on memory mapped at the A733's R_PIO address
 add_executable(test_e902_gpio_irq test_e902_gpio_irq.cpp
                ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/src/gpio_irq.cpp)

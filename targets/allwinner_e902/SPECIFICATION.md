@@ -21,12 +21,14 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Atomics**: the compiler calls `__atomic_*`; `src/atomics.c` implements them for 1, 2 and 4 bytes with
   interrupts masked. That is atomic on this single core, never against Linux: memory shared with Linux uses
   plain aligned loads and stores plus fences.
-* **Not used**: `mcountinhibit` and `mcounteren`, which the open E902 core source does not have, and the optional
-  instruction cache (`mhcr` bit 0, off after reset; speed only). There is no data cache. In CLIC mode `mip` reads 0,
+* **memcpy and memset**: `src/mem.c`, by 32-bit words where both sides allow it; the C library's copy byte by byte, and
+  every sample is copied several times (`inav_e902` at 4 kHz: 36 % busy before, 22 % after, Cubie A7Z 2026-12-23).
+* **Not used**: `mcountinhibit` and `mcounteren`, which the open E902 core source does not have. This chip has no
+  cache: `mhcr` stays 0 after writing bit 0 and `mcor` traps (Cubie A7Z, 2026-12-23). In CLIC mode `mip` reads 0,
   so startup has nothing to clear.
 * **Method**: `Analysis`
 * **Verified by**: `e902-build-layout`
-* **Implementation Target**: `targets/allwinner_e902/bsp/startup.S`, `targets/allwinner_e902/src/atomics.c`, `targets/allwinner_e902/src/crash.cpp`
+* **Implementation Target**: `targets/allwinner_e902/bsp/startup.S`, `targets/allwinner_e902/src/atomics.c`, `targets/allwinner_e902/src/mem.c`, `targets/allwinner_e902/src/crash.cpp`
 
 ### `[SPEC-E902-MEM-01]` Memory map
 * **Requirement**: SRAM A2, as the E902 sees it (host address = E902 address - `0x40000000` + `0x40000`):

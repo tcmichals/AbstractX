@@ -4824,3 +4824,48 @@ Edge to data in the Linux thread, us, median / 99.9 % / worst (samples missed):
 
 Two runs each, old and new in turn, 32,000 samples, none missed; `performance` governor, Linux idle.
 The same code serves the E906, which was not rebuilt or run.
+
+## [2026-12-23] - Our own profiler finds the slow divide in 12 seconds ([SPEC-STUDIO-20], AGENTS.md 10.12)
+
+* `process-gap`: the E902's software divide and Linux's 2 to 6 ms stalls were found with hand-written probes. The
+  profiler and the timeline were on by default and streaming; nobody read them, and only Studio's window could.
+* Read afterwards on the firmware from before the fix (Cubie A7Z, `inav_e902` at 1 kHz, 10,615 samples): idle 86.3 %, then
+  `__udivsi3` 3.3 %, the largest busy entry; data-ready interrupt 28.2 us. After the fix: gone, 17.4 us, `memcpy` first.
+* Added `tools/profile_report.py` and the rule. Gap that stays open: AbstractX's Linux target has no such timeline of its
+  threads, so its stall could not be seen this way (`TODO.md`).
+
+## [2026-12-23] - Linux auto channel lost the first samples ([SPEC-LINUX-GPIO-01])
+
+* `product-bug`: `init_channel()` requested the GPIO line before it created the SPI worker. Under `mlockall()` the thread
+  takes 2 to 6 ms to create, and the edges of that time were lost: one stall per run. The worker now starts first.
+* Cubie A7Z, idle, 3 s per run: worst edge to data 3,851 us before and 179 us after at 4 kHz (15 and 0 missed); 2,024 us
+  and 167 us at 8 kHz (16 and 1 missed). At 1 kHz the old program got only one sample, the new one missed none.
+* Not solved: 8 kHz with 7 cores loaded still misses 762 (before) and 982 (after) of 32,000.
+* No automated test: the simulated trigger has no thread start to race with.
+
+## [2026-12-23] - E902: byte-wise memcpy, found with our own profiler ([SPEC-E902-ARCH-01], [SPEC-STUDIO-20])
+
+`tools/profile_report.py` on `inav_e902` at 4 kHz with GPS and compass (Cubie A7Z, 10 s each):
+
+| | before | after |
+| :--- | :--- | :--- |
+| Busy samples | 36.0 % | 21.7 % |
+| `memcpy` + `memset` | 12.5 % | 3.7 % |
+| Coroutine resume, median | 13.3 us | 4.6 us |
+| Data-ready interrupt / SPI interrupt | 17.2 / 12.0 us | 12.9 / 7.4 us |
+
+* `product-bug`: newlib-nano's `memcpy` copies bytes; `targets/allwinner_e902/src/mem.c` copies words.
+* `tool-bug`, both found by using the tools: `decode_timeline()` put a span recorded just after `cycles_now` 2^32 cycles
+  (21 s) too early, and the report took a hole in the recording for a stall.
+* `tool-bug`: `tools/gate.sh` never made `compile_commands.json`, so its static analysis stage failed on a fresh build
+  folder without looking at any code.
+
+Edge to data at 8 kHz, IMU only, Linux idle, `performance` (32,000 samples, none missed), over the whole day:
+
+| median / worst | morning | exact 32-bit time | and word `memcpy` |
+| :--- | :--- | :--- | :--- |
+| Coroutine on the E902 | 81 / 154 us | 59 / 84 us | 43 / 66 us |
+| Thread on Linux | 119 / 227 us | 91 to 95 / 132 us | 69 / 93 us |
+
+`inav_e902` at 4 kHz with GPS and compass, 7 cores loaded: 32,286 samples, 0 lost. The E906 target builds with these
+changes; it was not run.

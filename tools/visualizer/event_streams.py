@@ -44,7 +44,8 @@ def decode_profile(data: bytes):
 
 def decode_timeline(data: bytes):
     """Stream-5 packet -> {"cycle_hz", "cycles_now", "dropped", "spans": [dict]} or None.
-    Each span's 32-bit start is rebuilt to 64 bits from cycles_now (starts are < 2^32 old)."""
+    Each span's 32-bit start is rebuilt to 64 bits from cycles_now (starts are < 2^31 away; an interrupt can
+    record a span just after cycles_now was read)."""
     if _stream(data) != TIMELINE_STREAM or len(data) < CTF_HEADER.size + TIMELINE_HEADER.size:
         return None
     ev, ver, n, hz, now, dropped, _ = TIMELINE_HEADER.unpack_from(data, CTF_HEADER.size)
@@ -54,7 +55,8 @@ def decode_timeline(data: bytes):
     spans = []
     for i in range(n):
         start, dur, sid, kind = SPAN.unpack_from(data, off + i * SPAN.size)
-        start64 = now - ((now - start) & 0xFFFFFFFF)
+        age = (now - start) & 0xFFFFFFFF
+        start64 = now - (age if age < 0x80000000 else age - 0x100000000)
         spans.append({"start": start64, "duration": dur, "id": sid, "kind": kind})
     return {"cycle_hz": hz, "cycles_now": now, "dropped": dropped, "spans": spans}
 

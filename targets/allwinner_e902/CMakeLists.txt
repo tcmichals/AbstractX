@@ -5,6 +5,7 @@ add_library(abstractx_target_e902 STATIC
     bsp/startup.S
     src/atomics.c
     src/crash.cpp
+    src/mem.c
     src/ports.cpp
     src/spi.cpp
     src/io_processor.cpp
@@ -25,6 +26,7 @@ add_library(abstractx_target_e902 STATIC
     ${E906_DIR}/src/uart.cpp
 )
 set_source_files_properties(src/atomics.c PROPERTIES COMPILE_OPTIONS "-fno-builtin")
+set_source_files_properties(src/mem.c PROPERTIES COMPILE_OPTIONS "-fno-builtin;-fno-tree-loop-distribute-patterns;-O2")
 # This target's memory_map.h and hal/*.hpp must win over the E906's.
 target_include_directories(abstractx_target_e902 PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include

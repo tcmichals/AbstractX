@@ -150,6 +150,9 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME py_test_raw_sensor_frames
              COMMAND ${CMAKE_COMMAND} -E env EVENT_TRACE_EXE=$<TARGET_FILE:test_event_trace>
                      ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_raw_sensor_frames.py)
+    # [SPEC-STUDIO-20] text report of the same streams
+    add_test(NAME py_test_profile_report
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_profile_report.py)
     # [SPEC-STUDIO-11] [SPEC-STUDIO-17] live profiler / timeline state (no GUI)
     add_test(NAME py_test_live_profile
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_live_profile.py)
