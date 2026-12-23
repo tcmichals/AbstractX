@@ -76,7 +76,7 @@ graph TD
 
 ## 2. Deep Dive: ESP32-P4 Silicon Errata & Workarounds
 
-The errata below are for **ESP32-P4 revision v3.x** (`ESP32-P4NRW32X`). The revision of the owner's board has not been read and may be older (section 7). When streaming video, encoding H.264/JPEG, and recording to an SD card while running real-time flight loops, developers encounter five distinct silicon errata:
+The errata below are for **ESP32-P4 revision v3.x** (`ESP32-P4NRW32X`). The owner's board has **v1.3** (section 7), so only `APM-560` in this table applies to it. When streaming video, encoding H.264/JPEG, and recording to an SD card while running real-time flight loops, developers encounter five distinct silicon errata:
 
 ### Summary Matrix of ESP32-P4 Errata
 
@@ -84,7 +84,7 @@ The errata below are for **ESP32-P4 revision v3.x** (`ESP32-P4NRW32X`). The revi
 | :--- | :--- | :--- | :--- | :--- |
 | **`[DMA-767]`** | **DMA Channel 0 Transaction ID Overlap** | v3.0 | v3.1 | **Never use DMA Channel 0** for video or frame copy. Route all video and SDMMC transfers strictly to **DMA Channels 1, 2, or 3**. |
 | **`[MSPI-750]`** | **PSRAM Unaligned DMA Read Hazard** | v3.0 | v3.1 | All frame allocations in PSRAM must be **64-byte cacheline aligned** (`heap_caps_aligned_alloc(64, ...)`). Must call `esp_cache_msync()` before DMA reads. |
-| **`[APM-560]`** | **Concurrent AHB Master Bus Stalls** | v3.0, v3.1 | v3.2 / IDF v5.4.1+ | Set `CONFIG_ESP_REV_MIN_FULL=300`. Keep real-time flight loop in **Internal L2 SRAM** so PSRAM bus stalls cannot stall the flight controller. |
+| **`[APM-560]`** | **Concurrent AHB Master Bus Stalls** | v0.0 to v3.0 | v3.1 / IDF v5.4.1+ | Set `CONFIG_ESP_REV_MIN_FULL=300`. Keep real-time flight loop in **Internal L2 SRAM** so PSRAM bus stalls cannot stall the flight controller. |
 | **`[SDMMC-SLOT]`** | **SDMMC Host Slot 0 vs Slot 1 Conflict** | All Revisions | Architecture | Explicitly bind MicroSD card to **`SDMMC_HOST_SLOT_0`** (GPIO 39..44). Reserve Slot 1 for ESP32-C6 Wi-Fi co-processor. |
 | **`[MIPI-PWR]`** | **MIPI D-PHY LDO Rail Settle Glitch** | All Revisions | Board Design | Insert mandatory **10 ms settle delay** between enabling MIPI PHY power rails and initializing the CSI host. |
 
@@ -279,8 +279,12 @@ owner no measurement, and none was found for the opposite either.
   No erratum about the camera, image processor or H.264 was found, so "the new chip fixes the camera" is unconfirmed.
 
 ### Boards
-* **The owner's ESP32-P4-WIFI6**: revision not read. On Waveshare's ESP32-P4-WIFI6-DEV-KIT, board Rev1.1 has chip v1.3
-  and Rev1.2 has v3.1 ([FAQ](https://docs.waveshare.com/ESP32-P4-WIFI6-DEV-KIT/FAQ)). Read it with `esptool chip_id`.
+* **The owner's ESP32-P4-WIFI6**: chip revision **v1.3**, 32 MB flash, 32 MB PSRAM at 200 MHz, read on 2026-12-23. On Waveshare's ESP32-P4-WIFI6-DEV-KIT, board Rev1.1 has chip v1.3
+  and Rev1.2 has v3.1 ([FAQ](https://docs.waveshare.com/ESP32-P4-WIFI6-DEV-KIT/FAQ)). `esptool chip-id` reads it.
+* **What that means**, from Espressif's
+  [errata table](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html):
+  v1.3 does not have DMA-767, MSPI-749, MSPI-750 or MSPI-751; those are in v3.0 only and fixed in v3.1. It does have APM-560
+  (up to v3.0, fixed in v3.1), I2C-308 and RMT-176. Avoid v3.0; v3.1 or later is the best choice.
 * **ESP32-P4-WIFI6-DB** (new): "ESP32-P4X", ESP32-C5 for dual-band Wi-Fi 6, 32 MB PSRAM, 32 MB flash, 2-lane CSI for the
   OV5647, 27 GPIOs, 70 x 21 mm. The article says "a few fixes" and names no camera fix
   ([CNX Software](https://www.cnx-software.com/2026/12/23/waveshare-esp32-p4-wifi6-db-board-gains-dual-band-wifi-6-ships-with-optional-touch-display-camera-and-speaker/)).
@@ -303,4 +307,4 @@ runs on core 0. No IMU is needed. The steps add one load at a time, 60 s each; r
 * Record with the numbers: chip revision, ESP-IDF version, clock rates and the `sdkconfig`.
 * Proposed pass mark, for the owner to confirm: no missed tick and a delay under 50 us (5 % of the period) in step 5.
 * If it fails: the P4 records video only, and another board flies.
-* Needed first: the board plugged in with its camera and a microSD card, and ESP-IDF installed (neither on 2026-12-23).
+* Needed first: the camera and a microSD card on the board, and ESP-IDF v5.5 (being installed on 2026-12-23).

@@ -147,6 +147,9 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME py_test_event_streams_decode
              COMMAND ${CMAKE_COMMAND} -E env EVENT_TRACE_EXE=$<TARGET_FILE:test_event_trace>
                      ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_event_streams_decode.py)
+    add_test(NAME py_test_raw_sensor_frames
+             COMMAND ${CMAKE_COMMAND} -E env EVENT_TRACE_EXE=$<TARGET_FILE:test_event_trace>
+                     ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_raw_sensor_frames.py)
     # [SPEC-STUDIO-11] [SPEC-STUDIO-17] live profiler / timeline state (no GUI)
     add_test(NAME py_test_live_profile
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_live_profile.py)
@@ -231,7 +234,7 @@ if(_abx_tests)
 endif()
 
 # [SPEC-AUDIT-17] a skip is visible: these tests exit 77 when part of them cannot run (review G-9)
-foreach(_abx_skippable py_test_event_streams_decode py_test_live_profile py_test_toolchain_files)
+foreach(_abx_skippable py_test_event_streams_decode py_test_raw_sensor_frames py_test_live_profile py_test_toolchain_files)
     if(TEST ${_abx_skippable})
         set_tests_properties(${_abx_skippable} PROPERTIES SKIP_RETURN_CODE 77)
     endif()

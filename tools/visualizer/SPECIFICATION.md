@@ -358,6 +358,17 @@ The visualizer MUST provide a Flow Integrity & Pacing Eye tab (within `CoreStudi
 * **Verified by**: `host-tests` (`tests/test_visualizer_sdk.py`)
 * **Implementation Target**: `tools/visualizer/abstractx_studio.py`, `tools/visualizer/event_streams.py`
 
+### `[SPEC-STUDIO-19]` Raw Sensor Samples from a Coprocessor
+* **Requirement**: Studio shows the samples a coprocessor sends without decoding them: type `DmaStream`, telemetry
+  channel, target address 0. Tag 1 is the ICM-42688-P's 14-byte burst; tag 3 is a compass sample, X, Y, Z big-endian.
+  Studio turns them into the layouts of `sensor_contract.py` before its panels see them; every other TLP passes
+  unchanged. Tag 2 (GPS) already has Studio's layout.
+* **Limit**: a raw compass sample does not name its chip. It is taken as an HMC5883L at 1.3 Ga, inav's setting.
+* **Rationale**: the E902 has no floating point unit and 128 KB; decoding belongs on the PC. Before this the IMU
+  sample was read as another event with wrong numbers, and the compass panel stayed empty (Cubie A7Z, 2026-12-23).
+* **Verified by**: `host-tests` (`tests/test_raw_sensor_frames.py`)
+* **Implementation Target**: `tools/visualizer/raw_sensor_frames.py`, `tools/visualizer/abstractx_studio.py`
+
 ### `[SPEC-STUDIO-18]` Which Board We Are Talking To
 * **Requirement**: every Connect and Reconnect first asks the board (`tools/board_target.py` `detect()`:
   device-tree model, remoteproc state and firmware name) and shows the answer in the status bar: model,

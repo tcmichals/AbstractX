@@ -27,6 +27,7 @@ import fcntl
 import glob
 import os
 import select
+import signal
 import socket
 import struct
 import sys

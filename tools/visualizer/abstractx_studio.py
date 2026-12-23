@@ -65,9 +65,10 @@ except ImportError:
 try:
     import runtime_stats
     import event_streams
+    import raw_sensor_frames
     import live_profile
 except ImportError:
-    from tools.visualizer import runtime_stats, event_streams, live_profile
+    from tools.visualizer import runtime_stats, event_streams, live_profile, raw_sensor_frames
 
 # Firmware ELF the profiler symbolizes against ([SPEC-STUDIO-11]); --elf overrides.
 DEFAULT_ELF = REPO_ROOT / "build_e906_irq" / "apps" / "e906_repl_app" / "e906_repl_app"
@@ -1404,8 +1405,8 @@ def udp_receiver_thread(port: int, sim_mode: bool):
 
                 if len(data) >= 64:
                     for off in range(0, len(data) - 63, 64):
-                        frame = data[off:off+64]
-                        
+                        frame = raw_sensor_frames.to_studio(data[off:off+64])
+
                         # One byte order: every TLP is little-endian ([SPEC-TLP-01], 2026-11-05). The
                         # big-endian branch for the removed FPGA IMU auto-DMA core is gone ([SPEC-TLP-07]).
                         le_type, le_flags, le_tag, le_ch, le_addr, le_len, le_seq, le_ts = struct.unpack("<BBBBIHHQ", frame[:20])

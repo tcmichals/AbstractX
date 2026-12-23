@@ -4722,3 +4722,14 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
 * Fix: UART4 receives by interrupt by default (`[SPEC-E902-HAL-02]`); DMA stays available through `set_dma(true)`.
   Cubie A7Z: GPS setup completes at once, 250 samples at 8 Hz, 0 lost; IMU 1,008.9 Hz with no gap at the same time.
 * `process-gap`: the host model wrote partial packages as the T527 does, and its test used the T527's register offset.
+
+## [2026-12-23] - Studio live with the E902 (Cubie A7Z)
+
+* `process-gap`: `e906_rpmsg_bridge.py` used `signal` without importing it, so its `main()` died at start; its tests
+  never ran `main()`. A test now checks the imports.
+* `incorrect-assumption`: Studio expected decoded IMU and compass packets. The E902 sends the raw samples; Studio
+  converts them now (`[SPEC-STUDIO-19]`).
+* Result with inav's E902 program: about 1,009 IMU, 10 compass and 8 GPS packets a second, 3D fix; CPU 19 % busy,
+  interrupts 4.5 %, coroutine pool 1,280 of 12,288 B in use.
+* Open: roll and pitch stay 0 (nothing sends an attitude); the course and drift on the compass panel are made up in
+  live mode, against `[SPEC-STUDIO-14]`; the Connect button starts the A5E's bridge, not this one (`TODO.md`).
