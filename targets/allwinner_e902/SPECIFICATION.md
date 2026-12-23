@@ -116,7 +116,8 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Register layout**: checked against the A733 user manual, 18.8. On a Cubie A7Z (2026-12-23) both
   ports completed every single-lane and dual-read transfer for 230 s; no device has answered with valid data yet.
 * **Verified by**: `host-tests`
-* **Not implemented yet**: DMA (at 10 MHz one interrupt per 64 bytes is one per 51 us single, 26 us dual)
+* **No DMA, on purpose**: the IMU burst (15 bytes) and one TLP (64 bytes) fit the FIFO, so DMA saves little. For longer
+  transfers it is not implemented (at 10 MHz one interrupt per 64 bytes is one per 51 us single, 26 us dual).
 * **Implementation Target**: `targets/allwinner_e902/src/spi.cpp`
 
 ### `[SPEC-E902-HAL-02]` UART4 (GPS)
