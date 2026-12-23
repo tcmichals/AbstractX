@@ -187,7 +187,7 @@ void E906I2c::complete_async(I2cStatus status, size_t bytes) noexcept {
     res.status = status;
     res.transferred_bytes = bytes;
     res.msgs_done = status == I2cStatus::Ok ? static_cast<uint8_t>(active_req_.msgs.size()) : 0;
-    res.timestamp_us = ::hal::Timer::get_time_ns() / 1000ULL;
+    res.timestamp_us = ::hal::Timer::get_time_us();
     push_completion_from_isr(active_req_, res);
     set_hardware_idle_from_isr();
 }

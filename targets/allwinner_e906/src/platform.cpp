@@ -10,6 +10,7 @@
 #include "abstractx/interrupt_lock.hpp"
 #include "hal/idle_policy.hpp"
 #include "hal/timer.hpp"
+#include "hal/tick_math.hpp"
 #include "hal/msgbox.hpp"
 #include "hal/clic.hpp"
 #include "hal/soc.hpp"
@@ -38,11 +39,11 @@ public:
     }
 
     uint64_t get_time_us() const override {
-        return ::hal::Timer::get_time_ns() / 1000ULL;
+        return ::hal::Timer::get_time_us();
     }
 
     uint32_t get_time_ms() const override {
-        return static_cast<uint32_t>(::hal::Timer::get_time_ns() / 1'000'000ULL);
+        return ::hal::Timer::get_time_ms();
     }
 
     // @impl [SPEC-ARCH-15] docs/DESIGN_SPECIFICATION.md (step() expires sleeps)
@@ -51,7 +52,7 @@ public:
         (void)::hal::Timer::service_due();
         const uint64_t t = ::hal::Timer::next_deadline_ticks();
         if (t == UINT64_MAX) return kNever;
-        return (t + ::hal::Timer::TICKS_PER_US - 1u) / ::hal::Timer::TICKS_PER_US;  // round up
+        return ::hal::ticks::divide<static_cast<uint32_t>(::hal::Timer::TICKS_PER_US)>(t + ::hal::Timer::TICKS_PER_US - 1u).q;  // round up
     }
 
 protected:

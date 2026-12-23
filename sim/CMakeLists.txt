@@ -57,6 +57,10 @@ target_link_libraries(test_e902_uart_dma PRIVATE abstractx_core)
 foreach(scn port_default clocks_off ok line51 first_dead no_copy no_line line_sticks timer_stopped)
     add_test(NAME sim_test_e902_uart_dma_${scn} COMMAND test_e902_uart_dma ${scn})
 endforeach()
+# [SPEC-E906-IRQ-03] ticks to time without a 64-bit divide
+add_executable(test_e906_tick_math test_e906_tick_math.cpp)
+target_include_directories(test_e906_tick_math PRIVATE ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
+add_test(NAME sim_test_e906_tick_math COMMAND test_e906_tick_math)
 # [SPEC-E902-IRQ-02] real gpio_irq.cpp on memory mapped at the A733's R_PIO address
 add_executable(test_e902_gpio_irq test_e902_gpio_irq.cpp
                ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/src/gpio_irq.cpp)

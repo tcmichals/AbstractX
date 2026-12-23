@@ -1,9 +1,9 @@
 #include "timer.hpp"
 #include "abstractx/executor.hpp"
 #include "hal/clic.hpp"
+#include "hal/tick_math.hpp"
 #include "abstractx/isr_dispatcher.hpp"
 #include "abstractx/trace/event_trace.hpp"
-#include <numeric>
 #include <atomic>
 #include <etl/intrusive_list.h>
 
@@ -91,16 +91,15 @@ uint64_t Timer::get_ticks() noexcept {
 }
 
 uint64_t Timer::get_time_us() noexcept {
-    return get_ticks() / TICKS_PER_US;
+    return ticks::divide<static_cast<uint32_t>(TICKS_PER_US)>(get_ticks()).q;
 }
 
 uint64_t Timer::get_time_ns() noexcept {
-    constexpr uint64_t kGcd = std::gcd(uint64_t{1000}, TICKS_PER_US);
-    return get_ticks() * (1000ULL / kGcd) / (TICKS_PER_US / kGcd);
+    return ticks::to_ns<static_cast<uint32_t>(TICKS_PER_US)>(get_ticks());
 }
 
 uint32_t Timer::get_time_ms() noexcept {
-    return static_cast<uint32_t>(get_ticks() / TICKS_PER_MS);
+    return static_cast<uint32_t>(ticks::divide<static_cast<uint32_t>(TICKS_PER_MS)>(get_ticks()).q);
 }
 
 void Timer::cancel_alarm() noexcept {

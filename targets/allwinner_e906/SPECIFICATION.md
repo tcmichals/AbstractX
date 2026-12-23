@@ -524,6 +524,9 @@ and by `testFreeRTOS` (cubie-a5e, 2026-10-20). Numbers not in this table are not
 * **Requirement**: `mtime` is at `0xE000BFF8` and `mtimecmp` at `0xE0004000` (not `0x1400xxxx`), both
   counting the 24 MHz oscillator; `hal::Timer` ticks are `mtime` ticks. `mcycle` counts the 200 MHz
   core clock (measured: `mcycle`/200000 per ms matched 24,000,410 `mtime` ticks over 1 s).
+* **Requirement**: ticks become ns, us and ms exactly (rounded down), with 32-bit divides only
+  (`include/hal/tick_math.hpp`). The time is read several times per sample, and a software 64-bit divide costs
+  about 2,000 cycles (10 us) on the E902 (Cubie A7Z, 2026-12-23).
 * **Requirement**: the timer interrupt (line 7) is level while `mtime >= mtimecmp`; the handler
   re-arms or parks `mtimecmp` at all-ones before returning, never leaves it matched.
 * **Requirement (FreeRTOS / external scheduler coexistence, [SPEC-E906-RTOS-03])**: when running
@@ -549,8 +552,8 @@ and by `testFreeRTOS` (cubie-a5e, 2026-10-20). Numbers not in this table are not
   for pin and reset timing; everything else sleeps with a coroutine. `mtime` / `mtimecmp` addresses are
   `E906_MTIME_BASE` / `E906_MTIMECMP_BASE`, overridable so `sim/test_e906_timer_irq.cpp` compiles the
   real `timer.cpp` against fake registers.
-* **Verified by**: `e906-board-selftest` (`tests/board/test_e906_irq.py`), `host-tests` (`sim/test_e906_timer_irq.cpp`)
-* **Implementation Target**: `targets/allwinner_e906/src/timer.cpp`, `targets/allwinner_e906/include/hal/timer.hpp`, `targets/allwinner_e906/src/platform.cpp`
+* **Verified by**: `e906-board-selftest` (`tests/board/test_e906_irq.py`), `host-tests` (`sim/test_e906_timer_irq.cpp`, `sim/test_e906_tick_math.cpp`)
+* **Implementation Target**: `targets/allwinner_e906/src/timer.cpp`, `targets/allwinner_e906/include/hal/timer.hpp`, `targets/allwinner_e906/include/hal/tick_math.hpp`, `targets/allwinner_e906/src/platform.cpp`
 
 ### `[SPEC-E906-IRQ-04]` RPMsg Doorbell Interrupt (No Polling)
 * **Requirement**: Linux kicks arrive on MSGBOX channels 0 and 1 (CLIC line 17, level until the

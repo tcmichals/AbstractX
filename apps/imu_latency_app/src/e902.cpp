@@ -73,7 +73,7 @@ ax::coro::Task<void> collect() {
                 now = hal::Timer::get_time_ns();
                 read = counter();
             }
-            const uint64_t edge = read - (now - t.wire.timestamp_ns) * imulat::kTicksPerUs / 1000U;
+            const uint64_t edge = read - static_cast<uint32_t>(now - t.wire.timestamp_ns) * imulat::kTicksPerUs / 1000U;   // under 178 ms: fits
             std::memcpy(t.wire.payload + imulat::kEdgeAt, &edge, sizeof(edge));
             std::memcpy(t.wire.payload + imulat::kReadAt, &read, sizeof(read));
             ax::hal::platform_send_telemetry(reinterpret_cast<const uint8_t*>(&t), sizeof(t));

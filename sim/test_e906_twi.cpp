@@ -41,6 +41,7 @@ int g_attached = 0;
 namespace hal {
 uint64_t Timer::get_ticks() noexcept { return g_ticks; }
 uint64_t Timer::get_time_ns() noexcept { return g_ticks * 1000ULL / TICKS_PER_US; }
+uint64_t Timer::get_time_us() noexcept { return get_time_ns() / 1000U; }
 void Timer::arm_wake(uint64_t t) noexcept { g_wake = t; }
 void Timer::delay_us(uint32_t us) noexcept { g_ticks += us * TICKS_PER_US; }
 void Ccu::enable_module(BusModule) noexcept {}

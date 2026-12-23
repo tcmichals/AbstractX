@@ -4807,3 +4807,20 @@ Edge to data in the Linux thread, us, median / 99.9 % / worst (samples missed):
   40,000 at 8 kHz.
 * Open: the engine's 2 to 6 ms stalls (not in `linux`); first WHO_AM_I after a pause reads 00 on Linux; no run had the
   flight code, I2C and SPI in parallel, or a pass longer than 6 s.
+
+## [2026-12-23] - E902: a third faster by removing 64-bit divides ([SPEC-E906-IRQ-03])
+
+* `incorrect-assumption`: the instruction cache was the first suspect. The A733's E902 has none: `mhcr`
+  stays 0 after writing bit 0, `mcor` traps. It needs none: 4,096 instructions took 4,166 cycles from SRAM A2.
+* Cause: `Timer::get_time_ns()` divided a 64-bit number in software, about 2,000 cycles (10 us) each, and
+  `get_time_us()` did it twice. Both are called several times per sample. Now three 32-bit divides, exact.
+
+| Cubie A7Z | before | after |
+| :--- | :--- | :--- |
+| Edge to coroutine, 8 kHz, IMU only: median / worst | 81 / 154 us | 59 / 84 us |
+| Edge to Linux thread, same runs: median / worst | 119 / 227 us | 91 to 95 / 132 us |
+| `inav_e902` at 1 kHz: CPU busy | 17.9 % | 11.9 % |
+| `inav_e902`: data-ready interrupt | 28.3 us | 17.4 us |
+
+Two runs each, old and new in turn, 32,000 samples, none missed; `performance` governor, Linux idle.
+The same code serves the E906, which was not rebuilt or run.
