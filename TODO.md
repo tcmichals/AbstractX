@@ -386,6 +386,7 @@ Open:
 - [x] pio2 tile register port is AXI4-Lite: AbstractX connects through `rtl/asp_pio_wrap.sv` (Wishbone classic -> ZipCPU `wbm2axilite` -> tile, [SPEC-TLP-05]); third-party licenses in `docs/THIRD_PARTY.md`. Clone with `--recurse-submodules` (nested `rtl/pio/third_party/`).
 - [ ] Python duplicates: `flight_sensors.py`, `sensor_contract.py` exist in `applib/python/drivers/` and `apps/e906_repl_app/`. Linux `spi_worker.hpp` / `hal_uart.cpp` embed ICM-42688 / UBX simulators in the target HAL (move to `sim/`).
 - [x] ESP32-P4 stubs refuse (SPI/mailbox `NotSupported`, sleep `Error`; timer stub was abstract) ([SPEC-ESP32P4-HAL-00], `sim/test_esp32p4_stubs.cpp`).
+- [ ] **ESP32-P4: can it fly and record video at once?** Undecided, no numbers. Test and result table: `docs/tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md` section 7. First: read the chip revision of the owner's board, install ESP-IDF.
 - [ ] ESP32-P4: set `ABSTRACTX_SMP_CORES=2` + `abstractx_core_id()` when both cores share queues; no ESP-IDF build has been run.
 - [ ] SpecTrace (EL-1027-32): 65 `@verifies` claims after the merge with upstream with no test behind them (`--check-verifies`); `audit_specs.py` only reads `docs/DESIGN_SPECIFICATION.md` (47 of 221 requirements).
 

@@ -76,7 +76,7 @@ graph TD
 
 ## 2. Deep Dive: ESP32-P4 Silicon Errata & Workarounds
 
-The production silicon on the Waveshare board is **ESP32-P4 Revision v3.x** (specifically `ESP32-P4NRW32X`). When streaming video, encoding H.264/JPEG, and recording to an SD card while running real-time flight loops, developers encounter five distinct silicon errata:
+The errata below are for **ESP32-P4 revision v3.x** (`ESP32-P4NRW32X`). The revision of the owner's board has not been read and may be older (section 7). When streaming video, encoding H.264/JPEG, and recording to an SD card while running real-time flight loops, developers encounter five distinct silicon errata:
 
 ### Summary Matrix of ESP32-P4 Errata
 
@@ -128,10 +128,10 @@ The production silicon on the Waveshare board is **ESP32-P4 Revision v3.x** (spe
 #### 3. `[APM-560]` Concurrent AHB Master Bus Stalls
 * **The Root Cause**: When multiple internal bus masters (ISP 2D-DMA, H.264 encoder, SDMMC DMA, and Wi-Fi EMAC/SDIO) concurrently pull or push block data to PSRAM, an unauthorized transaction flag in the APM is improperly triggered and fails to mask downstream responses, stalling legitimate video stream data transfers.
 * **The Failure Mode**: Intense video streaming to the SD card freezes the entire SoC if the real-time flight loop relies on PSRAM.
-* **AbstractX Architectural Immunity**:
-  AbstractX completely sidesteps this failure mode by **Memory Domain Isolation**:
+* **AbstractX design against it (not built, not measured; section 7)**:
+  AbstractX is designed to avoid this failure mode by **Memory Domain Isolation**:
   * **Core 1 Flight Loop**: Runs **100% out of on-chip L2 SRAM (768 KB)**. The C++20 task graph, SPSC ring buffers, attitude EKF matrices, and sensor drivers never make a single memory access to PSRAM.
-  * **Result**: Even if the video pipeline and SD card controller saturate or temporarily stall the external PSRAM MSPI bus, **the 8 kHz IMU flight loop never experiences a single microsecond of jitter**.
+  * **Expected result**: a stalled PSRAM bus does not delay the flight loop. How much delay remains is not known; the test in section 7 measures it.
 
 ---
 
@@ -218,6 +218,7 @@ coro::Task<void> video_sd_recorder_task(CameraDriver& cam, SdCardDriver& sd) {
 To guarantee all hardware workarounds are enabled:
 
 ```ini
+# Only for a v3.x chip: an older one refuses to boot this image. Read the revision first (section 7).
 # Force minimum revision to v3.0 (enables native v3.x image processing & DMA paths)
 CONFIG_ESP_REV_MIN_FULL=300
 
@@ -256,3 +257,50 @@ CONFIG_SOC_SDMMC_NUM_SLOTS=2
    ```bash
    python3 tools/visualizer/abstractx_studio.py --port 9870
    ```
+
+---
+
+## 7. Flight Code and Camera on One Chip: What Is Known, and the Test (2026-12-23)
+
+**Status: not decided, and treated as a big risk** (owner, 2026-12-23). Nothing else may depend on it until the test
+below has numbers. An earlier AI answer said it cannot work, on the old or the new chip. That answer gave the
+owner no measurement, and none was found for the opposite either.
+
+### Known, with sources
+* The chip has hardware for the camera input, image processing and H.264, up to 1080p at 30 fps
+  ([ESP-H264](https://docs.espressif.com/projects/esp-techpedia/en/latest/esp-friends/solution-introduction/multimedia/component-description/esp-h264.html)).
+  One project reports about 28.8 fps at 1080p, with 33.8 ms per frame in the encoder, and that a 1080p frame (about
+  3 MiB) does not fit in internal memory ([vstreamer PR 21](https://github.com/FlyingComputer2/vstreamer/pull/21)).
+* Frames therefore live in PSRAM. Flight code that touches PSRAM, or code read from flash through the same cache,
+  can be delayed by video traffic.
+* No published CPU load or PSRAM bandwidth for this pipeline was found.
+* Old and new chips differ in pin 54 and the DCDC circuit, so v3.x needs a new board layout
+  ([CNX Software](https://www.cnx-software.com/2026/03/23/esp32-p4-revision-3-0-gains-new-power-rail-requires-new-pcb-design-and-firmware/)).
+  No erratum about the camera, image processor or H.264 was found, so "the new chip fixes the camera" is unconfirmed.
+
+### Boards
+* **The owner's ESP32-P4-WIFI6**: revision not read. On Waveshare's ESP32-P4-WIFI6-DEV-KIT, board Rev1.1 has chip v1.3
+  and Rev1.2 has v3.1 ([FAQ](https://docs.waveshare.com/ESP32-P4-WIFI6-DEV-KIT/FAQ)). Read it with `esptool chip_id`.
+* **ESP32-P4-WIFI6-DB** (new): "ESP32-P4X", ESP32-C5 for dual-band Wi-Fi 6, 32 MB PSRAM, 32 MB flash, 2-lane CSI for the
+  OV5647, 27 GPIOs, 70 x 21 mm. The article says "a few fixes" and names no camera fix
+  ([CNX Software](https://www.cnx-software.com/2026/12/23/waveshare-esp32-p4-wifi6-db-board-gains-dual-band-wifi-6-ships-with-optional-touch-display-camera-and-speaker/)).
+
+### The test
+A 1 kHz hardware timer starts a flight-like load on core 1, with its code and data in internal memory. All video work
+runs on core 0. No IMU is needed. The steps add one load at a time, 60 s each; repeat the last one for 10 minutes.
+
+| Step | Core 0 and hardware load | Loop delay max / 99.9 % (us) | Loop run time max (us) | Missed ticks | CPU core 0 / 1 (%) | Frames per s / lost |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | none | | | | | - |
+| 2 | camera to PSRAM, 1080p30 | | | | | |
+| 3 | + H.264 | | | | | |
+| 4 | + recording to microSD | | | | | |
+| 5 | + Wi-Fi telemetry | | | | | |
+| 6 | step 5 with the loop's code in flash and data in PSRAM | | | | | |
+
+* "Loop delay" is the time from the timer event to the first instruction of the loop, from the cycle counter, as a
+  histogram kept in internal memory and printed after the step.
+* Record with the numbers: chip revision, ESP-IDF version, clock rates and the `sdkconfig`.
+* Proposed pass mark, for the owner to confirm: no missed tick and a delay under 50 us (5 % of the period) in step 5.
+* If it fails: the P4 records video only, and another board flies.
+* Needed first: the board plugged in with its camera and a microSD card, and ESP-IDF installed (neither on 2026-12-23).
