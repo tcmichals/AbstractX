@@ -22,6 +22,7 @@ struct gpiod_edge_event_buffer;
 
 #include <cstdint>
 #include <ctime>
+#include <fcntl.h>
 #include <functional>
 #include <atomic>
 #include "eventfd.hpp"
@@ -96,6 +97,9 @@ public:
             return false;
         }
 
+        // A wake-up for an edge that is already gone must not block the reader.
+        const int fd = ::gpiod_line_request_get_fd(request_);
+        (void)::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
         event_buf_ = ::gpiod_edge_event_buffer_new(16);
         return true;
 #else

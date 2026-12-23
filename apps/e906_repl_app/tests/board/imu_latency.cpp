@@ -1,8 +1,9 @@
 // Copyright (C) 2026 Tim Michals
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @impl [SPEC-IMULAT-01] apps/imu_latency_app/SPECIFICATION.md
-// imu_latency e902|ring|linux|fifo|engine <1|4|8 kHz> <cpu> <seconds> [tuned]   (root; SCHED_FIFO 80)
+// imu_latency e902|ring|linux|fifo|engine|direct <1|4|8 kHz> <cpu> <seconds> [tuned]   (root; SCHED_FIFO 80)
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -359,19 +360,43 @@ int by_fifo(Samples& out, size_t want, uint64_t end, int khz) {
     return 0;
 }
 
-int by_engine(Samples& out, size_t want, uint64_t end) {
-    static abstractx::MpscTlpRing<> ring;
+// `direct`: the sample is used on the SPI thread, in the engine's notification, not handed to this thread.
+abstractx::MpscTlpRing<> g_ring;
+Samples* g_direct = nullptr;
+std::atomic<size_t> g_count{0};
+size_t g_want = 0;
+
+void use_on_bus_thread() {
+    abstractx::Tlp64 t{};
+    while (g_ring.pop(t)) {
+        const uint64_t here = counter();
+        if (g_direct->size() < g_want) g_direct->push_back({to_counter(t.wire.timestamp_ns), here, here});
+        g_count.store(g_direct->size(), std::memory_order_release);
+    }
+}
+
+int by_engine(Samples& out, size_t want, uint64_t end, bool direct) {
+    auto& ring = g_ring;
     static const auto ch = imulat::channel(kDrdy, 0);
     abstractx::target::set_linux_gpiochip(kChip);
     abstractx::hal::IoProcessorSetup s{};
     s.channels = std::span<const abstractx::hal::AutoChannelConfig>(&ch, 1);
     s.ingress_rx_ring = &ring;
+    if (direct) {
+        g_direct = &out;
+        g_want = want;
+        s.on_rx_pushed = etl::delegate<void()>::create<&use_on_bus_thread>();
+    }
     auto& io = abstractx::hal::get_target_io_processor();
     if (!io.configure(s) || !io.start()) return fail("engine");
     tune_irqs();
     if (!fast_edges()) return fail("PM_INT_DEB");
     abstractx::Tlp64 t{};
-    while (out.size() < want && mono_ns() < end) {
+    while (direct && g_count.load(std::memory_order_acquire) < want && mono_ns() < end) {
+        const timespec ms{0, 1'000'000};
+        nanosleep(&ms, nullptr);
+    }
+    while (!direct && out.size() < want && mono_ns() < end) {
         io.step(100);
         while (out.size() < want && ring.pop(t)) {
             const uint64_t here = counter();
@@ -412,7 +437,7 @@ int main(int argc, char** argv) {
     realtime(std::atoi(argv[3]));
     const uint64_t end = mono_ns() + static_cast<uint64_t>(secs + 2) * uint64_t{1'000'000'000};
     const int rc = e902 ? from_e902(v, want, end) : ring ? from_ring(v, want, end) : plain ? by_linux(v, want, end)
-                 : fifo ? by_fifo(v, want, end, khz) : by_engine(v, want, end);
+                 : fifo ? by_fifo(v, want, end, khz) : by_engine(v, want, end, std::strcmp(mode, "direct") == 0);
     const sched_param p{};
     sched_setscheduler(0, SCHED_OTHER, &p);
     if (rc != 0 || v.size() < 100) { std::printf("%s: only %zu samples\n", mode, v.size()); return 1; }

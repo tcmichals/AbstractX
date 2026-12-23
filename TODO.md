@@ -330,7 +330,9 @@ Remaining:
 - [ ] **E902 IMU path** (`engineering_log.md` 2026-12-23, `apps/imu_latency_app`): (1) edge to coroutine takes 75 to 95 us, about 12 us of it on the SPI wire: 59 us on 2026-12-23 before the faster `memcpy`; measure again; (2) handover to Linux adds about 40 us: try a shared-memory ring ([SPEC-ARCH-08]); no DMA, the burst fits the SPI FIFO; (3) repeat with GPS and compass running.
 - [ ] **Profile the Linux target with our own tools** (AGENTS.md 10.12): spans for the SPI and I2C worker threads and the GPIO event, so `tools/profile_report.py` shows a Linux stall. Then use it on the samples the engine misses at 8 kHz under load, and on SPI and I2C in parallel. (The 2 to 6 ms start-up stall is fixed.)
 - [ ] **Linux must not lose IMU samples** (owner, 2026-12-23; before any E902 against Linux verdict): prove or refute the clock lock in the SPI driver, find the loss at fixed speed under load, isolate a core and its interrupts, read through the sensor's FIFO.
-- [ ] **Fewer thread hand-offs per IMU sample on Linux** (2026-12-23, proposed to the owner): the SPI thread waits for the edge itself; the IMU's interrupts and that thread on one isolated core.
+- [x] **No hand-off between edge and SPI read on Linux** (2026-12-23): the SPI thread waits for the edge itself ([SPEC-LINUX-GPIO-01]).
+- [ ] **Linux IMU path, next**: SPI thread and the IMU's interrupts on one isolated core, the application thread on another; then the sensor's FIFO.
+- [ ] **Serial through `epoll` on the engine thread** instead of one reader thread per port (owner, 2026-12-23; [SPEC-LINUX-HAL-03]).
 - [ ] **AbstractX's Linux engine stopped after one sample** on its first start after a reboot (A7Z, once; not seen in six more runs).
 - [ ] **E902: 13 us from data-ready to SPI start**: time each step and one register access, then shorten it.
 - [ ] **A7Z flight setup**: fixed CPU speed if samples are lost without it (owner, 2026-12-23), heat protection stays on (`performance` keeps it), one core free. With the sample ring the timing was the same with either governor; confirm with a longer run.

@@ -41,10 +41,10 @@ For mission-critical industrial applications where Linux kernel scheduling jitte
 
 `targets/linux/src/io_processor.cpp` provides the native Linux implementation of the **Sensor HW Fusion API**:
 1. **Trigger Handling (`epoll` Integration)**:
-   - **Physical ISR Trigger**: `libgpiod` v2 edge detection (`gpiod_line_request_get_fd()`) is registered directly in `epoll_wait()`. Zero background polling threads are required.
+   - **Physical ISR Trigger**: `libgpiod` v2 edge detection (`gpiod_line_request_get_fd()`) is registered in the `epoll` of the worker thread of the sensor's bus. No extra thread is needed.
    - **Periodic Auto-Trigger**: POSIX `timerfd` can be registered directly in `epoll_wait()` to drive periodic sensor sweeps.
 2. **Autonomous ASAP Read & Forward**:
-   - On trigger, the reactor latches the nanosecond kernel timestamp (`gpiod_edge_event_get_timestamp_ns()`) and immediately dispatches the transfer to `SpiWorker`.
+   - On trigger, the bus worker takes the nanosecond kernel timestamp (`gpiod_edge_event_get_timestamp_ns()`) and makes the transfer itself, with no thread switch in between.
    - On bus completion, the payload is wrapped into a 64-byte `DMA_Stream` TLP stamped with the kernel timestamp and pushed into the I/O processor's ingress ring (`ingress_rx_ring`, `io_processor.yaml`); `notify_host()` then signals the RX doorbell eventfd and calls `abstractx::wake()`.
 3. **Bus Lockout Invariant (`ASP_STATUS_BUS_LOCKED`)**:
    - When Auto-DMA is armed (`auto_mode == true`), the bound bus is locked exclusively for autonomous streaming.
@@ -222,17 +222,22 @@ on Linux. They hand each request to `SpiWorker` / `I2cWorker`, whose thread runs
   requested a line. (The A5E bank-I observation below was made with `gpiomon`, independent of this.)
 * **Requirement**: edge timestamps are `CLOCK_MONOTONIC` ns: the kernel's
   `gpiod_edge_event_get_timestamp_ns()` on hardware (monotonic by default), `clock_gettime` for a
-  simulated edge. Each simulated edge (`linux_simulate_edge(pin)`, SITL only) is delivered as one
-  trigger, never merged with the next.
-* **Requirement**: the trigger runs `IoEngine::on_trigger` on the thread that calls `step()` /
-  `run()`; the SPI completion runs on the `SpiWorker` thread and only pushes the TLP and calls
+  simulated edge. Edges found together start one read, stamped with the newest: the sensor holds one
+  sample. The older ones count in `auto_overruns()`; none is dropped silently.
+* **Requirement (no hand-off between threads for one device, owner 2026-12-23)**: a data-ready edge is
+  waited for by the worker thread of the channel's own bus. `SpiWorker` / `I2cWorker` sleep in one
+  `epoll` on their request eventfd and the gpiod lines of their channels, run `IoEngine::on_trigger`
+  and make the transfer themselves. The engine thread (`step()` / `run()`) MUST NOT be needed for a
+  sample and MUST NOT make a blocking bus call. Rationale: through the engine thread, an IMU at 8 kHz
+  with 7 cores loaded lost 1,811 and 2,096 of 32,000 samples on the Cubie A7Z; without it 97 and 112.
+* **Requirement**: the SPI completion runs on the `SpiWorker` thread and only pushes the TLP and calls
   `on_rx_pushed` ([SPEC-LINUX-HAL-01]). `LinuxIoBackend` wakes its `epoll` reactor via a dedicated
   internal `wake_eventfd_` (never draining `rx_doorbell_` inside `poll_events`) and synchronizes
   trigger lifecycle across `init_channel`, `poll_events`, and `on_stop` so `stop()` from another
   thread safely wakes `poll_events()` without use-after-close.
 * **Not known yet**: on the Cubie A5E with kernel 7.1, bank-I edges latch `EINT_STA` but never
   reach Linux's GIC ([SPEC-E906-IRQ-07] "Not yet known"), so the hardware column is blocked.
-* **Verified by**: `host-tests` (`sim/test_linux_drdy_auto.cpp`; `sim/test_linux_gpio_edges.cpp`: the build has libgpiod v2 when pkg-config finds it), `sanitizer-gate`, `thread-sanitizer`
+* **Verified by**: `host-tests` (`sim/test_linux_drdy_auto.cpp`: also samples with no engine thread at all; `sim/test_linux_gpio_edges.cpp`: the build has libgpiod v2 when pkg-config finds it), `sanitizer-gate`, `thread-sanitizer`
 * **Implementation Target**: `targets/linux/src/io_processor.cpp`, `targets/linux/include/gpio_gpiod.hpp`, `targets/linux/include/linux_io.hpp`, `targets/linux/CMakeLists.txt`
 
 ### 2.5 Timer Subsystem (`CLOCK_MONOTONIC` & `timerfd`)

@@ -40,6 +40,13 @@ public:
     // Bind before start(); the worker thread reads it without a lock.
     void set_completion_sink(CompletionSink sink) noexcept { sink_ = sink; }
 
+    // Bind before start(). Replaces the wait for the next request: the worker thread sleeps in it until
+    // wakeup_fd() or something else the owner waits for is ready ([SPEC-LINUX-GPIO-01]: data-ready edges).
+    using WaitHook = etl::delegate<void()>;
+    void set_wait_hook(WaitHook hook) noexcept { wait_ = hook; }
+    int wakeup_fd() const noexcept { return wakeup_eventfd_.fd(); }
+    void drain_wakeup() noexcept { (void)wakeup_eventfd_.drain(); }
+
     ~I2cWorker() noexcept {
         stop();
     }
@@ -94,7 +101,8 @@ public:
         if (!pushed) {
             return false;
         }
-        (void)wakeup_eventfd_.notify(1);  // queued: never report it as refused
+        // Queued: never report it as refused. The worker itself empties the queue before it sleeps again.
+        if (self_ != this) (void)wakeup_eventfd_.notify(1);
         return true;
     }
 
@@ -161,8 +169,10 @@ private:
     }
 
     void worker_loop() noexcept {
+        self_ = this;
         while (running_.load(std::memory_order_acquire)) {
-            wakeup_eventfd_.wait_blocking();
+            if (wait_.is_valid()) wait_();
+            else wakeup_eventfd_.wait_blocking();
             if (!running_.load(std::memory_order_acquire)) break;
 
             hal::I2cRequest req;
@@ -335,6 +345,8 @@ private:
         req.complete(res);  // [SPEC-ARCH-16] 8: result, post and Done in one place (skips if abandoned)
     }
 
+    static inline thread_local const I2cWorker* self_{nullptr};   // the worker this thread runs, if any
+    WaitHook             wait_{};
     CompletionSink       sink_{};
     int                  fd_{-1};
     uint32_t             speed_hz_{400'000};

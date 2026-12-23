@@ -4987,3 +4987,23 @@ Cubie A7Z, `engine` with the new lock, one 4 s run each, core 7 not isolated. Lo
 * 4 kHz, idle, `performance`, 16,000 samples: one SPI interrupt per sample (16,016), all on core 0 while the reader is on core 7,
   besides the data-ready interrupt. System-wide context switches per sample: 8.3 for plain Linux, 10.4 for the engine.
 * `tuned` still does not work: the kernel refuses a new core for interrupt threads (`EINVAL`). They follow `smp_affinity`.
+
+## [2026-12-23] - Linux: the SPI thread waits for the edge itself ([SPEC-LINUX-GPIO-01])
+
+* **Change** (owner: no thread switch unless the work goes to another device): the data-ready line is in the SPI thread's
+  `epoll`, not the engine thread's. Edges found together start one read, stamped with the newest.
+* Cubie A7Z, `performance`, core 7 not isolated, 4 s runs, old and new alternating. Median us, lost of 32,000 at 8 kHz:
+
+| | old engine | new engine | plain Linux |
+| :--- | :--- | :--- | :--- |
+| 8 kHz, 7 cores loaded, run 1 | 114, 1,811 | 113, 97 | 85, 31 |
+| 8 kHz, 7 cores loaded, run 2 | 118, 2,096 | 113, 112 | 87, 30 |
+| 8 kHz, 8 cores loaded | not run | 160, 584 | 142, 607 |
+| 4 kHz, idle | 57, 0 of 16,000 | 55, 0 | 46, 0 |
+
+* Context switches per sample, idle, whole system: 10.4 before, 9.3 now, 8.3 plain Linux.
+* Where the rest of the gap is, 8 kHz with 7 cores loaded, two runs each (`imu_latency direct`: the sample is used on the SPI
+  thread): plain Linux 86 and 87 us, `direct` 104 and 107, handed to the application thread 117 and 117. So about 12 us are the
+  hand-over and about 18 us AbstractX's own work around the read. One suspect: three eventfd writes per sample.
+* `test-bug`: `imu_latency fifo` contradicts itself at 8 kHz (more samples lost than were sent). At 4 kHz with `schedutil` it lost
+  none by the sensor's time stamps, while plain Linux lost 2,462 of 16,000 with about 2,000 CPU speed changes in the run.

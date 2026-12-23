@@ -184,13 +184,15 @@ public:
     }
 
     // Trigger edge on `pin` (ISR, GPIO event or timer). Starts each armed channel on that pin.
+    // `older`: edges seen together with this one; their data is overwritten, so they count as overruns.
     // @impl [SPEC-ARCH-13] docs/DESIGN_SPECIFICATION.md
-    void on_trigger(uint32_t pin, uint64_t ts_ns) noexcept {
+    void on_trigger(uint32_t pin, uint64_t ts_ns, uint32_t older = 0) noexcept {
         for (size_t i = 0; i < num_channels_; ++i) {
             AutoState& a = autos_[i];
             {
                 InterruptGuard guard;
                 if (!a.cfg.auto_mode || a.cfg.trigger_pin != pin) continue;
+                if (older != 0) overruns_.fetch_add(older, std::memory_order_relaxed);
                 // @impl [SPEC-ARCH-13] docs/DESIGN_SPECIFICATION.md (busy covers the whole transfer)
                 if (a.busy.load(std::memory_order_acquire)) {
                     if (a.pending.load(std::memory_order_acquire)) {

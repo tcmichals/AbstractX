@@ -117,6 +117,23 @@ int main() {
     // stop() while another thread runs the engine, and edges and I2C requests keep coming ([SPEC-ARCH-01] no read under the
     // lock, [SPEC-ARCH-13] no transfer after stop): no deadlock, no read of a closed line, no worker
     // started again, and samples flow after every restart. configure() only runs between two run()s.
+    // The SPI thread waits for the edge itself ([SPEC-LINUX-GPIO-01]): samples flow while no thread runs
+    // the engine at all, so a busy engine thread cannot delay or lose one.
+    CHECK(io.configure(setup));
+    CHECK(io.start());
+    for (int i = 0; i < 100; ++i) {
+        CHECK(target::linux_simulate_edge(kDrdyPin));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        bool sample = false;
+        while (!sample && std::chrono::steady_clock::now() < deadline) {
+            sample = ring.pop(t);
+            if (!sample) std::this_thread::sleep_for(std::chrono::microseconds(20));
+        }
+        CHECK(sample);
+    }
+    io.stop();
+    while (ring.pop(t)) {}
+
     MpscTlpRing<> requests{};
     setup.egress_tx_ring = &requests;
     for (int round = 0; round < 200; ++round) {
