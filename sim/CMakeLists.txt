@@ -139,6 +139,10 @@ target_include_directories(test_cancellation PRIVATE ${CMAKE_SOURCE_DIR}/targets
 target_include_directories(test_linux_uart_short_write PRIVATE ${CMAKE_SOURCE_DIR}/targets/linux/include)
 target_include_directories(test_linux_i2c_no_false_ok PRIVATE ${CMAKE_SOURCE_DIR}/targets/linux/include)
 target_link_libraries(test_host_conformance_posix PRIVATE abstractx_host_posix)
+# [SPEC-REACTOR-05] sockets and RPMsg on the host's thread
+add_abstractx_sim(test_posix_host_watch    test_posix_host_watch.cpp)
+target_include_directories(test_posix_host_watch PRIVATE ${CMAKE_SOURCE_DIR}/targets/linux/include)
+target_link_libraries(test_posix_host_watch PRIVATE abstractx_host_posix)
 if(TARGET abstractx_host_asio)
     add_abstractx_sim(test_host_conformance_asio test_host_conformance_asio.cpp)
     target_link_libraries(test_host_conformance_asio PRIVATE abstractx_host_asio)

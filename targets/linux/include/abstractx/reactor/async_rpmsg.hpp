@@ -14,6 +14,11 @@
 #include <coroutine>
 #include "asp_coro.hpp"
 #include "epoll_reactor.hpp"
+#include <linux/rpmsg.h>
+#include <sys/ioctl.h>
+#include <array>
+#include <cstdio>
+#include <cstring>
 
 namespace abstractx::reactor {
 
@@ -39,8 +44,9 @@ public:
     // Moving carries the reactor the fd is registered with. Do not move or close
     // while an awaiter is suspended: its coroutine would never be resumed.
     AsyncRpmsgEndpoint(AsyncRpmsgEndpoint&& other) noexcept
-        : reactor_(other.reactor_), fd_(other.fd_) {
+        : created_(other.created_), reactor_(other.reactor_), fd_(other.fd_) {
         other.fd_ = -1;
+        other.created_ = false;
     }
 
     AsyncRpmsgEndpoint& operator=(AsyncRpmsgEndpoint&& other) noexcept {
@@ -48,7 +54,9 @@ public:
             close();
             reactor_ = other.reactor_;
             fd_ = other.fd_;
+            created_ = other.created_;
             other.fd_ = -1;
+            other.created_ = false;
         }
         return *this;
     }
@@ -59,9 +67,37 @@ public:
         return fd_ >= 0;
     }
 
+    // Connect to the channel the co-processor announces under this name and address. Linux makes no
+    // /dev/rpmsgN for it by itself: the control device does, on request, and the kernel picks N.
+    // The device node goes away when the endpoint is closed ([SPEC-REACTOR-03]).
+    bool open_channel(const char* name, uint32_t remote_addr, const char* ctrl_path = "/dev/rpmsg_ctrl0") noexcept {
+        if (fd_ >= 0) return true;
+        std::array<bool, kMaxNodes> before{};
+        for (size_t i = 0; i < kMaxNodes; ++i) before[i] = node_exists(i);
+        const int ctrl = ::open(ctrl_path, O_RDWR | O_CLOEXEC);
+        if (ctrl < 0) return false;
+        rpmsg_endpoint_info info{};
+        std::strncpy(info.name, name, sizeof(info.name) - 1);
+        info.src = 0xFFFFFFFFU;   // any
+        info.dst = remote_addr;
+        const bool made = ::ioctl(ctrl, RPMSG_CREATE_EPT_IOCTL, &info) == 0;
+        ::close(ctrl);
+        if (!made) return false;
+        for (size_t i = 0; i < kMaxNodes; ++i) {
+            if (before[i] || !node_exists(i)) continue;
+            std::array<char, 24> path = node_path(i);
+            if (!open(path.data())) return false;
+            created_ = true;
+            return true;
+        }
+        return false;
+    }
+
     void close() noexcept {
         if (fd_ >= 0) {
             reactor_->remove_fd(fd_);
+            if (created_) (void)::ioctl(fd_, RPMSG_DESTROY_EPT_IOCTL);
+            created_ = false;
             ::close(fd_);
             fd_ = -1;
         }
@@ -81,6 +117,12 @@ public:
         ssize_t result{0};
         int err{0};
         bool registered{false};
+
+        ~IoAwaiter() noexcept {   // destroyed while it waits: the reactor must not post its coroutine
+            if (!registered) return;
+            endpoint.waiting_ = false;
+            (void)endpoint.reactor_->modify_fd(endpoint.fd_, 0);
+        }
 
         void attempt() noexcept {
             if constexpr (kWrite) {
@@ -143,6 +185,15 @@ public:
     }
 
 private:
+    static constexpr size_t kMaxNodes = 16;
+    static std::array<char, 24> node_path(size_t i) noexcept {
+        std::array<char, 24> path{};
+        (void)std::snprintf(path.data(), path.size(), "/dev/rpmsg%u", static_cast<unsigned>(i));
+        return path;
+    }
+    static bool node_exists(size_t i) noexcept { return ::access(node_path(i).data(), F_OK) == 0; }
+
+    bool created_{false};   // we made the endpoint, so we remove it
     EpollReactor* reactor_;
     int fd_{-1};
     bool waiting_{false};

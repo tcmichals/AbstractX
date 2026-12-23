@@ -26,6 +26,15 @@ bool run_until(DoneFn done, void* ctx, uint64_t give_up_us) noexcept;
 void run() noexcept;
 void stop() noexcept;
 
+// Also wait on fd: while it is readable, ready(ctx) runs on the host's thread, between two step()s, as
+// an interrupt would: it posts coroutines and returns. It must read fd or unwatch it, or the host does
+// not sleep. Call both on the host's thread, or before run(). False: no free place, or fd is watched.
+// For coroutines on sockets, RPMsg and UIO: watch(reactor.fd(), &reactor::post_ready, &reactor).
+using ReadyFn = void (*)(void* ctx) noexcept;
+inline constexpr uint32_t kMaxWatches = 8;
+bool watch(int fd, ReadyFn ready, void* ctx) noexcept;
+void unwatch(int fd) noexcept;
+
 // Times the host blocked in ppoll() since the last reset (diagnostics and the conformance test).
 uint32_t waits(bool reset = false) noexcept;
 

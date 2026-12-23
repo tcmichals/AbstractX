@@ -5027,3 +5027,16 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * `test-bug`: `imu_latency ... tuned` moved the SPI interrupt to core 6 and never put it back. Every A7Z run after it, from
   the comparison of the old and new engine on, had it on core 6, not on core 0 as assumed. Old and new ran under the same
   setting, so those comparisons stand.
+
+## [2026-12-23] - Linux: the host's thread waits for sockets and RPMsg ([SPEC-REACTOR-05], [SPEC-REACTOR-03])
+
+* `product-bug`: coroutines waiting on `AsyncUdpSocket`, `AsyncRpmsgEndpoint` or `AsyncUioDevice` were never resumed: nothing waited on
+  their reactor. Now `posix_host::watch()` adds the reactor to the host's one wait and `reactor::post_ready()` posts the coroutines. No
+  thread, no interval. An awaiter destroyed while it waits disarms its fd.
+* `product-bug`: `AsyncRpmsgEndpoint::open("/dev/rpmsg0")` fails on the A7Z: Linux makes no device for a channel until
+  `/dev/rpmsg_ctrl0` is asked. `open_channel(name, address)` asks, and removes the endpoint on close.
+* Tests: `sim/test_posix_host_watch.cpp`: UDP packet to coroutine 49 us median on the PC. On the A7Z with INAV's programs: 4,036 IMU samples
+  per second over RPMsg, none lost in 7 s each: idle, 7 and 8 cores loaded (`performance`), and idle with `schedutil`.
+* Not checked: `open_channel` has no host test (needs the kernel driver); restart of the E902 while Linux is connected.
+* `test-bug`: `test_reactor` expected an event for a bound socket nobody waits on. Its pointer was the socket, not a coroutine, so
+  `post_ready()` would have resumed it as one. `bind()` no longer registers; the test checks a waiting and a destroyed receiver.

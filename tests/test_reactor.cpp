@@ -98,10 +98,25 @@ TEST(AbstractXReactorTest, AsyncUdpSocketLoopback) {
                             reinterpret_cast<struct sockaddr*>(&dest_addr), sizeof(dest_addr));
     CHECK_EQUAL(sizeof(send_payload), sent);
 
-    // Verify reactor detects packet arrival
+    // [SPEC-REACTOR-05] No event without a waiter: its pointer would not be a coroutine
     std::array<struct epoll_event, 4> events{};
-    int nevents = reactor.wait(events, 200);
-    CHECK_EQUAL(1, nevents);
+    CHECK_EQUAL(0, reactor.wait(events, 0));
+
+    // A waiter's coroutine is what the event carries, once; a destroyed waiter gets none
+    uint8_t wait_buf[64]{0};
+    const std::coroutine_handle<> waiter = std::noop_coroutine();
+    {
+        auto waiting = rx_sock.recv_async(wait_buf);
+        CHECK_TRUE(waiting.await_suspend(waiter));
+        CHECK_EQUAL(1, reactor.wait(events, 200));
+        POINTERS_EQUAL(waiter.address(), events[0].data.ptr);
+        CHECK_EQUAL(0, reactor.wait(events, 0));
+    }
+    {
+        auto destroyed = rx_sock.recv_async(wait_buf);
+        CHECK_TRUE(destroyed.await_suspend(waiter));
+    }
+    CHECK_EQUAL(0, reactor.wait(events, 0));
 
     // Receive via AsyncUdpSocket buffer
     uint8_t recv_buf[64]{0};

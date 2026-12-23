@@ -77,6 +77,9 @@ public:
         AsyncUioDevice& uio;
         uint32_t irq_count{0};
         bool ready{false};
+        bool waiting{false};
+
+        ~IrqAwaiter() noexcept { if (waiting) (void)uio.reactor_.modify_fd(uio.fd_, 0); }  // destroyed while it waits
 
         bool await_ready() noexcept {
             // Unmask IRQ before sleeping
@@ -87,11 +90,13 @@ public:
         }
 
         bool await_suspend(std::coroutine_handle<> handle) noexcept {
-            return uio.reactor_.modify_fd(uio.fd_, EPOLLIN | EPOLLONESHOT, handle.address()) ||
+            waiting = uio.reactor_.modify_fd(uio.fd_, EPOLLIN | EPOLLONESHOT, handle.address()) ||
                    uio.reactor_.add_fd(uio.fd_, EPOLLIN | EPOLLONESHOT, handle.address());
+            return waiting;
         }
 
         uint32_t await_resume() noexcept {
+            waiting = false;
             if (!ready) {
                 ::read(uio.fd_, &irq_count, sizeof(irq_count));
             }

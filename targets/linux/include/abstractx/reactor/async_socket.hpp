@@ -76,7 +76,7 @@ public:
             return false;
         }
 
-        return reactor_.add_fd(fd_, EPOLLIN, this);
+        return true;   // an awaiter registers the socket when it has to wait
     }
 
     void close() noexcept {
@@ -99,6 +99,9 @@ public:
         struct sockaddr_in* src_addr;
         ssize_t result{0};
         int err{0};  // saved: errno is stale by resume time
+        bool waiting{false};
+
+        ~RecvAwaiter() noexcept { if (waiting) (void)socket.reactor_.modify_fd(socket.fd_, 0); }  // destroyed while it waits
 
         void attempt() noexcept {
             socklen_t addr_len = sizeof(struct sockaddr_in);
@@ -114,11 +117,13 @@ public:
         }
 
         bool await_suspend(std::coroutine_handle<> handle) noexcept {
-            return socket.reactor_.modify_fd(socket.fd_, EPOLLIN | EPOLLONESHOT, handle.address()) ||
+            waiting = socket.reactor_.modify_fd(socket.fd_, EPOLLIN | EPOLLONESHOT, handle.address()) ||
                    socket.reactor_.add_fd(socket.fd_, EPOLLIN | EPOLLONESHOT, handle.address());
+            return waiting;
         }
 
         ssize_t await_resume() noexcept {
+            waiting = false;
             if (result < 0 && (err == EAGAIN || err == EWOULDBLOCK)) {
                 attempt();
             }
@@ -136,6 +141,9 @@ public:
         const struct sockaddr_in& dest_addr;
         ssize_t result{0};
         int err{0};  // saved: errno is stale by resume time
+        bool waiting{false};
+
+        ~SendAwaiter() noexcept { if (waiting) (void)socket.reactor_.modify_fd(socket.fd_, 0); }  // destroyed while it waits
 
         void attempt() noexcept {
             result = ::sendto(socket.fd_, buffer.data(), buffer.size(), 0,
@@ -149,11 +157,13 @@ public:
         }
 
         bool await_suspend(std::coroutine_handle<> handle) noexcept {
-            return socket.reactor_.modify_fd(socket.fd_, EPOLLOUT | EPOLLONESHOT, handle.address()) ||
+            waiting = socket.reactor_.modify_fd(socket.fd_, EPOLLOUT | EPOLLONESHOT, handle.address()) ||
                    socket.reactor_.add_fd(socket.fd_, EPOLLOUT | EPOLLONESHOT, handle.address());
+            return waiting;
         }
 
         ssize_t await_resume() noexcept {
+            waiting = false;
             if (result < 0 && (err == EAGAIN || err == EWOULDBLOCK)) {
                 attempt();
             }

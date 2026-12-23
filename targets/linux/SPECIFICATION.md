@@ -303,6 +303,7 @@ The reactor MUST provide zero-heap C++20 coroutine awaitables for UDP and TCP ne
 ### `[SPEC-REACTOR-03]` Non-Blocking Linux RPMsg-Lite Character Device Awaiter
 The reactor MUST provide a C++20 coroutine awaitable (`AsyncRpmsgEndpoint`) for Linux `virtio_rpmsg_bus` character devices (`/dev/rpmsgX` / `/dev/rpmsg_ctrlX`).
 * **Hardware Inter-Core Synchronization**: Reading from `/dev/rpmsgX` MUST suspend the coroutine until the Linux kernel virtio interrupt signals `POLLIN`.
+* **Connecting**: `open_channel(name, address)` asks `/dev/rpmsg_ctrl0` for the channel's endpoint, because Linux creates no `/dev/rpmsgN` by itself, and removes it again on close.
 * **Zero-Copy 64B TLP Transport**: Directly moves 64-byte `Tlp64` datagrams between user memory and shared SRAM coprocessor mailboxes without intermediate serialization.
 * **Refines**: `[SPEC-ARCH-01]`, `[SPEC-ARCH-08]`, `[SPEC-TLP-01]`
 * **Method**: `Test`
@@ -317,6 +318,15 @@ The reactor MUST provide a C++20 coroutine awaitable (`AsyncUioDevice`) for FPGA
 * **Method**: `Test`
 * **Verified by**: `host-tests`, `sanitizer-gate`
 * **Implementation Target**: `targets/linux/include/abstractx/reactor/async_uio.hpp`
+
+### `[SPEC-REACTOR-05]` The Host's Thread Waits for the Reactor
+* **Goal**: sockets, RPMsg and UIO need no thread and no polling interval of their own.
+* **Requirement**: `reactor::post_ready()` posts the coroutine of every ready fd and never resumes one itself ([SPEC-ARCH-10]).
+  `posix_host::watch(reactor.fd(), &reactor::post_ready, &reactor)` makes the POSIX host's one wait cover it. An awaiter destroyed
+  while it waits disarms its fd. Watched fds are looked at after every `step()`, also when a coroutine keeps the host busy.
+* **Refines**: `[SPEC-ARCH-10]`, `[SPEC-ARCH-15]`
+* **Verified by**: `host-tests` (`sim/test_posix_host_watch.cpp`), `sanitizer-gate`
+* **Implementation Target**: `targets/linux/include/abstractx/reactor/post_ready.hpp`, `hosts/posix/src/posix_host.cpp`
 
 ---
 
