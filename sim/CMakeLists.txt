@@ -61,6 +61,10 @@ endforeach()
 add_executable(test_e906_tick_math test_e906_tick_math.cpp)
 target_include_directories(test_e906_tick_math PRIVATE ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
 add_test(NAME sim_test_e906_tick_math COMMAND test_e906_tick_math)
+# [SPEC-IMULAT-02] shared-memory sample ring
+add_executable(test_imu_ring test_imu_ring.cpp)
+target_include_directories(test_imu_ring PRIVATE ${CMAKE_SOURCE_DIR}/apps/imu_latency_app/src)
+add_test(NAME sim_test_imu_ring COMMAND test_imu_ring)
 # [SPEC-E902-ARCH-01] the E902's memcpy and memset under other names
 add_executable(test_e902_mem test_e902_mem.cpp ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/src/mem.c)
 set_source_files_properties(${CMAKE_SOURCE_DIR}/targets/allwinner_e902/src/mem.c PROPERTIES

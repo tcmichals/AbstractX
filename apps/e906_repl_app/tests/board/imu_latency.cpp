@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tim Michals
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @impl [SPEC-IMULAT-01] apps/imu_latency_app/SPECIFICATION.md
-// imu_latency e902|linux|engine <1|4|8 kHz> <cpu> <seconds>   (root; SCHED_FIFO 80)
+// imu_latency e902|ring|linux|engine <1|4|8 kHz> <cpu> <seconds>   (root; SCHED_FIFO 80)
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +21,7 @@
 #include "abstractx/abstractx.hpp"
 #include "a733_regs.hpp"
 #include "linux_io.hpp"
+#include "ring.hpp"
 #include "sample.hpp"
 
 namespace {
@@ -125,6 +126,45 @@ int from_e902(Samples& out, size_t want, uint64_t end) {
     }
     ioctl(f, RPMSG_DESTROY_EPT_IOCTL);
     close(f);
+    return 0;
+}
+
+// @impl [SPEC-IMULAT-02] apps/imu_latency_app/SPECIFICATION.md
+int from_ring(Samples& out, size_t want, uint64_t end) {
+    const int f = open("/dev/mem", O_RDONLY | O_SYNC);
+    if (f < 0) return fail("/dev/mem");
+    void* m = mmap(nullptr, 4096, PROT_READ, MAP_SHARED, f, abstractx::target::a733::kSampleRing);
+    close(f);
+    if (m == MAP_FAILED) return fail("mmap");
+    const auto* ring = static_cast<const imulat::Slot*>(m);
+    uint32_t next = 0;
+    for (uint32_t i = 0; i < imulat::kSlots; ++i) next = std::max(next, uint32_t{ring[i].seq});
+    if (next == 0) { std::printf("the ring is empty\n"); return 1; }
+    ++next;
+    uint32_t lost = 0, torn = 0, w[imulat::kDataWords];
+    timespec t{};
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    while (out.size() < want && mono_ns() < end) {
+        for (;;) {
+            const auto r = imulat::ring_get(ring, next, w);
+            if (r == imulat::RingRead::Empty) break;
+            const uint64_t here = counter();
+            ++next;
+            if (r == imulat::RingRead::Overrun) { ++lost; continue; }
+            if (r == imulat::RingRead::Torn) { ++torn; continue; }
+            Rec v{0, 0, here};
+            std::memcpy(&v.edge, &w[0], 8);
+            std::memcpy(&v.read, &w[2], 8);
+            out.push_back(v);
+        }
+        t.tv_nsec += 20'000;
+        if (t.tv_nsec >= 1'000'000'000) { t.tv_nsec -= 1'000'000'000; ++t.tv_sec; }
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr);
+    }
+    timespec cpu{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu);
+    std::printf("  written over %u, torn %u, this thread used %.2f s of CPU\n", lost, torn,
+                static_cast<double>(cpu.tv_sec) + static_cast<double>(cpu.tv_nsec) / 1e9);
     return 0;
 }
 
@@ -234,19 +274,20 @@ void show(const char* name, std::span<double> v) {
 int main(int argc, char** argv) {
     if (argc != 5) return 2;
     const char* mode = argv[1];
-    const bool e902 = std::strcmp(mode, "e902") == 0, plain = std::strcmp(mode, "linux") == 0;
+    const bool e902 = std::strcmp(mode, "e902") == 0, plain = std::strcmp(mode, "linux") == 0,
+               ring = std::strcmp(mode, "ring") == 0;
     const int khz = std::atoi(argv[2]), secs = std::atoi(argv[4]);
     const uint8_t odr = khz == 8 ? 3 : khz == 4 ? 4 : 6;
     const size_t want = std::min(kMax, static_cast<size_t>(secs) * 1000U * static_cast<size_t>(khz));
     Samples& v = g_samples;
-    if (!e902) {
+    if (!e902 && !ring) {
         const int f = open(kSpi, O_RDWR);
         if (f < 0 || !imu_init(f, odr)) return fail("imu");
         close(f);
     }
     realtime(std::atoi(argv[3]));
     const uint64_t end = mono_ns() + static_cast<uint64_t>(secs + 2) * uint64_t{1'000'000'000};
-    const int rc = e902 ? from_e902(v, want, end) : plain ? by_linux(v, want, end) : by_engine(v, want, end);
+    const int rc = e902 ? from_e902(v, want, end) : ring ? from_ring(v, want, end) : plain ? by_linux(v, want, end) : by_engine(v, want, end);
     const sched_param p{};
     sched_setscheduler(0, SCHED_OTHER, &p);
     if (rc != 0 || v.size() < 100) { std::printf("%s: only %zu samples\n", mode, v.size()); return 1; }
@@ -265,7 +306,7 @@ int main(int argc, char** argv) {
     for (const double h : here) late += h > period;
     std::printf("%s %d kHz: %zu samples, period %.1f us, missed %zu, later than one period %zu\n", mode, khz, v.size(), period, missed, late);
     show("edge to edge", gap);
-    if (e902) show("edge -> data in the E902", core);
+    if (e902 || ring) show("edge -> data in the E902", core);
     show("edge -> data in Linux thread", here);
     return 0;
 }

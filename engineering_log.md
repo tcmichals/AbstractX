@@ -4869,3 +4869,25 @@ Edge to data at 8 kHz, IMU only, Linux idle, `performance` (32,000 samples, none
 
 `inav_e902` at 4 kHz with GPS and compass, 7 cores loaded: 32,286 samples, 0 lost. The E906 target builds with these
 changes; it was not run.
+
+## [2026-12-23] - IMU samples through shared memory instead of RPMsg ([SPEC-IMULAT-02])
+
+Cubie A7Z, 4 kHz, IMU only, edge to data in a real-time Linux thread, 16,000 samples a run, one run each. No sample was
+missed on either path; the ring had none written over and none torn. "Late" is more than one period (248 us).
+
+| Linux | RPMsg median / 99.9 % / worst (us) | late | ring median / 99.9 % / worst (us) | late |
+| :--- | :--- | ---: | :--- | ---: |
+| `performance`, idle | 72 / 84 / 101 | 0 | 57 / 68 / 69 | 0 |
+| `performance`, 7 cores loaded | 139 / 258 / 648 | 24 | 57 / 78 / 90 | 0 |
+| `schedutil`, idle | 101 / 144 / 188 | 0 | 57 / 68 / 74 | 0 |
+| `schedutil`, 7 cores loaded | 146 / 263 / 390 | 44 | 57 / 82 / 93 | 0 |
+| `performance`, heat slowdown by hand | 73 / 95 / 119 | 0 | 57 / 69 / 69 | 0 |
+
+* At 8 kHz with 7 cores loaded: RPMsg 109 / 200 / 622 us and 7,360 of 32,000 late; ring 57 / 75 / 83 us and none late.
+* The ring reader looks every 20 us, about 6 % of one core idle and 9 % loaded. Up to 20 us of its latency is that wait.
+* `tools/profile_report.py` on the E902 (4 kHz): 21.1 % busy with RPMsg, 20.1 % with the ring; coroutine resume 8.3 and
+  6.7 us. The gain is on Linux, not on the E902.
+* `performance` does not switch heat protection off: cooling state 3, set by hand, took the cores from 1,794 to
+  1,508 MHz and from 2,002 to 1,794 MHz. `schedutil` changes speed with load, not with heat.
+* Temperature: 49 to 50 C, 55 C at most after short loads; passive trips at 70 and 90 C. Not a steady-state test.
+* The 1 to 2 ms `schedutil` stalls seen before did not appear in these 4 s runs, on either path.

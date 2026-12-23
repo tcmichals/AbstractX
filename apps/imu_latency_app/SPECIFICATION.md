@@ -15,3 +15,16 @@
 * **Firmware**: `imu_latency_1k.elf`, `imu_latency_4k.elf`, `imu_latency_8k.elf`: the IMU only, no GPS or compass.
 * **Verified by**: `e902-build-layout`; run by hand, results in `engineering_log.md`
 * **Implementation Target**: `apps/imu_latency_app/src/e902.cpp`, `tests/board/imu_latency.cpp`
+
+### `[SPEC-IMULAT-02]` Samples through shared memory (prototype)
+* **Why**: an RPMsg message reaches a real-time Linux thread through a normal-priority kernel worker.
+* **Requirement**: `imu_latency_ring_4k.elf` and `imu_latency_ring_8k.elf` write each sample into a ring of 64 slots of
+  64 bytes and send no RPMsg. The writer clears the slot's sequence number, writes the data and a checksum, and writes the
+  number last. The reader checks the number before and after its copy, and the checksum. Lost and torn samples are counted.
+* **Place**: host `0x73000` to `0x73FFF` (E902 `0x40033000`), the unused top of the RPMsg pool; the vrings use the first
+  16 KB and the buffers 16 KB more. The allocator does not know about it, so this is for measuring only: a product
+  needs its own device tree node.
+* **No wake-up**: the Linux thread (`imu_latency ring`) looks every 20 us. Its latency includes that wait.
+* **Verified by**: `host-tests` (`sim/test_imu_ring.cpp`), `e902-build-layout`
+* **Implementation Target**: `apps/imu_latency_app/src/ring.hpp`, `apps/imu_latency_app/src/e902.cpp`,
+  `tests/board/imu_latency.cpp`

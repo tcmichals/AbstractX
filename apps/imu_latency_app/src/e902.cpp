@@ -8,6 +8,7 @@
 #include "hal/timer.hpp"
 #include "hal/trace.hpp"
 #include "memory_map.h"
+#include "ring.hpp"
 #include "sample.hpp"
 
 namespace ax = abstractx;
@@ -49,6 +50,14 @@ struct NextSample {
     void await_resume() const noexcept {}
 };
 
+void put_in_ring(uint64_t edge, uint64_t read, const uint8_t* sensor) noexcept {
+    uint32_t w[imulat::kDataWords]{};
+    std::memcpy(&w[0], &edge, 8);
+    std::memcpy(&w[2], &read, 8);
+    std::memcpy(&w[4], sensor, 14);
+    imulat::ring_put(reinterpret_cast<imulat::Slot*>(E902_SAMPLE_RING_BASE), g_samples + 1U, w);
+}
+
 ax::coro::Task<void> collect() {
     auto& timer = ax::hal::get_timer_driver();
     static applib::drivers::imu::Icm42688p imu{*ax::hal::get_spi_port(0), {.spi_hz = 10'000'000, .odr = IMU_ODR}};
@@ -74,6 +83,11 @@ ax::coro::Task<void> collect() {
                 read = counter();
             }
             const uint64_t edge = read - static_cast<uint32_t>(now - t.wire.timestamp_ns) * imulat::kTicksPerUs / 1000U;   // under 178 ms: fits
+            if constexpr (IMU_RING != 0) {
+                put_in_ring(edge, read, t.wire.payload);
+                ++g_samples;
+                continue;
+            }
             std::memcpy(t.wire.payload + imulat::kEdgeAt, &edge, sizeof(edge));
             std::memcpy(t.wire.payload + imulat::kReadAt, &read, sizeof(read));
             ax::hal::platform_send_telemetry(reinterpret_cast<const uint8_t*>(&t), sizeof(t));
@@ -94,6 +108,9 @@ ax::coro::Task<void> report() {
 } // namespace
 
 int main() {
+    if constexpr (IMU_RING != 0) {
+        for (uint32_t i = 0; i < imulat::kSlots; ++i) reinterpret_cast<imulat::Slot*>(E902_SAMPLE_RING_BASE)[i].seq = 0;
+    }
     ax::init();
     (void)ax::spawn(report());
     ax::run(collect());
