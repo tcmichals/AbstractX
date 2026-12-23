@@ -71,6 +71,7 @@ public:
             [[maybe_unused]] auto n = ::write(wake_fd_, &val, sizeof(val));
         }
         InterruptGuard lock;
+        uio_reading_.wait(true, std::memory_order_acquire);   // never close the device while it is being read
         bridge_.close_uio();
     }
 
@@ -123,12 +124,24 @@ public:
                     [[maybe_unused]] auto n = ::read(wake_fd_, &val, sizeof(val));
                 }
                 if (pfds[0].revents & POLLIN) {
+                    // The read may sleep: not under the InterruptLock ([SPEC-ARCH-01]). uio_reading_ keeps
+                    // the device open; it is cleared without the lock, so stop() may wait with it held.
+                    {
+                        InterruptGuard lock;
+                        if (!running_.load(std::memory_order_acquire) || !bridge_.is_open()) {
+                            return processed;
+                        }
+                        uio_fd = bridge_.fd();
+                        uio_reading_.store(true, std::memory_order_release);
+                    }
+                    uint32_t irq_count = 0;
+                    [[maybe_unused]] auto bytes = ::read(uio_fd, &irq_count, sizeof(irq_count));
+                    uio_reading_.store(false, std::memory_order_release);
+                    uio_reading_.notify_all();
                     InterruptGuard lock;
                     if (!running_.load(std::memory_order_acquire) || !bridge_.is_open()) {
                         return processed;
                     }
-                    uint32_t irq_count = 0;
-                    [[maybe_unused]] auto bytes = ::read(bridge_.fd(), &irq_count, sizeof(irq_count));
                     bridge_.note_interrupt_taken();
 
                     // Drain incoming packets on interrupt wake
@@ -191,6 +204,7 @@ private:
     hal::IoProcessorSetup setup_{};
     int wake_fd_{-1};
     std::atomic<bool> running_{false};
+    std::atomic<bool> uio_reading_{false};  // shared: set under InterruptGuard, cleared without it; atomic
 };
 
 // Global singleton instance for target factory

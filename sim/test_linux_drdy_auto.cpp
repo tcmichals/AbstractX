@@ -11,10 +11,12 @@
 #include "linux_io.hpp"
 #include "tlp_ring.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <thread>
 
 using namespace abstractx;
 using namespace abstractx::hal;
@@ -111,6 +113,37 @@ int main() {
     CHECK(got + static_cast<int>(io.auto_overruns() - overruns0) == 2);
 
     io.stop();
+
+    // stop() while another thread runs the engine, and edges and I2C requests keep coming ([SPEC-ARCH-01] no read under the
+    // lock, [SPEC-ARCH-13] no transfer after stop): no deadlock, no read of a closed line, no worker
+    // started again, and samples flow after every restart. configure() only runs between two run()s.
+    MpscTlpRing<> requests{};
+    setup.egress_tx_ring = &requests;
+    for (int round = 0; round < 200; ++round) {
+        CHECK(io.configure(setup));
+        CHECK(io.start());
+        std::thread pump([&] { io.run(); });
+        std::atomic<bool> busy{true};
+        std::thread app([&] {
+            while (busy.load()) {
+                (void)requests.push(Tlp64::make_i2c_read_reg(1, 0x1E, 0x00, 1, 9));
+                (void)target::linux_simulate_edge(kDrdyPin);
+                std::this_thread::sleep_for(std::chrono::microseconds(5));
+            }
+        });
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        bool sample = false;
+        while (!sample && std::chrono::steady_clock::now() < deadline) {
+            sample = ring.pop(t) && t.tag() == 1;
+        }
+        io.stop();
+        pump.join();
+        busy.store(false);
+        app.join();
+        CHECK(sample);
+        while (ring.pop(t)) {}
+        while (requests.pop(t)) {}
+    }
     std::printf("[PASS] test_linux_drdy_auto: %d samples, overruns %u\n", kSamples,
                 io.auto_overruns() - overruns0);
     return 0;

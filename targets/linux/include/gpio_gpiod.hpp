@@ -106,6 +106,7 @@ public:
     }
 
     void close() noexcept {
+        unread_ = 0;
 #if defined(ABSTRACTX_HAS_LIBGPIOD_V2) && ABSTRACTX_HAS_LIBGPIOD_V2
         if (event_buf_) {
             ::gpiod_edge_event_buffer_free(event_buf_);
@@ -135,31 +136,45 @@ public:
         return (request_ == nullptr);
     }
 
-    template <typename Callback>
-    int process_events(Callback&& cb) noexcept {
+    // Two steps ([SPEC-ARCH-01]): the read is a system call and may sleep, so it runs without the
+    // InterruptLock; deliver() then runs under it. The caller keeps close() away during the read.
+    void read_events() noexcept {
 #if defined(ABSTRACTX_HAS_LIBGPIOD_V2) && ABSTRACTX_HAS_LIBGPIOD_V2
         if (request_ && event_buf_) {
-            int count = ::gpiod_line_request_read_edge_events(request_, event_buf_, 16);
-            if (count > 0) {
-                for (int i = 0; i < count; ++i) {
-                    struct gpiod_edge_event* ev = ::gpiod_edge_event_buffer_get_event(event_buf_, static_cast<unsigned long>(i));
-                    if (ev) {
-                        uint64_t ts_ns = ::gpiod_edge_event_get_timestamp_ns(ev);
-                        unsigned int line = ::gpiod_edge_event_get_line_offset(ev);
-                        cb(line, ts_ns);
-                    }
-                }
-            }
-            return count;
+            const int count = ::gpiod_line_request_read_edge_events(request_, event_buf_, 16);
+            unread_ = count > 0 ? static_cast<uint64_t>(count) : 0U;
+            return;
         }
 #endif
-        if (sim_eventfd_.is_valid()) {
-            // One trigger per simulated edge, stamped on the same clock as gpiod events.
-            const uint64_t val = sim_eventfd_.drain();
-            for (uint64_t i = 0; i < val; ++i) cb(line_offset_, monotonic_ns());
-            return static_cast<int>(val);
+        unread_ = sim_eventfd_.is_valid() ? sim_eventfd_.drain() : 0U;
+    }
+
+    template <typename Callback>
+    void deliver(Callback&& cb) noexcept {
+        const uint64_t count = unread_;
+        unread_ = 0;
+#if defined(ABSTRACTX_HAS_LIBGPIOD_V2) && ABSTRACTX_HAS_LIBGPIOD_V2
+        if (request_ && event_buf_) {
+            for (uint64_t i = 0; i < count; ++i) {
+                struct gpiod_edge_event* ev = ::gpiod_edge_event_buffer_get_event(event_buf_, static_cast<unsigned long>(i));
+                if (ev) {
+                    cb(::gpiod_edge_event_get_line_offset(ev), ::gpiod_edge_event_get_timestamp_ns(ev));
+                }
+            }
+            return;
         }
-        return 0;
+#endif
+        // One trigger per simulated edge, stamped on the same clock as gpiod events.
+        for (uint64_t i = 0; i < count; ++i) cb(line_offset_, monotonic_ns());
+    }
+
+    // Both steps, for a caller that holds no lock.
+    template <typename Callback>
+    int process_events(Callback&& cb) noexcept {
+        read_events();
+        const int count = static_cast<int>(unread_);
+        deliver(cb);
+        return count;
     }
 
     void trigger_simulated_edge() noexcept {
@@ -184,6 +199,7 @@ private:
     struct gpiod_edge_event_buffer* event_buf_{nullptr};
 #endif
     EventFd                         sim_eventfd_{};
+    uint64_t                        unread_{0};   // events read, not delivered yet
 
 };
 

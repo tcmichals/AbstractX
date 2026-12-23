@@ -40,6 +40,10 @@
 #define ABSTRACTX_LOCKED_ISR_PATHS (ABSTRACTX_HOSTED || ABSTRACTX_SMP)
 
 #include <atomic>
+#if defined(__linux__)
+#include <cstdlib>
+#include <pthread.h>
+#endif
 
 namespace abstractx {
 
@@ -92,6 +96,38 @@ private:
 inline interrupt_flags_t disable_interrupts_save_flags() noexcept { return 0U; }
 inline void restore_interrupts_flags(interrupt_flags_t flags) noexcept { (void)flags; }
 
+#if defined(__linux__)
+// ETL `TAccess` policy on Linux: one process-wide recursive lock whose waiters sleep and lend their
+// priority to the holder. The holder may sleep in a system call, so a spinning SCHED_FIFO waiter on
+// its core would keep it off that core for good. The uncontended path is one atomic, no system call.
+// @impl [SPEC-ARCH-01] docs/DESIGN_SPECIFICATION.md#spec-arch-01 (hosted lock on Linux)
+class InterruptLock {
+public:
+    static void lock() noexcept {
+        if (pthread_mutex_lock(&mutex_.m) != 0) {
+            std::abort();   // going on without the lock would corrupt the queues
+        }
+    }
+    static void unlock() noexcept { (void)pthread_mutex_unlock(&mutex_.m); }
+
+private:
+    // Never destroyed: worker threads may still take it while static objects are torn down.
+    struct Mutex {
+        pthread_mutex_t m{};
+        Mutex() noexcept {
+            pthread_mutexattr_t a;
+            if (pthread_mutexattr_init(&a) != 0 ||
+                pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE) != 0 ||
+                pthread_mutexattr_setprotocol(&a, PTHREAD_PRIO_INHERIT) != 0 ||
+                pthread_mutex_init(&m, &a) != 0) {
+                std::abort();
+            }
+            (void)pthread_mutexattr_destroy(&a);
+        }
+    };
+    static inline Mutex mutex_{};
+};
+#else
 // ETL `TAccess` policy for hosted builds: one process-wide recursive spinlock
 // (atomics only, no <mutex>), so a queue shared by threads is consistent.
 // @impl [SPEC-ARCH-01] docs/DESIGN_SPECIFICATION.md#spec-arch-01
@@ -116,6 +152,7 @@ private:
     static inline std::atomic_flag flag_ = ATOMIC_FLAG_INIT;
     static inline thread_local uint32_t depth_{0U};
 };
+#endif // __linux__
 
 #else // bare metal
 

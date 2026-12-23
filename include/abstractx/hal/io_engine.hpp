@@ -53,6 +53,9 @@ public:
     // Set up the bus and arm the trigger of one configured channel.
     virtual bool init_channel(const AutoChannelConfig& ch) noexcept = 0;
 
+    // configure() or start() was called: transfers may start buses again after an on_stop().
+    virtual void on_open() noexcept {}
+
     // Start a transfer. true: `done` is called exactly once, later or before returning.
     // false: not started, `done` is never called.
     virtual bool start_transfer(const IoTransfer& xfer) noexcept = 0;
@@ -112,6 +115,7 @@ public:
         InterruptGuard guard;
         configured_ = false;
         num_channels_ = 0;
+        backend_.on_open();
         for (const auto& ch : setup_.channels) {
             if (num_channels_ >= kMaxChannels) break;
             autos_[num_channels_].cfg = ch;
@@ -127,6 +131,7 @@ public:
 
     bool start() override {
         if (!configured_) return false;
+        backend_.on_open();
         running_.store(true, std::memory_order_release);
         return true;
     }
@@ -197,6 +202,7 @@ public:
                 }
                 a.busy.store(true, std::memory_order_release);
                 a.snap = a.cfg;
+                a.key.store(bus_key(a.snap.bus_type, a.snap.bus_index), std::memory_order_relaxed);
             }
             a.ts_ns = ts_ns;
             prepare_auto_transfer(a);
@@ -227,6 +233,13 @@ public:
     }
 
 private:
+    // Bus of a transfer as one value. Other threads read it to arbitrate, also while the owner sets up
+    // its next transfer, so it is atomic; snap and the slot fields are for the owner only.
+    // @impl [SPEC-ARCH-13] docs/DESIGN_SPECIFICATION.md (4: arbitration reads no transfer's own data)
+    static constexpr uint16_t bus_key(BusType bus, uint8_t index) noexcept {
+        return static_cast<uint16_t>((static_cast<uint16_t>(bus) << 8U) | index);
+    }
+
     struct AutoState {
         IoEngine* owner{nullptr};
         size_t index{0};
@@ -235,6 +248,7 @@ private:
         std::atomic<bool> busy{false};
         std::atomic<bool> pending{false};
         std::atomic<bool> in_flight{false};
+        std::atomic<uint16_t> key{0};  // bus_key() of snap
         uint64_t ts_ns{0};
         size_t cmd_len{0};
         uint16_t seq{0};               // [SPEC-ARCH-16] 4: per channel; the completion owns it while busy
@@ -248,6 +262,7 @@ private:
         IoEngine* owner{nullptr};
         std::atomic<bool> in_use{false};
         std::atomic<bool> in_flight{false};
+        std::atomic<uint16_t> key{0};  // bus_key() of bus and bus_index
         BusType bus{BusType::Spi};
         uint8_t bus_index{0};
         uint8_t tag{0};
@@ -260,18 +275,17 @@ private:
     };
 
     bool is_bus_in_flight(BusType bus, uint8_t bus_index) const noexcept {
+        const uint16_t key = bus_key(bus, bus_index);
         for (size_t i = 0; i < num_channels_; ++i) {
             if (autos_[i].in_flight.load(std::memory_order_acquire) &&
-                autos_[i].snap.bus_type == bus &&
-                autos_[i].snap.bus_index == bus_index) {
+                autos_[i].key.load(std::memory_order_relaxed) == key) {
                 return true;
             }
         }
         for (const auto& s : slots_) {
             if (s.in_use.load(std::memory_order_acquire) &&
                 s.in_flight.load(std::memory_order_acquire) &&
-                s.bus == bus &&
-                s.bus_index == bus_index) {
+                s.key.load(std::memory_order_relaxed) == key) {
                 return true;
             }
         }
@@ -315,7 +329,7 @@ private:
         for (size_t i = 0; i < num_channels_; ++i) {
             AutoState& a = autos_[i];
             if (!a.pending.load(std::memory_order_acquire)) continue;
-            if (a.snap.bus_type != bus || a.snap.bus_index != bus_index) continue;
+            if (a.key.load(std::memory_order_relaxed) != bus_key(bus, bus_index)) continue;
             // Claim it: step() and a completion interrupt both come here, only one may start it.
             if (!a.pending.exchange(false, std::memory_order_acq_rel)) continue;
             if (start_auto_transfer(a)) {
@@ -335,7 +349,8 @@ private:
         for (size_t i = 0; i < num_channels_; ++i) {
             AutoState& a = autos_[i];
             if (a.pending.load(std::memory_order_acquire)) {
-                retry_pending_on_bus(a.snap.bus_type, a.snap.bus_index);
+                const uint16_t key = a.key.load(std::memory_order_relaxed);
+                retry_pending_on_bus(static_cast<BusType>(key >> 8U), static_cast<uint8_t>(key & 0xFFU));
             }
         }
     }
@@ -459,6 +474,7 @@ private:
         if (!s) { reject(tlp, BusType::Spi, ASP_STATUS_QUEUE_FULL); return; }
         s->bus = BusType::Spi;
         s->bus_index = hdr->bus_id;
+        s->key.store(bus_key(s->bus, s->bus_index), std::memory_order_relaxed);
         s->tag = tlp.tag();
         s->channel = tlp.channel();
         s->rx_len = xfer;                                       // SPI clocks xfer bytes in
@@ -487,6 +503,7 @@ private:
         if (!s) { reject(tlp, BusType::I2c, ASP_STATUS_QUEUE_FULL); return; }
         s->bus = BusType::I2c;
         s->bus_index = hdr->bus_id;
+        s->key.store(bus_key(s->bus, s->bus_index), std::memory_order_relaxed);
         s->tag = tlp.tag();
         s->channel = tlp.channel();
         s->rx_len = hdr->rx_len > kI2cRxMax ? kI2cRxMax : hdr->rx_len;

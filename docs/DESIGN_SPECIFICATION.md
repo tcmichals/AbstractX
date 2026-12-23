@@ -27,6 +27,13 @@ Each requirement carries a unique **Design ID (`[SPEC-*]`)** that is directly re
   so the host can run it with threads as the cores. Rationale: until 2026-10-28 the bare-metal lock
   had one global `depth_` / `saved_flags_` and excluded no other core, and ETL `queue_spsc_isr`
   keeps a shared element counter that both sides write.
+* **Hosted lock on Linux (2026-12-23)**: `InterruptLock` MUST NOT busy-wait on Linux. A waiter sleeps
+  and lends its priority to the holder (recursive `PTHREAD_PRIO_INHERIT` mutex). A back end MUST NOT read a device while it holds the lock.
+  Rationale: the holder may sleep in a system call (the engine reads GPIO events under the lock, and
+  on `PREEMPT_RT` kernel locks sleep too). A spinning `SCHED_FIFO` waiter on the same core then never
+  lets it run again. On the Cubie A7Z that stopped RCU grace periods and took the whole board down.
+  Verified by `sim/test_hosted_lock.cpp`: a waiter uses almost no CPU time while the holder sleeps, and
+  with realtime permission a `SCHED_FIFO` waiter on the holder's core gets the lock.
 
 ### `[SPEC-ARCH-02]` Zero Dynamic Memory Allocation (0 B Heap)
 * **Requirement**: No dynamic memory (`malloc`, `free`, `operator new`) is permitted in real-time execution paths.
@@ -589,7 +596,10 @@ sequenceDiagram
      snapshot, timestamp and command length the completion was still reading; review Q-3). The completion
      reads the snapshot only while it holds `busy`. A transfer that cannot start (bus free) or fails is
      counted in `auto_failed()`; every edge is emitted, counted in `auto_overruns()`, or counted in
-     `auto_failed()`, never silently lost. If a channel's trigger arrives while another engine transfer (auto or bridge)
+     `auto_failed()`, never silently lost. `stop()` may be called while another thread
+     is in `run()`: from then on a back end MUST refuse transfers and MUST NOT start a bus worker until
+     the next `configure()` or `start()` (`IIoBackend::on_open()`); `configure()` MUST NOT overlap
+     `step()` or `run()` (2026-12-23, `sim/test_linux_drdy_auto.cpp`). If a channel's trigger arrives while another engine transfer (auto or bridge)
      holds that bus (`is_bus_in_flight()`), the channel remains `busy` and enters `pending` state, preserving its
      edge `timestamp_ns`. A new edge arriving while a channel is already `pending` supersedes it (updates `timestamp_ns`
      to newest edge and counts an overrun). Pending channels on that bus are retried in FIFO order from

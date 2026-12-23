@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tim Michals
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @impl [SPEC-IMULAT-01] apps/imu_latency_app/SPECIFICATION.md
-// imu_latency e902|ring|linux|engine <1|4|8 kHz> <cpu> <seconds>   (root; SCHED_FIFO 80)
+// imu_latency e902|ring|linux|fifo|engine <1|4|8 kHz> <cpu> <seconds> [tuned]   (root; SCHED_FIFO 80)
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +14,7 @@
 #include <linux/spi/spidev.h>
 #include <poll.h>
 #include <sched.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <time.h>
@@ -211,6 +212,56 @@ bool fast_edges() {
     return ok;
 }
 
+// "tuned": the SPI and data-ready interrupts run on this core, above every other interrupt thread.
+constexpr int kIrqCpu = 6;
+bool g_tuned = false;
+
+int write_text(const char* path, const char* text) {
+    const int f = open(path, O_WRONLY);
+    if (f < 0) return -1;
+    const auto n = write(f, text, std::strlen(text));
+    close(f);
+    return n > 0 ? 0 : -1;
+}
+
+// Call it when the GPIO line is requested: its interrupt thread is then the newest one.
+void tune_irqs() {
+    if (!g_tuned) return;
+    int newest = 0, moved = 0;
+    const auto raise = [&](int tid) {
+        const sched_param p{.sched_priority = 85};
+        cpu_set_t c;
+        CPU_ZERO(&c);
+        CPU_SET(kIrqCpu, &c);
+        if (sched_setscheduler(tid, SCHED_FIFO, &p) != 0) std::perror("interrupt thread priority");
+        if (sched_setaffinity(tid, sizeof(c), &c) == 0) ++moved;
+        else std::perror("interrupt thread core");
+    };
+    DIR* d = opendir("/proc");
+    if (d == nullptr) return;
+    while (const dirent* e = readdir(d)) {
+        const int tid = std::atoi(e->d_name);
+        if (tid <= 0) continue;
+        char path[64], name[32]{};
+        std::snprintf(path, sizeof(path), "/proc/%d/comm", tid);
+        const int f = open(path, O_RDONLY);
+        if (f < 0) continue;
+        const auto n = read(f, name, sizeof(name) - 1);
+        close(f);
+        if (n <= 0 || std::strncmp(name, "irq/", 4) != 0) continue;
+        newest = std::max(newest, tid);
+        if (std::strstr(name, "spi") == nullptr) continue;
+        std::snprintf(path, sizeof(path), "/proc/irq/%d/smp_affinity_list", std::atoi(name + 4));
+        char cpu[8];
+        std::snprintf(cpu, sizeof(cpu), "%d", kIrqCpu);
+        if (write_text(path, cpu) != 0) std::perror(path);
+        raise(tid);
+    }
+    closedir(d);
+    raise(newest);
+    std::printf("  tuned: %d interrupt threads on core %d\n", moved, kIrqCpu);
+}
+
 int by_linux(Samples& out, size_t want, uint64_t end) {
     const int spi = open(kSpi, O_RDWR), chip = open(kChip, O_RDWR);
     if (spi < 0 || chip < 0) return fail("open");
@@ -220,6 +271,7 @@ int by_linux(Samples& out, size_t want, uint64_t end) {
     q.event_buffer_size = 64;
     q.config.flags = GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_RISING;
     if (ioctl(chip, GPIO_V2_GET_LINE_IOCTL, &q) != 0) return fail("line");
+    tune_irqs();
     if (!fast_edges()) return fail("PM_INT_DEB");
     const uint8_t tx[15] = {0x1D | 0x80};
     uint8_t rx[15];
@@ -241,6 +293,72 @@ int by_linux(Samples& out, size_t want, uint64_t end) {
     return 0;
 }
 
+bool imu_write(int f, uint8_t reg, uint8_t value) {
+    const uint8_t tx[2] = {reg, value};
+    uint8_t rx[2];
+    return spi_xfer(f, tx, rx, 2);
+}
+
+// Woken by the edge, but the samples come from the sensor's own 2 KB FIFO: a stall delays them, it loses none.
+// Lost samples show as a jump of the sensor's 1 us time stamp.
+int by_fifo(Samples& out, size_t want, uint64_t end, int khz) {
+    constexpr size_t kPacket = 16, kMaxPackets = 8;
+    const int spi = open(kSpi, O_RDWR), chip = open(kChip, O_RDWR);
+    if (spi < 0 || chip < 0) return fail("open");
+    // INTF_CONFIG0: count in records, big endian. FIFO_CONFIG1: accel, gyro, temperature, time stamp. FIFO_CONFIG: stream.
+    if (!imu_write(spi, 0x4C, 0x70) || !imu_write(spi, 0x5F, 0x0F) || !imu_write(spi, 0x16, 0x40)) return fail("fifo");
+    gpio_v2_line_request q{};
+    q.offsets[0] = kDrdy;
+    q.num_lines = 1;
+    q.event_buffer_size = 64;
+    q.config.flags = GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_RISING;
+    if (ioctl(chip, GPIO_V2_GET_LINE_IOCTL, &q) != 0) return fail("line");
+    tune_irqs();
+    if (!fast_edges()) return fail("PM_INT_DEB");
+    (void)imu_write(spi, 0x4B, 0x02);   // SIGNAL_PATH_RESET: empty the FIFO
+    const uint32_t period = 1000U / static_cast<uint32_t>(khz);
+    static uint8_t tx[3 + kPacket * kMaxPackets], rx[sizeof(tx)];
+    tx[0] = 0x2E | 0x80;                 // FIFO_COUNT, then FIFO_DATA in the same burst
+    gpio_v2_line_event ev[64];
+    pollfd p{q.fd, POLLIN, 0};
+    uint64_t edge = 0;
+    uint32_t lost = 0, bad = 0, most = 0;
+    uint16_t last = 0;
+    bool first = true;
+    while (out.size() < want && mono_ns() < end) {
+        if (poll(&p, 1, 2) > 0) {        // no edge in 2 ms: look anyway
+            const ssize_t n = read(q.fd, ev, sizeof(ev)) / static_cast<ssize_t>(sizeof(ev[0]));
+            if (n > 0) edge = to_counter(ev[n - 1].timestamp_ns);
+        }
+        if (edge == 0) continue;
+        size_t packets = 1;              // the usual case: one short transfer
+        for (;;) {
+            if (!spi_xfer(spi, tx, rx, static_cast<uint32_t>(3 + kPacket * packets))) { ++bad; break; }
+            const uint64_t here = counter();
+            const uint32_t held = (static_cast<uint32_t>(rx[1]) << 8) | rx[2];
+            most = std::max(most, held);
+            const size_t got = std::min<size_t>(held, packets);
+            for (size_t i = 0; i < got; ++i) {
+                const uint8_t* b = rx + 3 + kPacket * i;
+                if ((b[0] & 0x80U) != 0) { ++bad; continue; }
+                const auto t = static_cast<uint16_t>((b[14] << 8) | b[15]);
+                const uint32_t step = static_cast<uint16_t>(t - last);
+                if (!first && step > period + period / 2) lost += (step + period / 2) / period - 1;
+                first = false;
+                last = t;
+                // The newest held sample belongs to the newest edge, the others are one period older each.
+                const uint64_t age = (held - 1 - i) * period * imulat::kTicksPerUs;
+                out.push_back({edge - age, here, here});
+            }
+            if (held <= packets) break;
+            packets = std::min<size_t>(held - packets, kMaxPackets);
+        }
+    }
+    (void)imu_write(spi, 0x16, 0x00);
+    std::printf("  lost by the sensor's time stamps %u, bad packets %u, most held in the sensor %u\n", lost, bad, most);
+    return 0;
+}
+
 int by_engine(Samples& out, size_t want, uint64_t end) {
     static abstractx::MpscTlpRing<> ring;
     static const auto ch = imulat::channel(kDrdy, 0);
@@ -250,6 +368,7 @@ int by_engine(Samples& out, size_t want, uint64_t end) {
     s.ingress_rx_ring = &ring;
     auto& io = abstractx::hal::get_target_io_processor();
     if (!io.configure(s) || !io.start()) return fail("engine");
+    tune_irqs();
     if (!fast_edges()) return fail("PM_INT_DEB");
     abstractx::Tlp64 t{};
     while (out.size() < want && mono_ns() < end) {
@@ -272,10 +391,15 @@ void show(const char* name, std::span<double> v) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 5) return 2;
+    if (argc != 5 && argc != 6) return 2;
+    g_tuned = argc == 6 && std::strcmp(argv[5], "tuned") == 0;
+    // Two realtime readers at once are not a measurement, and the board hung after such a run (2026-12-23).
+    const int lock = open("/run/imu_latency.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) != 0) { std::printf("another imu_latency is running\n"); return 3; }
     const char* mode = argv[1];
     const bool e902 = std::strcmp(mode, "e902") == 0, plain = std::strcmp(mode, "linux") == 0,
-               ring = std::strcmp(mode, "ring") == 0;
+               ring = std::strcmp(mode, "ring") == 0,
+               fifo = std::strcmp(mode, "fifo") == 0;
     const int khz = std::atoi(argv[2]), secs = std::atoi(argv[4]);
     const uint8_t odr = khz == 8 ? 3 : khz == 4 ? 4 : 6;
     const size_t want = std::min(kMax, static_cast<size_t>(secs) * 1000U * static_cast<size_t>(khz));
@@ -287,7 +411,8 @@ int main(int argc, char** argv) {
     }
     realtime(std::atoi(argv[3]));
     const uint64_t end = mono_ns() + static_cast<uint64_t>(secs + 2) * uint64_t{1'000'000'000};
-    const int rc = e902 ? from_e902(v, want, end) : ring ? from_ring(v, want, end) : plain ? by_linux(v, want, end) : by_engine(v, want, end);
+    const int rc = e902 ? from_e902(v, want, end) : ring ? from_ring(v, want, end) : plain ? by_linux(v, want, end)
+                 : fifo ? by_fifo(v, want, end, khz) : by_engine(v, want, end);
     const sched_param p{};
     sched_setscheduler(0, SCHED_OTHER, &p);
     if (rc != 0 || v.size() < 100) { std::printf("%s: only %zu samples\n", mode, v.size()); return 1; }

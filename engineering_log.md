@@ -4891,3 +4891,99 @@ missed on either path; the ring had none written over and none torn. "Late" is m
   1,508 MHz and from 2,002 to 1,794 MHz. `schedutil` changes speed with load, not with heat.
 * Temperature: 49 to 50 C, 55 C at most after short loads; passive trips at 70 and 90 C. Not a steady-state test.
 * The 1 to 2 ms `schedutil` stalls seen before did not appear in these 4 s runs, on either path.
+
+## [2026-12-23] - Second bake-off: Linux loses samples, not a valid comparison yet ([SPEC-IMULAT-01], [SPEC-IMULAT-02])
+
+Cubie A7Z, PREEMPT_RT, 4 s per run. Lost samples of 16,000 (4 kHz) or 32,000 (8 kHz). The E902 rows are two runs each,
+the Linux rows one run. "Load" is the number of cores loaded; with 8 the reader's own core 7 is loaded too.
+
+| Reader | governor | 4 kHz, load 0 / 7 / 8 | 8 kHz, load 0 / 7 / 8 |
+| :--- | :--- | :--- | :--- |
+| E902, shared memory | both | 0 / 0 / 0 | 0 / 0 / 0 |
+| Linux (`linux`) | `performance` | 0 / 0 / 5 | 0 / 78 / 1,749 |
+| Linux (`linux`) | `schedutil` | 2,479 / 1 / 7 | 8,683 / 182 / 3,008 |
+| AbstractX on Linux (`engine`) | `performance` | 0 / 1 / 150 | 1 / 2,495 / 3,425 |
+| AbstractX on Linux (`engine`) | `schedutil` | 3,309 / 1 / 292 | 8,185 / 2,685 / 2,601 |
+
+* E902 with shared memory: 56 to 57 us median and 70 to 157 us worst in all 24 runs; 3 samples arrived late, all at 8 kHz
+  with 8 cores loaded. The chip reached 62 C, 64 C in the Linux runs; the first passive trip is 70 C.
+* Owner: the comparison does not count until Linux loses nothing. Not set up for it yet: no isolated core
+  (kernel command line), all device interrupts on core 0, `schedutil` by default.
+* **Two causes.** One is the CPU speed change (losses when idle, gone at fixed speed). The other appears at fixed speed
+  under load and is not explained yet.
+* **Suspected, not proven**, for the first: `sun6i_spi_transfer_one()` calls `clk_get_rate()` for every transfer. That
+  takes the one lock of the clock framework, which a CPU speed change holds while its PLL settles. It fits: the ring
+  reader, same core and priority but no SPI, never stalled.
+* Ruled out by reading the code or by the data: a slow bypass clock (it is 600 MHz); the `sugov` threads
+  (SCHED_DEADLINE) pushing the reader off its core (the ring reader was not affected).
+* `test-bug`: the `tuned` runs reported 0 moved interrupt threads and only moved the SPI interrupt. Not listed above.
+* ArduPilot's driver for this IMU uses no data-ready interrupt: a timer thread empties the sensor's 2 KB FIFO
+  (`AP_InertialSensor_Invensensev3.cpp`), so a stall delays samples and loses none.
+* E902: about 13 us (2,600 cycles) from the data-ready interrupt to the start of the SPI read is too much. To be measured.
+* The kernel has no `CONFIG_FTRACE`. The board went off the network during a run at the end; cause: next entry.
+
+## [2026-12-23] - AbstractX's own lock took the A7Z down ([SPEC-ARCH-01], `code-bug`)
+
+* **Seen** (serial log): for more than two hours `rcu_preempt self-detected stall on CPU 7`, always the same thread of
+  `imu_latency` (PID 1872, SCHED_FIFO 80), always the same two user-space instructions. No network, no login.
+* **Cause, from the code**: the hosted `InterruptLock` was a spin lock. `poll_events()` reads GPIO events while holding
+  it, and that system call can sleep on `PREEMPT_RT`. The SPI worker, same core and same priority, then spins and the holder never
+  runs again. Confirmed on the program still on the board: the only loops at the logged page offsets 0x9c0 and 0x9c4 are the
+  lock's `swpab` and `tbnz`, inlined in `IoEngine::emit()` and `ring_post()`. Not confirmed: which call held the lock.
+* **Fix**: on Linux a mutex with priority inheritance; a waiter sleeps. `sim/test_hosted_lock.cpp`, holder asleep for
+  about 99 ms: 98.98 ms of CPU time spent waiting before, 0.08 ms after. On the A7Z as root, realtime threads on one core: pass, 0.05 ms.
+  Then 12 starts and stops of the engine at 8 kHz with 8 cores loaded: no hang.
+* The `engine` rows of the bake-off above were taken with the spin lock and have to be repeated. Whether it also caused
+  their lost samples is not known. Plain `linux` does not use this lock, so its losses have another cause.
+* The engine also reads GPIO and UIO events outside the lock now (Linux and Zynq back ends).
+* **Lesson**: record the serial console before any realtime test on a board; this hang was only explained by a recording
+  started afterwards. The A7Z kernel has no soft-lockup or hung-task detector and no `CONFIG_FTRACE`.
+
+## [2026-12-23] - `stop()` could start a second bus worker and abort the program ([SPEC-ARCH-13], `code-bug`)
+
+* **Seen** in the new stop and restart part of `sim/test_linux_drdy_auto.cpp`: `terminate called without an active exception`.
+* **Cause**: `on_stop()` marked the SPI worker as stopped and joined it. Meanwhile an edge or a queued request on the
+  thread in `run()` found no running worker and started a new one over the old, still joinable thread.
+* **Fix**: triggers close first, and after `on_stop()` the Linux back end refuses transfers until `configure()` or `start()`.
+* **Proof**, three runs each: old stop order aborts 3 of 3, new order without the refusal 3 of 3, the fix 0 of 3, and 0 of
+  3 under each of TSan and ASan/UBSan.
+
+## [2026-12-23] - The test gate has no memory limit (`process-gap`)
+
+* `tools/gate.sh` and hand-typed builds start one job per core or more. On the 10 GB development PC an AbstractX build ran out
+  of memory at 15:29; the kernel killed the working session. About 110 compilers were running, although the last build
+  command found asked for 10; that number is not explained.
+* Until the gate limits itself: `systemd-run --user --scope -p MemoryMax=6G tools/gate.sh`, with `taskset` to lower its job count.
+
+## [2026-12-23] - A7Z: every CPU speed change is an I2C transfer to the voltage regulator (`hardware-fact`)
+
+* Idle, `schedutil`, 5 s: 295 speed changes (280 on cores 0 to 5, 15 on cores 6 and 7) and 8,213 interrupts of the
+  regulator's I2C bus (IRQ 430, AXP8191), all on core 0. That is about 59 changes and 1,640 interrupts a second.
+* It fits the samples Linux loses when idle with `schedutil`; how a change stalls the reader is still not proven.
+
+## [2026-12-23] - Bus arbitration read another transfer's data ([SPEC-ARCH-13], `code-bug`)
+
+* **Seen**: the gate's TSan run of `sim/test_linux_drdy_auto.cpp`, once SPI edges and I2C requests ran together.
+* **Cause**: `is_bus_in_flight()` read the bus of another thread's transfer after checking its `in_flight` flag. The transfer
+  could end in between, and its owner wrote the next one's settings during the read.
+* **Fix**: bus and index are one atomic value per channel and bridge slot; arbitration reads only that.
+* **Proof**, same load side by side: old code 12 of 109 runs with a race, new code 0 of 110.
+
+## [2026-12-23] - The lock was not why AbstractX on Linux loses samples ([SPEC-IMULAT-01])
+
+Cubie A7Z, `engine` with the new lock, one 4 s run each, core 7 not isolated. Lost samples, before -> now:
+
+| | 4 kHz, load 0 / 7 / 8 | 8 kHz, load 7 / 8 |
+| :--- | :--- | :--- |
+| `performance` | 0 -> 0, 1 -> 2, 150 -> 411 | 2,495 -> 2,518, 3,425 -> 708 |
+| `schedutil` | 3,309 -> 3,336 (load 0 only) | not run |
+
+* Under load the engine is slower than plain Linux: 8 kHz with 7 cores loaded, 124 us median and 2,518 lost against 95 us and 94.
+  The engine passes each sample to the SPI thread and back; plain Linux reads it on the thread that saw the edge.
+* `test-bug` of mine: a first build without `PKG_CONFIG_EXECUTABLE` had no libgpiod, simulated the edges and got 0 samples.
+
+## [2026-12-23] - What one IMU sample costs Linux on the A7Z ([SPEC-IMULAT-01])
+
+* 4 kHz, idle, `performance`, 16,000 samples: one SPI interrupt per sample (16,016), all on core 0 while the reader is on core 7,
+  besides the data-ready interrupt. System-wide context switches per sample: 8.3 for plain Linux, 10.4 for the engine.
+* `tuned` still does not work: the kernel refuses a new core for interrupt threads (`EINVAL`). They follow `smp_affinity`.

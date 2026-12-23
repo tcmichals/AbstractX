@@ -95,6 +95,7 @@ public:
 
     /*
      * Configure: Sets up the hardware channels, triggers, and SPSC rings.
+     * Never while another thread is in step() or run(): stop() first and let run() return.
      */
     virtual bool configure(const IoProcessorSetup& setup) = 0;
 
@@ -111,7 +112,7 @@ public:
     }
 
     /*
-     * Stop: Disarms triggers and shuts down cleanly.
+     * Stop: Disarms triggers and shuts down cleanly. Another thread may still be in run().
      */
     virtual void stop() = 0;
 
