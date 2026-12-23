@@ -4711,3 +4711,14 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
   no gap; gravity 1.018 g at rest.
 * Open: `gps_imu_app` on the E902 runs the IMU at 8 kHz and Linux got about 395 samples per second, with 790 gaps in 12 s, and no
   compass or GPS packets under tags 3 and 2. Not investigated (`TODO.md`).
+
+## [2026-12-23] - E902: the A733's DMA holds back the last bytes from the UART
+
+* `incorrect-assumption`: the E906 UART driver was reused with its receive DMA. The A733's DMAC writes to SRAM only in
+  full 64-byte packages. A 10-byte u-blox answer therefore reached SRAM 0.5 to 1.6 s late, after inav's GPS driver
+  had given up, and its setup restarted for ever. A steady 9600 baud stream (`e902_bringup_app`) hid it.
+* `incorrect-assumption`: `UART_DMA_REQ_EN` is at `+0x8C` on the A733; the driver wrote the T527's `+0xB4`. Setting the
+  DMA timeout bit at the right address on the running board did not release the bytes.
+* Fix: UART4 receives by interrupt by default (`[SPEC-E902-HAL-02]`); DMA stays available through `set_dma(true)`.
+  Cubie A7Z: GPS setup completes at once, 250 samples at 8 Hz, 0 lost; IMU 1,008.9 Hz with no gap at the same time.
+* `process-gap`: the host model wrote partial packages as the T527 does, and its test used the T527's register offset.

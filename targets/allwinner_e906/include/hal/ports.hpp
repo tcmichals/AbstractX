@@ -66,13 +66,15 @@ struct UartPort {
     PinMux           pull;   // pull-up on RX
     uint16_t         fifo_bytes;
     const char*      name;
+    bool             rx_dma{true};   // receive by circular DMA unless set_dma() says otherwise
 };
 
 #if defined(TARGET_ALLWINNER_E902)
 // A733 UART4: PJ24 TX / PJ25 RX (header pins 16, 18). Pins and clock are held by Linux remoteproc.
 // GIC 38 as in the vendor device tree; not measured. DMA request port 18 (A733 user manual table 13-2).
 // FIFO: the manual says 256 B for UART1-6; 64 is safe either way ([SPEC-E902-HAL-02]).
-inline constexpr UartPort kHeaderUart{UART4_BASE, 38, Ccu::BusModule::Uart4, 18, {0, 0, 0}, {0, 0, 0}, 64, "uart4"};
+inline constexpr UartPort kHeaderUart{UART4_BASE, 38, Ccu::BusModule::Uart4, 18, {0, 0, 0}, {0, 0, 0}, 64, "uart4",
+                                      false};   // the DMAC holds back a frame's last bytes ([SPEC-E902-HAL-02])
 #else
 // UART3: PI11 TX / PI12 RX (header pins 16, 31), function 2; UART2's PB0/PB1 are not connected.
 inline constexpr UartPort kUart3{UART3_BASE, clic::kGicUart3, Ccu::BusModule::Uart3, DRQ_UART3,

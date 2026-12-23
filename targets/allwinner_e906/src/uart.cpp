@@ -78,6 +78,7 @@ E906Uart::E906Uart(const ::hal::ports::UartPort& port, const UartBuffers& bufs) 
       dma_ring_(std::span<uint8_t>(bufs.dma_rx, UartBuffers::kDmaRingBytes), UartBuffers::kDmaBufBytes),
       rx_{bufs.rx, static_cast<uint32_t>(UartBuffers::kRxBytes)},
       tx_{bufs.tx, static_cast<uint32_t>(UartBuffers::kTxBytes)} {
+    dma_want_ = port.rx_dma;
     dma_ring_.set_deadline_hook(&E906Uart::arm_deadline, this);
 }
 

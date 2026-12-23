@@ -54,7 +54,7 @@ target_compile_definitions(test_e902_uart_dma PRIVATE TARGET_ALLWINNER_E902=1)
 target_compile_options(test_e902_uart_dma PRIVATE
                -include ${CMAKE_CURRENT_SOURCE_DIR}/e906_shim/fake_dmac.h)
 target_link_libraries(test_e902_uart_dma PRIVATE abstractx_core)
-foreach(scn clocks_off ok line51 first_dead no_copy no_line line_sticks timer_stopped)
+foreach(scn port_default clocks_off ok line51 first_dead no_copy no_line line_sticks timer_stopped)
     add_test(NAME sim_test_e902_uart_dma_${scn} COMMAND test_e902_uart_dma ${scn})
 endforeach()
 # [SPEC-E902-IRQ-02] real gpio_irq.cpp on memory mapped at the A733's R_PIO address

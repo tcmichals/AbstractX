@@ -162,7 +162,7 @@ void platform_idle_wait() noexcept {}
 // ---------------------------------------------------------------------------
 namespace {
 
-constexpr size_t kRbr = 0x00 / 4, kIer = 0x04 / 4, kIir = 0x08 / 4, kRfl = 0x84 / 4, kDmaReqEn = 0xB4 / 4;
+constexpr size_t kRbr = 0x00 / 4, kIer = 0x04 / 4, kIir = 0x08 / 4, kRfl = 0x84 / 4, kDmaReqEn = 0x8C / 4;
 
 alignas(4) uint32_t regs[0x40];
 // The A733 header UART's values (hal/ports.hpp): GIC 38, DMA request port 18, 64 B.
@@ -293,7 +293,17 @@ int main(int argc, char** argv) {
     auto is = [&](const char* s) { return std::strcmp(scn, s) == 0; };
     ::hal::set_driver_wait_hook(+[](uint64_t) noexcept { g_ticks += ::hal::Timer::TICKS_PER_US; });
 
-    if (is("clocks_off")) {
+    if (is("port_default")) {
+        // The A733's own port: receive by interrupt, no DMA channel tested or taken.
+        ::hal::ports::UartPort port = ::hal::ports::kHeaderUart;
+        port.base = reinterpret_cast<uintptr_t>(regs);
+        static E906Uart own{port, UartBuffers{dma_rx, rx_lli, tx_dma, &tx_lli, rx_mem, tx_mem}};
+        regs[kIir] = 0x01;
+        own.init(115200);
+        CHECK(!own.dma_active() && !own.capabilities().rx_dma && g_m.copies_done == 0 && !lines_enabled());
+        CHECK(regs[kIir] == 0x87 && regs[kDmaReqEn] == 0x00 && regs[kIer] == (0x01 | 0x04));
+        CHECK(own.set_dma(true) && own.dma_active());   // still there for a stream without pauses
+    } else if (is("clocks_off")) {
         // No DMA clocks in the device tree: not one DMAC register is written, GPS by interrupt.
         g_m.clocked = false;
         std::memset(g_fake_dma_regs, 0xA5, sizeof(g_fake_dma_regs));

@@ -74,7 +74,7 @@ protected:
 private:
     static constexpr uint32_t kRbr = 0x00, kIer = 0x04, kIir = 0x08, kLcr = 0x0C, kMcr = 0x10,
                               kLsr = 0x14, kMsr = 0x18, kUsr = 0x7C, kRfl = 0x84, kHalt = 0xA4,
-                              kDmaReqEn = 0xB4;
+                              kDmaReqEn = ::hal::soc::kUartDmaReqEn;
 
     // Lock-free SPSC byte ring over external storage.
     struct ByteRing {
@@ -109,7 +109,7 @@ private:
     volatile uint32_t rx_dropped_{0};
     volatile uint32_t tx_dropped_{0};   // shared: queue_tx (main) increments, any reads; volatile, single hart
     bool attached_{false};
-    bool dma_want_{true};
+    bool dma_want_;
     bool dma_active_{false};
     int rx_chan_{-1};
     int tx_chan_{-1};

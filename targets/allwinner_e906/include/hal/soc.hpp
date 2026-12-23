@@ -43,6 +43,7 @@ inline constexpr uint32_t  kDmaSkipMask   = 0;       // channels never handed ou
 inline constexpr uint8_t   kDmaMemPort    = 0;       // SRAM, over the AHB master port (table 13-1)
 inline constexpr uintptr_t kDmaSramFirst  = 0x40000000U;   // SRAM A2 as this core sees it
 inline constexpr uintptr_t kDmaSramEnd    = 0x40034000U;
+inline constexpr uintptr_t kUartDmaReqEn  = 0x8C;          // UART_DMA_REQ_EN, A733 user manual 18.10.9.17
 inline constexpr uintptr_t kDmaSramOffset = 0x3FFC0000U;   // bus address = address - offset
 #else
 // T527: lines measured on the board ([SPEC-E906-IRQ-01] table).
@@ -66,6 +67,7 @@ inline constexpr uint32_t  kDmaSkipMask   = 0x0700;  // 8, 9, 10: descriptor fet
 inline constexpr uint8_t   kDmaMemPort    = 1;       // "DRAM", as Linux sun6i-dma uses for every memory side
 inline constexpr uintptr_t kDmaSramFirst  = 0x3FFC0000U;   // SRAM Space 0 and 1 share one offset
 inline constexpr uintptr_t kDmaSramEnd    = 0x40040000U;
+inline constexpr uintptr_t kUartDmaReqEn  = 0xB4;
 inline constexpr uintptr_t kDmaSramOffset = 0x38D40000U;
 #endif
 

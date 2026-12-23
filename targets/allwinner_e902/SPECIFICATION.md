@@ -121,17 +121,19 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 
 ### `[SPEC-E902-HAL-02]` UART4 (GPS)
 * **Requirement**: the E906 UART driver on UART4 `0x02504000`, 8N1, 24 MHz input clock, DMA request port 18
-  (A733 user manual table 13-2). A continuous stream is received by circular DMA, as on the E906
-  ([SPEC-E906-HAL-02]: 16 buffers of 64 B, end of frame by the receive timeout), when [SPEC-E902-HAL-04] hands
-  out a channel. A write larger than the FIFO is sent by DMA.
-* **Requirement (fallback)**: without a channel the driver receives by interrupt (FIFO half full, or idle for
-  4 characters) into the same receive ring, and sends from its transmit ring. The GPS works either way; only
-  the interrupt count differs (at 115200 baud about 360 a second by interrupt).
+  (A733 user manual table 13-2), DMA request enable at `+0x8C` (18.10.9.17; `+0xB4` on the T527).
+* **Requirement (receive by interrupt)**: the driver receives by interrupt (FIFO half full, or idle for 4
+  characters) into the receive ring, and sends from its transmit ring. This is the port's default.
+* **Why not DMA**: the DMAC writes to SRAM only in full 64-byte packages, the size of a ring buffer, and keeps the
+  rest inside. Measured on the A7Z (2026-12-23): the UART's FIFO was empty, and a u-blox answer of 10 bytes
+  reached SRAM only when later data filled the package, 0.5 to 1.6 s later. The UART's DMA timeout bit (`+0x8C`
+  bit 2) does not change that. The T527 writes the last bytes at the end of a frame.
+* **Requirement (DMA on request)**: `set_dma(true)` receives by circular DMA as on the E906 ([SPEC-E906-HAL-02])
+  when [SPEC-E902-HAL-04] hands out a channel. It suits a stream that never pauses. A write larger than the FIFO
+  is then sent by DMA.
 * **Requirement (FIFO)**: the port table gives 64 B. The manual gives UART1-6 256 B (section 18.10.1); 64 is
   safe for sending whichever is true, and the DMA path waits for the receive level to fall below half of the
   port table's value, which is below the trigger level in both cases.
-* **Not checked on a board**: everything in this section. The `PKG_NUM` and `CUR_DEST` lead times of
-  [SPEC-E906-HAL-02] were measured on the T527 only.
 * **Verified by**: `host-tests` (`sim/test_e902_uart_dma.cpp`), `e902-build-layout`
 * **Implementation Target**: `targets/allwinner_e906/src/uart.cpp`, `targets/allwinner_e906/include/hal/ports.hpp`
 
