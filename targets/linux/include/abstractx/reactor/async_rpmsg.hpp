@@ -6,6 +6,7 @@
 #define ABSTRACTX_REACTOR_ASYNC_RPMSG_HPP
 
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include <cerrno>
 #include <cstdint>
@@ -96,11 +97,19 @@ public:
     void close() noexcept {
         if (fd_ >= 0) {
             reactor_->remove_fd(fd_);
-            if (created_) (void)::ioctl(fd_, RPMSG_DESTROY_EPT_IOCTL);
+            // The kernel deletes the device itself when the co-processor goes. Deleting it a second time is
+            // a NULL access inside the kernel (rpmsg_char, Linux 7.1), so ask only while it is still there.
+            if (created_ && !channel_gone()) (void)::ioctl(fd_, RPMSG_DESTROY_EPT_IOCTL);
             created_ = false;
             ::close(fd_);
             fd_ = -1;
         }
+    }
+
+    // rpmsg_char reports an error condition once its endpoint was removed
+    [[nodiscard]] bool channel_gone() const noexcept {
+        pollfd p{fd_, 0, 0};
+        return ::poll(&p, 1, 0) != 0;
     }
 
     [[nodiscard]] int fd() const noexcept { return fd_; }

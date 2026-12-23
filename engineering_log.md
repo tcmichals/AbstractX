@@ -5037,6 +5037,15 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
   `/dev/rpmsg_ctrl0` is asked. `open_channel(name, address)` asks, and removes the endpoint on close.
 * Tests: `sim/test_posix_host_watch.cpp`: UDP packet to coroutine 49 us median on the PC. On the A7Z with INAV's programs: 4,036 IMU samples
   per second over RPMsg, none lost in 7 s each: idle, 7 and 8 cores loaded (`performance`), and idle with `schedutil`.
-* Not checked: `open_channel` has no host test (needs the kernel driver); restart of the E902 while Linux is connected.
+* Not checked: `open_channel` has no host test (needs the kernel driver).
 * `test-bug`: `test_reactor` expected an event for a bound socket nobody waits on. Its pointer was the socket, not a coroutine, so
   `post_ready()` would have resumed it as one. `bind()` no longer registers; the test checks a waiting and a destroyed receiver.
+
+## [2026-12-23] - Linux: closing an RPMsg channel whose co-processor is gone crashed the kernel ([SPEC-REACTOR-03])
+
+* `product-bug`: with the E902 stopped, `AsyncRpmsgEndpoint::close()` asked for the endpoint's removal, which the kernel had already
+  done. `rpmsg_chrdev_eptdev_destroy()` (Linux 7.1) does not check that and reads a NULL pointer; the process hung in the kernel.
+  `close()` now asks only while `poll()` reports no error on the device, which is how the driver shows a removed endpoint.
+* Test (A7Z, INAV armed on the bench, no motors): the E902 stopped and started twice; connected again both times, no kernel error.
+  Before: a kernel Oops on the first stop, in two runs of two.
+* Left: the E902 going away between the `poll()` and the request is still a crash. Only the kernel driver can close that gap.

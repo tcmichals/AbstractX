@@ -303,7 +303,7 @@ The reactor MUST provide zero-heap C++20 coroutine awaitables for UDP and TCP ne
 ### `[SPEC-REACTOR-03]` Non-Blocking Linux RPMsg-Lite Character Device Awaiter
 The reactor MUST provide a C++20 coroutine awaitable (`AsyncRpmsgEndpoint`) for Linux `virtio_rpmsg_bus` character devices (`/dev/rpmsgX` / `/dev/rpmsg_ctrlX`).
 * **Hardware Inter-Core Synchronization**: Reading from `/dev/rpmsgX` MUST suspend the coroutine until the Linux kernel virtio interrupt signals `POLLIN`.
-* **Connecting**: `open_channel(name, address)` asks `/dev/rpmsg_ctrl0` for the channel's endpoint, because Linux creates no `/dev/rpmsgN` by itself, and removes it again on close.
+* **Connecting**: `open_channel(name, address)` asks `/dev/rpmsg_ctrl0` for the channel's endpoint, because Linux creates no `/dev/rpmsgN` by itself, and removes it again on close, unless the kernel already did because the co-processor is gone (asking twice crashes Linux 7.1).
 * **Zero-Copy 64B TLP Transport**: Directly moves 64-byte `Tlp64` datagrams between user memory and shared SRAM coprocessor mailboxes without intermediate serialization.
 * **Refines**: `[SPEC-ARCH-01]`, `[SPEC-ARCH-08]`, `[SPEC-TLP-01]`
 * **Method**: `Test`
