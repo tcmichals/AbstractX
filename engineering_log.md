@@ -4748,3 +4748,22 @@ through `e906_rpmsg_bridge.py`:
 
 * Where the gaps arise (E902, Linux or the Python bridge) was not separated. 8 kHz leaves no CPU for anything else.
 * Coroutine pool: 6,336 of 12,288 B at the highest point.
+
+## [2026-12-23] - Linux or the E902 for the IMU? First timing on the Cubie A7Z
+
+PREEMPT_RT 7.1.0, thread SCHED_FIFO 95 on CPU 7 (A76), 9 to 10 s per run. "Load" is memory copies and file writes on
+8 cores, or on 7 with CPU 7 kept free.
+
+| | idle | load, 8 cores | load, 7 cores |
+| :--- | :--- | :--- | :--- |
+| Linux 8 kHz timer: missed periods of 80,000 | 0 | 0 | 0 |
+| Linux 8 kHz timer: worst wake delay | 9 us | 97 us | 55 us |
+| E902 at 1 kHz: time between samples, longest (median 991) | 1,034 us | 1,021 us | 1,031 us |
+| E902 at 1 kHz: arrival in the Linux thread, 99.9 % / worst | 1.4 / 2.1 ms | 0.63 / 0.73 ms | 0.40 / 1.5 ms |
+
+* Arrival is counted from the fastest message of the run: the two clocks are not compared, so the fixed part is unknown.
+* The E902 samples evenly under any Linux load, but its data can reach the Linux thread 2 ms late, idle included. The
+  cause is not known. Linux's own timer is far better than that.
+* `incorrect-assumption`: "auto-DMA" on the E902 uses no DMA. `targets/allwinner_e902/src/spi.cpp` copies every byte with
+  the CPU. The CPU busy figures above come to about 150 us per sample, of which about 40 us are interrupts.
+* Not measured: Linux reading the IMU itself (it has no SPI device for it today).
