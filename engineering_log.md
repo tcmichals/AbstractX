@@ -4773,3 +4773,37 @@ PREEMPT_RT 7.1.0, thread SCHED_FIFO 95 on CPU 7 (A76), 9 to 10 s per run. "Load"
   interrupts about 129 us (2,223 passes a second, about 58 us each), data-ready interrupt 29 us, SPI interrupt 12 us, IMU
   task 12 us. The main loop is the thing to make cheaper, not the SPI.
 * Not measured: Linux reading the IMU itself (it has no SPI device for it today).
+
+## [2026-12-23] - IMU by the E902 against Linux on the Cubie A7Z ([SPEC-IMULAT-01])
+
+`apps/imu_latency_app`: same IMU, same 15-byte SPI read at 10 MHz, one shared 24 MHz clock. PREEMPT_RT 7.1.0, reader
+SCHED_FIFO 80 on CPU 7, CPU speed fixed (`performance`), 5 s per run. "Load": memory copies and file writes on 8 cores,
+or on 7 with CPU 7 kept free and the movable interrupts on it. `linux`: GPIO character device and `spidev`. `engine`:
+AbstractX's Linux I/O engine. The `linux` and `engine` columns ran with the overlay `cubie-a7z-sensors-linux`.
+
+Edge to data in the Linux thread, us, median / 99.9 % / worst (samples missed):
+
+| | e902 | linux | engine |
+| :--- | :--- | :--- | :--- |
+| 1 kHz idle | 133 / 144 / 168 (0) | 57 / 66 / 123 (0) | 60 / 68 / 5,749 (5) |
+| 4 kHz idle | 130 / 139 / 167 (0) | 52 / 62 / 91 (0) | 59 / 70 / 3,890 (15) |
+| 8 kHz idle | 117 / 168 / 221 (0) | 52 / 62 / 142 (0) | 59 / 70 / 2,052 (16) |
+| 1 kHz, 7 cores loaded | 218 / 325 / 470 (0) | 161 / 283 / 715 (0) | 240 / 396 / 807 (0) |
+| 4 kHz, 7 cores loaded | 169 / 246 / 313 (0) | 103 / 175 / 322 (0) | 144 / 247 / 434 (1) |
+| 8 kHz, 7 cores loaded | 137 / 258 / 314 (0) | 83 / 150 / 382 (23) | 110 / 239 / 2,345 (1,131) |
+| 1 kHz, 8 cores loaded | 392 / 559 / 627 (0) | 352 / 548 / 1,242 (0) | 454 / 680 / 1,018 (0) |
+| 4 kHz, 8 cores loaded | 253 / 394 / 451 (0) | 192 / 341 / 464 (1) | 228 / 440 / 4,253 (155) |
+| 8 kHz, 8 cores loaded | 194 / 430 / 576 (0) | 154 / 352 / 447 (2,477) | 178 / 398 / 2,553 (2,296) |
+
+* Program: `tests/board/imu_latency.cpp` (Linux), `apps/imu_latency_app/src/e902.cpp` (E902). After the runs the Linux
+  program lost its heap containers and moved there; only `e902` at 8 kHz idle was run again (0 missed of 32,000).
+* On the E902 itself the data is in the coroutine after 75 to 95 us, worst 149 us, whatever Linux does.
+* The edge stamp excludes interrupt entry. Edge spacing shows it: worst 995 us (E902) against 1,072 us (Linux, loaded)
+  at 1 kHz, 137 us against 435 us at 8 kHz.
+* **The 1 to 2 ms stalls were the CPU speed governor**, for both columns: with `schedutil` each change sets the core
+  voltage over I2C (about 73,000 I2C interrupts in 5 s). Linux at 4 kHz idle missed 3,300 of 20,000 samples with it and
+  0 with `performance`; the E902's worst arrival went from 2.2 ms to 0.17 ms.
+* `incorrect-assumption`: "8 kHz leaves no CPU" holds for `inav_e902` only. With the IMU alone the E902 missed 0 of
+  40,000 at 8 kHz.
+* Open: the engine's 2 to 6 ms stalls (not in `linux`); first WHO_AM_I after a pause reads 00 on Linux; no run had the
+  flight code, I2C and SPI in parallel, or a pass longer than 6 s.
