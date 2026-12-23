@@ -12,7 +12,8 @@ import subprocess
 import time
 from pathlib import Path
 
-CTEST_RE = re.compile(r"(\d+)% tests passed, (\d+) tests failed out of (\d+)")
+# Newer ctest leaves out ", 0 tests failed" when every test passed.
+CTEST_RE = re.compile(r"(\d+)% tests passed(?:, (\d+) tests? failed)? out of (\d+)")
 CTEST_TIME_RE = re.compile(r"Total Test time \(real\) =\s+([\d.]+) sec")
 COCOTB_RE = re.compile(r"(\d+)/(\d+) cocotb targets passed")
 COCOTB_TESTS_RE = re.compile(r"TESTS=(\d+) PASS=(\d+) FAIL=(\d+)")
@@ -26,7 +27,7 @@ def parse_ctest(out: str) -> dict:
     m = CTEST_RE.search(out)
     if not m:
         return {}
-    failed, total = int(m.group(2)), int(m.group(3))
+    failed, total = int(m.group(2) or 0), int(m.group(3))
     t = CTEST_TIME_RE.search(out)
     return {"tests": total, "passed": total - failed, "failed": failed,
             "test_time_s": float(t.group(1)) if t else 0.0}

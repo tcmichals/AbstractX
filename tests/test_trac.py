@@ -91,6 +91,8 @@ def test_test_parsers():
     ct = tc.parse_ctest("100% tests passed, 0 tests failed out of 31\n\nTotal Test time (real) =  12.34 sec")
     assert ct == {"tests": 31, "passed": 31, "failed": 0, "test_time_s": 12.34}
     assert tc.parse_ctest("90% tests passed, 3 tests failed out of 30")["failed"] == 3
+    new = tc.parse_ctest("100% tests passed out of 150\n\nTotal Test time (real) =  30.64 sec")
+    assert (new["tests"], new["passed"], new["failed"], new["test_time_s"]) == (150, 150, 0, 30.64)
     cb = tc.parse_cocotb("PASS  a  TESTS=4 PASS=4 FAIL=0\nPASS  b  TESTS=3 PASS=3 FAIL=0\n\n2/2 cocotb targets passed")
     assert cb == {"targets": 2, "targets_passed": 2, "tests": 7, "tests_failed": 0}
     mx = tc.parse_matrix("Requirements : 130   skills: 14\n  VERIFIED    : 20\n  BROKEN      : 0\n")

@@ -4673,3 +4673,16 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
 * 256 entries take 33,600 bytes on the E902, a quarter of its SRAM; inav's sensor program did not link
   (20,736 bytes over). `ABSTRACTX_IO_PENDING_TAGS` sets the size (`[SPEC-ARCH-09]`): 256 as before,
   32 on the E902. A completion whose tag is outside the table is ignored instead of read past its end.
+
+## [2026-12-23] - CI red with every test passing: ctest summary format and an old Pico size record
+
+* `tool-bug`: the ctest on the CI runner prints `100% tests passed out of 150`, without
+  `, 0 tests failed`. `parse_ctest` did not match it, so the "Test records" step of the plain, ASan and
+  TSan jobs failed with "no ctest summary" after 150 of 150 tests had passed. Both forms are read now;
+  `tests/test_trac.py` has the new line, and the parser reads the log of run 51344678462 as 150 of 150.
+* `process-gap`: the Pico size check compared with the record of 2026-11-06, because CI does not commit
+  its records. `gps_imu_app` grew 7,768 bytes of flash since then (405,464 to 413,232), over the 4,096
+  allowed. The size is accepted (owner, 2026-12-23): the records of run 51344678462 are added unchanged as
+  `docs/verification/evidence/2026-12/runnervmee2he.jsonl` and are the new comparison. The limit is the
+  same, and it still adds up over all commits since the last committed record.
+* They come from CI and not from a local build: the local Pico SDK is 2.2.0, CI's is 2.3.0.
