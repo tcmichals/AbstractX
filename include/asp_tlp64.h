@@ -105,7 +105,7 @@ typedef struct __attribute__((packed)) {
 typedef struct __attribute__((packed)) {
     uint8_t  cmd;             /* ASP_DMA_CMD_SETUP, ENABLE, DISABLE */
     uint8_t  channel_id;      /* Channel index (0..3) */
-    uint8_t  trigger_pin;     /* GPIO pin index */
+    uint8_t  trigger_pin;     /* GPIO pin number, bits 0..7; bits 8..15 are in trigger_pin_hi */
     uint8_t  trigger_edge;    /* 1=Rising/Pos, 2=Falling/Neg, 3=Both */
     uint8_t  bus_type;        /* 0=SPI, 1=I2C */
     uint8_t  bus_id;          /* SPI0 / SPI1 */
@@ -114,6 +114,7 @@ typedef struct __attribute__((packed)) {
     uint8_t  tx_cmd[8];       /* Outgoing command bytes */
     uint8_t  tlp_channel;     /* Egress channel (0x02) */
     uint8_t  tlp_tag;         /* Correlation tag */
+    uint8_t  trigger_pin_hi;  /* GPIO pin number, bits 8..15 (Allwinner pins go above 255) */
 } asp_tlp_auto_dma_cfg_t;
 
 /* I2C TLP Payload Headers */

@@ -22,6 +22,7 @@ namespace {
 SpscTlpRing<> g_tx, g_rx;
 CoroutineIoEngine g_eng{g_tx, g_rx};
 int g_reads = 0;
+constexpr size_t kTags = CoroutineIoEngine::MAX_PENDING_TAGS - 1;
 Task<void> reader(Tlp64* out) {
     *out = co_await g_eng.async_read(0x100);
     ++g_reads;
@@ -42,8 +43,13 @@ int main() {
         Dispatcher::process();
         assert(t.done() && out.wire.flags == 0);
     }
-    std::printf("[+] 255 good reads used %zu distinct tags (1..255)\n", tags.size());
-    assert(tags.size() == 255 && tags.count(0) == 0 && "tags use the whole range 1..255");
+    std::printf("[+] 255 good reads used %zu distinct tags (1..%zu)\n", tags.size(), kTags);
+    assert(tags.size() == kTags && tags.count(0) == 0 && *tags.rbegin() == kTags && "tags use the whole range");
+    if (kTags < 255) {   // a completion with a tag outside the table is ignored
+        assert(g_rx.push(Tlp64::make_completion_data(static_cast<uint8_t>(kTags + 1), 0, Channel::Control)));
+        assert(g_rx.push(Tlp64::make_completion_data(255, 0, Channel::Control)));
+        assert(g_eng.poll_completions() == 2 && !Dispatcher::has_pending_resumes());
+    }
 
     Tlp64 dummy{};
     while (g_tx.push(dummy)) {}  // TX ring full: the next request cannot be sent

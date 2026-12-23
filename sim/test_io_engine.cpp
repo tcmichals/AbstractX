@@ -102,14 +102,15 @@ struct MockBackend final : IIoBackend {
     }
 };
 
-Tlp64 dma_cfg(uint8_t cmd, uint8_t ch, uint8_t pin, uint8_t tx_len, uint8_t rx_len, uint8_t tag) {
+Tlp64 dma_cfg(uint8_t cmd, uint8_t ch, uint16_t pin, uint8_t tx_len, uint8_t rx_len, uint8_t tag) {
     Tlp64 t{};
     t.wire.type = ASP_TLP_TYPE_DMA_CFG;
     t.wire.tag = tag;
     asp_tlp_auto_dma_cfg_t c{};
     c.cmd = cmd;
     c.channel_id = ch;
-    c.trigger_pin = pin;
+    c.trigger_pin = static_cast<uint8_t>(pin & 0xFFU);
+    c.trigger_pin_hi = static_cast<uint8_t>(pin >> 8);
     c.trigger_edge = ASP_GPIO_EDGE_RISING;
     c.bus_type = 0;
     c.tx_len = tx_len;
@@ -155,6 +156,10 @@ int main() {
 
     // 1. Host-controlled lengths (tx 255, rx 255) are clamped: 8-byte command, 64-byte transfer.
     //    DMA_CFG SETUP also re-arms the back end via init_channel().
+    // A pin above 255 (PM3 = 387 on the A733, PI8 = 264 on the T527) arrives whole
+    assert(to_io.push(dma_cfg(ASP_DMA_CMD_SETUP, 0, 387, 1, 15, 9)));
+    eng.step(0);
+    assert(be.last_init_pin == 387 && drain(from_io) == 1);
     const size_t init_before = be.init_calls;
     assert(to_io.push(dma_cfg(ASP_DMA_CMD_SETUP, 0, 22, 255, 255, 1)));
     assert(to_io.push(dma_cfg(ASP_DMA_CMD_ENABLE, 0, 0, 0, 0, 2)));

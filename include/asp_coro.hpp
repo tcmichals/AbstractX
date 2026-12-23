@@ -36,6 +36,11 @@ namespace coro {
 // ============================================================================
 
 // Freestanding MCU Static Frame Pool (Guarantees 0 B Dynamic Heap Allocation)
+// Entries in CoroutineIoEngine's request table, about 90 to 130 bytes each: open requests + 1.
+#ifndef ABSTRACTX_IO_PENDING_TAGS
+#define ABSTRACTX_IO_PENDING_TAGS 256
+#endif
+
 #ifndef ABSTRACTX_CORO_POOL_SIZE
 #define ABSTRACTX_CORO_POOL_SIZE (60 * 1024)
 #endif
@@ -864,7 +869,9 @@ private:
 // @impl [SPEC-ARCH-10] [SPEC-ARCH-14] docs/DESIGN_SPECIFICATION.md (completions are posted, never resumed inline; supports SPSC/MPSC rings and batch streams)
 class CoroutineIoEngine {
 public:
-    static constexpr size_t MAX_PENDING_TAGS = 256;
+    // @impl [SPEC-ARCH-09] docs/DESIGN_SPECIFICATION.md (table size; tag 0 is never used)
+    static constexpr size_t MAX_PENDING_TAGS = ABSTRACTX_IO_PENDING_TAGS;
+    static_assert(MAX_PENDING_TAGS >= 2 && MAX_PENDING_TAGS <= 256, "tags are 8 bits, tag 0 is reserved");
 
     struct PendingRequest {
         bool active{false};
@@ -882,8 +889,8 @@ public:
     // Allocate a unique Tag for split-transaction matching
     uint8_t allocate_tag() noexcept {
         for (size_t i = 1; i < MAX_PENDING_TAGS; ++i) {
-            // @impl [SPEC-ARCH-09] docs/DESIGN_SPECIFICATION.md (tags 1..255; no stale response)
-            uint8_t tag = static_cast<uint8_t>((next_tag_ + i) % 255 + 1);
+            // @impl [SPEC-ARCH-09] docs/DESIGN_SPECIFICATION.md (tags 1..MAX-1; no stale response)
+            uint8_t tag = static_cast<uint8_t>((next_tag_ + i) % (MAX_PENDING_TAGS - 1) + 1);
             if (!pending_requests_[tag].active) {
                 next_tag_ = tag;
                 pending_requests_[tag].active = true;
@@ -976,7 +983,7 @@ public:
 
             // Otherwise, match based on PCIe Tag for split transaction (MemRd / MemWr completion)
             uint8_t tag = tlp.wire.tag;
-            if (pending_requests_[tag].active) {
+            if (tag < MAX_PENDING_TAGS && pending_requests_[tag].active) {
                 // [SPEC-ARCH-16] 8: the tag is freed even when its awaiter is gone (no coroutine)
                 pending_requests_[tag].response_tlp = tlp;
                 pending_requests_[tag].active = false;

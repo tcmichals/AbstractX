@@ -4657,3 +4657,19 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
   that looks for its receiver at several rates stayed at the first one. It now sets the divisors and
   leaves the interrupts, the ring and a waiting read alone; before `init()` it returns false.
 * Tested against the SDK model in `sim/pico_shim` only, no board run.
+
+## [2026-12-22] - DMA_CFG SETUP carries the whole pin number
+
+* `asp_tlp_auto_dma_cfg_t` had 8 bits for the trigger pin. Allwinner pin numbers go above 255: PI8 on
+  the T527 is 264, PM3 on the A733 is 387. A SETUP packet replaced the channel's correct pin by the cut
+  one, so no data-ready edge matched and no sample came, without an error. Found while building inav's
+  E902 program, not on a board.
+* New last byte `trigger_pin_hi` (`[SPEC-ARCH-13]` rule 4). It was padding, sent as 0, so packets from
+  older senders mean the same as before. Studio's builder sends it.
+* A board whose channel is configured in `main()` and only gets ENABLE was not affected.
+
+## [2026-12-22] - The request table of CoroutineIoEngine has a build setting
+
+* 256 entries take 33,600 bytes on the E902, a quarter of its SRAM; inav's sensor program did not link
+  (20,736 bytes over). `ABSTRACTX_IO_PENDING_TAGS` sets the size (`[SPEC-ARCH-09]`): 256 as before,
+  32 on the E902. A completion whose tag is outside the table is ignored instead of read past its end.

@@ -112,7 +112,7 @@ ASP_DMA_CMD_DISABLE  = 0x03
 def build_auto_dma_cfg_tlp(
     cmd: int,
     channel_id: int = 0,
-    trigger_pin: int = 264,  # PI8 on Allwinner A527/T527 E906 (modulo 256 for 8-bit wire field)
+    trigger_pin: int = 264,  # PI8 on Allwinner A527/T527 E906; two bytes on the wire
     rising_edge: bool = True,
     bus_type: int = 0,       # 0 = SPI, 1 = I2C
     bus_id: int = 1,         # SPI1
@@ -141,7 +141,7 @@ def build_auto_dma_cfg_tlp(
     tx_padded = (tx_cmd[:8]).ljust(8, b"\x00")
     edge = 1 if rising_edge else 2
     cfg_payload = struct.pack(
-        "<BBBBBBBB8sBB",
+        "<BBBBBBBB8sBBB",
         cmd & 0xFF,
         channel_id & 0xFF,
         trigger_pin & 0xFF,
@@ -153,6 +153,7 @@ def build_auto_dma_cfg_tlp(
         tx_padded,
         tlp_channel & 0xFF,
         tlp_tag & 0xFF,
+        (trigger_pin >> 8) & 0xFF,
     )
     pad = b"\x00" * (40 - len(cfg_payload))
     return hdr + cfg_payload + pad + struct.pack("<I", 0xEFBEADDE)

@@ -442,6 +442,8 @@ sequenceDiagram
   an error completion (`TlpType::Completion`, `flags` bit 0 set, `payload[0] = ASP_STATUS_QUEUE_FULL`,
   tag 0), never the response stored for that tag by an earlier transaction. A tag's stored response is
   cleared when the tag is handed out. Tags use the whole range 1..255. (Review 2026-11-04 Q-2, Q-12.)
+  The table size is the build setting `ABSTRACTX_IO_PENDING_TAGS` (2..256, default 256, E902: 32): with
+  N entries the tags are 1..N-1, and a completion with a larger tag is ignored (2026-12-22).
 * **Rationale (2026-10-28)**: a leak in `when_any` filled the pool after ~470 calls; the next `co_await` dereferenced the empty task's null handle (segfault), so the real cause (pool exhaustion) was invisible.
 * **Verified by**: `host-tests` (`sim/test_coro_failures.cpp`), `memory-footprint` (no `_Unwind_*` / `__cxa_rethrow` symbols in the E906 and Pico 2 W ELFs)
 * **Implementation Target**: `include/asp_coro.hpp`
@@ -597,7 +599,9 @@ sequenceDiagram
      and the trigger's snapshot are taken under `InterruptGuard`. `ASP_DMA_CMD_SETUP` matches the channel by
      `channel_id`, refuses with `ASP_STATUS_DMA_ERROR` while that channel is `busy`, updates its
      config, and calls `backend_.init_channel()` so a changed trigger pin or edge is re-armed in the
-     back end. Bridge transfers use a fixed slot pool; a full pool
+     back end. The pin number has 16 bits: `trigger_pin` and, at the end of the payload, `trigger_pin_hi`
+     (2026-12-22: with 8 bits, PI8 = 264 became 8 and PM3 = 387 became 131, no edge matched and the stream
+     stayed silent). Bridge transfers use a fixed slot pool; a full pool
      answers `ASP_STATUS_QUEUE_FULL`. Each completion is matched to the slot or channel that started it.
      A completed auto read is copied into its TLP, then the channel is released (busy cleared), and only
      then is the TLP published (`emit`, which wakes the consumer): a consumer on another thread or core

@@ -35,11 +35,15 @@ target_include_directories(abstractx_target_e902 PUBLIC
 target_link_libraries(abstractx_target_e902 PUBLIC abstractx_core etl)
 target_sources(abstractx_target_e902 INTERFACE ${E906_DIR}/src/no_heap.cpp)
 
+if(NOT DEFINED ABSTRACTX_IO_PENDING_TAGS)
+    set(ABSTRACTX_IO_PENDING_TAGS 32)   # 256 would take 33 KB of the 128 KB SRAM
+endif()
 if(NOT DEFINED ABSTRACTX_CORO_POOL_SIZE)
     set(ABSTRACTX_CORO_POOL_SIZE 6144)   # as the E906: 4,992 B worst case
 endif()
 target_compile_definitions(abstractx_core PUBLIC
     ABSTRACTX_CORO_POOL_SIZE=${ABSTRACTX_CORO_POOL_SIZE}
+    ABSTRACTX_IO_PENDING_TAGS=${ABSTRACTX_IO_PENDING_TAGS}
     ABSTRACTX_STATIC_TRACE_PACKETS=0
     ABSTRACTX_TLP_RING_CAPACITY=8
 )
@@ -54,6 +58,8 @@ string(REGEX REPLACE "objcopy$" "readelf" _e902_readelf "${CMAKE_OBJCOPY}")
 set(E902_READELF "${_e902_readelf}" CACHE INTERNAL "readelf for the E902 layout check")
 set(E902_PYTHON3 "${Python3_EXECUTABLE}" CACHE INTERNAL "python3 for the E902 checks")
 set(E902_LDSCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/bsp/e902_sram.ld" CACHE INTERNAL "E902 linker script")
+# PROJECT_SOURCE_DIR would be the caller's project when another repository adds this one
+set(E902_TOOLS_DIR "${PROJECT_SOURCE_DIR}/tools" CACHE INTERNAL "AbstractX tools")
 
 # Link `target` as an E902 image; fails on a segment outside the window or a heap symbol.
 # @impl [SPEC-E902-MEM-01] targets/allwinner_e902/SPECIFICATION.md
@@ -61,9 +67,9 @@ function(abstractx_e902_firmware target)
     target_link_libraries(${target} PRIVATE abstractx_target_e902 m)
     target_link_options(${target} PRIVATE "-T${E902_LDSCRIPT}" -Wl,-Map=${target}.map -nostartfiles)
     add_custom_command(TARGET ${target} POST_BUILD
-        COMMAND ${E902_PYTHON3} ${PROJECT_SOURCE_DIR}/tools/check_e906_layout.py --core e902
+        COMMAND ${E902_PYTHON3} ${E902_TOOLS_DIR}/check_e906_layout.py --core e902
                 --readelf ${E902_READELF} $<TARGET_FILE:${target}>
-        COMMAND ${E902_PYTHON3} ${PROJECT_SOURCE_DIR}/tools/track_memory_footprint.py
+        COMMAND ${E902_PYTHON3} ${E902_TOOLS_DIR}/track_memory_footprint.py
                 --elf $<TARGET_FILE:${target}>
         COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${target}>
         VERBATIM

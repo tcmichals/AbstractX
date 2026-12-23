@@ -427,7 +427,7 @@ private:
                     if (autos_[i].cfg.channel_id != cfg.channel_id) continue;
                     if (autos_[i].busy.load(std::memory_order_acquire)) break;
                     auto& ch = autos_[i].cfg;
-                    ch.trigger_pin = cfg.trigger_pin;
+                    ch.trigger_pin = static_cast<uint32_t>(cfg.trigger_pin) | (static_cast<uint32_t>(cfg.trigger_pin_hi) << 8);
                     ch.trigger_rising = (cfg.trigger_edge == ASP_GPIO_EDGE_RISING || cfg.trigger_edge == ASP_GPIO_EDGE_BOTH);
                     ch.bus_type = static_cast<BusType>(cfg.bus_type);
                     ch.bus_index = cfg.bus_id;
