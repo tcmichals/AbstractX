@@ -5007,3 +5007,23 @@ Cubie A7Z, `engine` with the new lock, one 4 s run each, core 7 not isolated. Lo
   hand-over and about 18 us AbstractX's own work around the read. One suspect: three eventfd writes per sample.
 * `test-bug`: `imu_latency fifo` contradicts itself at 8 kHz (more samples lost than were sent). At 4 kHz with `schedutil` it lost
   none by the sensor's time stamps, while plain Linux lost 2,462 of 16,000 with about 2,000 CPU speed changes in the run.
+
+## [2026-12-23] - Our profiler: the SPI call is the largest cost on Linux ([SPEC-LINUX-PROF-01], [SPEC-IMULAT-01])
+
+Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on core 6:
+
+| | wake | read edge | start | transfer | publish | notify |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| plain Linux, 4 kHz idle | 11.25 | 0.50 | 0.25 | 38.50 | | |
+| `direct`, 4 kHz idle | 11.75 | 1.00 | 0.50 | 38.50 | 0.50 | 0.25 |
+| plain Linux, 8 kHz, 7 cores loaded | 20.50 | 2.00 | 0.25 | 63.25 | | |
+| `direct`, 8 kHz, 7 cores loaded | 25.25 | 4.00 | 2.25 | 66.50 | 2.50 | 0.25 |
+
+* 15 bytes at 10 MHz are 12 us on the wire. The rest of the transfer is the kernel: `spi-sun6i.c` starts it and sleeps until an
+  interrupt, for short transfers too.
+* Core of the SPI interrupt, 8 kHz, 7 cores loaded, median us and lost of 32,000: plain Linux 95 / 102 on core 0, 88 / 28 on core 6,
+  83 / 20 on core 7. `direct` 108 / 263, 104 / 109, 97 / 60. The reader runs on core 7, so the same core is best.
+* Next candidate: a kernel driver that waits for short transfers by polling. Not written, not measured.
+* `test-bug`: `imu_latency ... tuned` moved the SPI interrupt to core 6 and never put it back. Every A7Z run after it, from
+  the comparison of the old and new engine on, had it on core 6, not on core 0 as assumed. Old and new ran under the same
+  setting, so those comparisons stand.

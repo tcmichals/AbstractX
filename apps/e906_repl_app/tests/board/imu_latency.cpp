@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include "abstractx/abstractx.hpp"
 #include "a733_regs.hpp"
+#include "bus_profile.hpp"
 #include "linux_io.hpp"
 #include "ring.hpp"
 #include "sample.hpp"
@@ -263,6 +264,19 @@ void tune_irqs() {
     std::printf("  tuned: %d interrupt threads on core %d\n", moved, kIrqCpu);
 }
 
+// Step times from AbstractX's own profiler ([SPEC-LINUX-PROF-01]), built with -DABX_STEP_PROFILE=1.
+void show_steps() {
+#if ABX_STEP_PROFILE
+    using namespace abstractx::target;
+    for (size_t i = 0; i < kBusPhaseName.size(); ++i) {
+        const auto p = static_cast<BusPhase>(i);
+        if (g_spi_profile.count(p) == 0) continue;
+        std::printf("  step %-10s median %6.2f  99%% %6.2f us\n", kBusPhaseName[i],
+                    static_cast<double>(g_spi_profile.at(p, 500)) / 1000.0, static_cast<double>(g_spi_profile.at(p, 990)) / 1000.0);
+    }
+#endif
+}
+
 int by_linux(Samples& out, size_t want, uint64_t end) {
     const int spi = open(kSpi, O_RDWR), chip = open(kChip, O_RDWR);
     if (spi < 0 || chip < 0) return fail("open");
@@ -279,14 +293,23 @@ int by_linux(Samples& out, size_t want, uint64_t end) {
     uint32_t seq = 0, skipped = 0, bad = 0;
     gpio_v2_line_event ev[64];
     pollfd p{q.fd, POLLIN, 0};
+    using namespace abstractx::target;
+#if ABX_STEP_PROFILE
+    t_bus_profile = &g_spi_profile;
+#endif
     while (out.size() < want && mono_ns() < end) {
         if (poll(&p, 1, 500) <= 0) { std::printf("no edge\n"); break; }
+        bus_begin();
         const ssize_t n = read(q.fd, ev, sizeof(ev)) / static_cast<ssize_t>(sizeof(ev[0]));
         if (n <= 0) continue;
         const auto& e = ev[n - 1];   // the newest edge: the sensor holds only that sample
         if (seq != 0) skipped += e.line_seqno - seq - 1;
         seq = e.line_seqno;
+        bus_edge(e.timestamp_ns);
+        bus_mark(BusPhase::ReadEdge);
+        bus_mark(BusPhase::Start);
         if (!spi_xfer(spi, tx, rx, sizeof(tx))) ++bad;
+        bus_mark(BusPhase::Transfer);
         const uint64_t here = counter();
         out.push_back({to_counter(e.timestamp_ns), here, here});
     }
@@ -458,5 +481,6 @@ int main(int argc, char** argv) {
     show("edge to edge", gap);
     if (e902 || ring) show("edge -> data in the E902", core);
     show("edge -> data in Linux thread", here);
+    show_steps();
     return 0;
 }

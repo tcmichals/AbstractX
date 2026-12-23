@@ -24,6 +24,8 @@
 #include <chrono>
 #include <cstring>
 
+#include "bus_profile.hpp"
+
 namespace abstractx::target {
 
 class SpiWorker {
@@ -160,7 +162,9 @@ private:
                     tr.bits_per_word = 8;
                     tr.cs_change = req.auto_cs ? 0 : 1;
 
+                    bus_mark(BusPhase::Start);
                     int ret = ::ioctl(fd_, SPI_IOC_MESSAGE(1), &tr);
+                    bus_mark(BusPhase::Transfer);
                     if (ret < 0) {
                         res.status = hal::SpiStatus::DmaError;
                         res.transferred_bytes = 0;

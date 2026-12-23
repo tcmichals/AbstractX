@@ -232,13 +232,21 @@ on Linux. They hand each request to `SpiWorker` / `I2cWorker`, whose thread runs
   with 7 cores loaded lost 1,811 and 2,096 of 32,000 samples on the Cubie A7Z; without it 97 and 112.
 * **Requirement**: the SPI completion runs on the `SpiWorker` thread and only pushes the TLP and calls
   `on_rx_pushed` ([SPEC-LINUX-HAL-01]). `LinuxIoBackend` wakes its `epoll` reactor via a dedicated
-  internal `wake_eventfd_` (never draining `rx_doorbell_` inside `poll_events`) and synchronizes
+  internal `wake_eventfd_`, written once until the engine thread has seen it, and synchronizes
   trigger lifecycle across `init_channel`, `poll_events`, and `on_stop` so `stop()` from another
   thread safely wakes `poll_events()` without use-after-close.
 * **Not known yet**: on the Cubie A5E with kernel 7.1, bank-I edges latch `EINT_STA` but never
   reach Linux's GIC ([SPEC-E906-IRQ-07] "Not yet known"), so the hardware column is blocked.
 * **Verified by**: `host-tests` (`sim/test_linux_drdy_auto.cpp`: also samples with no engine thread at all; `sim/test_linux_gpio_edges.cpp`: the build has libgpiod v2 when pkg-config finds it), `sanitizer-gate`, `thread-sanitizer`
 * **Implementation Target**: `targets/linux/src/io_processor.cpp`, `targets/linux/include/gpio_gpiod.hpp`, `targets/linux/include/linux_io.hpp`, `targets/linux/CMakeLists.txt`
+
+### `[SPEC-LINUX-PROF-01]` Step Times of a Sample on the Bus Thread
+* **Goal**: see where a sample spends its time on Linux with our own profiler, not by guessing (AGENTS.md 10.12).
+* **Requirement**: with `-DABX_STEP_PROFILE=ON` the SPI thread records, per data-ready sample, the time of each step in a
+  histogram of 250 ns bins: wake (kernel edge time stamp to thread running), read edge, start, transfer (the `ioctl`),
+  publish, notify. Without the option the calls are empty. Only that thread writes; it is read after the thread stopped.
+* **Verified by**: `board-bringup` (`imu_latency` on the Cubie A7Z, plain Linux and the engine with the same marks)
+* **Implementation Target**: `targets/linux/include/bus_profile.hpp`
 
 ### 2.5 Timer Subsystem (`CLOCK_MONOTONIC` & `timerfd`)
 * **Resolution**: Monotonic nanosecond hardware clock (`CLOCK_MONOTONIC`).

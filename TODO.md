@@ -331,6 +331,8 @@ Remaining:
 - [ ] **Profile the Linux target with our own tools** (AGENTS.md 10.12): spans for the SPI and I2C worker threads and the GPIO event, so `tools/profile_report.py` shows a Linux stall. Then use it on the samples the engine misses at 8 kHz under load, and on SPI and I2C in parallel. (The 2 to 6 ms start-up stall is fixed.)
 - [ ] **Linux must not lose IMU samples** (owner, 2026-12-23; before any E902 against Linux verdict): prove or refute the clock lock in the SPI driver, find the loss at fixed speed under load, isolate a core and its interrupts, read through the sensor's FIFO.
 - [x] **No hand-off between edge and SPI read on Linux** (2026-12-23): the SPI thread waits for the edge itself ([SPEC-LINUX-GPIO-01]).
+- [ ] **SPI call on the A7Z takes 38 us idle, 63 us loaded for 12 us on the wire** (profiled 2026-12-23): SPI interrupt on the reader's core (measured, better); then polling for short transfers in `spi-sun6i.c` (kernel, the owner decides).
+- [ ] `imu_latency tuned` must restore the interrupt's core when it ends.
 - [ ] **Linux IMU path, next**: SPI thread and the IMU's interrupts on one isolated core, the application thread on another; then the sensor's FIFO.
 - [ ] **Serial through `epoll` on the engine thread** instead of one reader thread per port (owner, 2026-12-23; [SPEC-LINUX-HAL-03]).
 - [ ] **AbstractX's Linux engine stopped after one sample** on its first start after a reboot (A7Z, once; not seen in six more runs).

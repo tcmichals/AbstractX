@@ -16,6 +16,7 @@
 #include "i2c_worker.hpp"
 #include "gpio_gpiod.hpp"
 #include "linux_io.hpp"
+#include "bus_profile.hpp"
 
 #include <array>
 #include <atomic>
@@ -28,7 +29,7 @@ class LinuxIoBackend final : public hal::IIoBackend {
 public:
     static constexpr size_t MAX_EVENTS = 16;
 
-    LinuxIoBackend() noexcept : rx_doorbell_(true), wake_eventfd_(true) {
+    LinuxIoBackend() noexcept : wake_eventfd_(true) {
         for (auto& j : jobs_) j.owner = this;
         if (reactor_.is_valid()) {
             reactor_.add_fd_u64(wake_eventfd_.fd(), EPOLLIN, FD_TAG_WAKE);
@@ -123,10 +124,12 @@ public:
     }
 
     void notify_host() noexcept override {
-        rx_doorbell_.notify(1);
-        wake_eventfd_.notify(1);
+        bus_mark(BusPhase::Publish);
+        // One system call per wake-up, not per sample: nothing to write while the last wake is unseen.
+        if (!wake_pending_.exchange(true, std::memory_order_acq_rel)) wake_eventfd_.notify(1);
         // @impl [SPEC-ARCH-15] docs/DESIGN_SPECIFICATION.md (results are in a ring, not a posted handle)
         abstractx::wake();
+        bus_mark(BusPhase::Notify);
     }
 
     int poll_events(int timeout_ms) noexcept override {
@@ -137,6 +140,8 @@ public:
             const uint64_t tag = events[static_cast<size_t>(i)].data.u64;
             if (tag == FD_TAG_WAKE) {
                 wake_eventfd_.drain();
+                // After the drain: a producer that still saw true pushed before this, so the caller finds it.
+                (void)wake_pending_.exchange(false, std::memory_order_acq_rel);
             } else {
                 serve_trigger(tag);
             }
@@ -166,8 +171,6 @@ public:
         num_triggers_ = 0;
     }
 
-    EventFd& rx_doorbell() noexcept { return rx_doorbell_; }
-
 private:
     // Reads the line's events without the InterruptLock ([SPEC-ARCH-01]: no read under it) and starts the
     // transfers with it. `reading` keeps the trigger open during the read; it is set under the lock and
@@ -190,18 +193,26 @@ private:
         uint32_t edges = 0;
         uint64_t newest = 0;
         t->monitor.deliver([&](unsigned int, uint64_t ts_ns) { ++edges; newest = ts_ns; });
+        if (edges != 0) bus_edge(newest);
+        bus_mark(BusPhase::ReadEdge);
         if (edges != 0 && engine_) engine_->on_trigger(t->pin, newest, edges - 1);
     }
 
     // The worker threads sleep here: a request was queued, or a data-ready edge of their bus came.
     // @impl [SPEC-LINUX-GPIO-01] targets/linux/SPECIFICATION.md (the bus thread waits for its own edges)
-    void wait_spi() noexcept { wait_bus(spi_reactor_, spi_); }
+    void wait_spi() noexcept {
+#if ABX_STEP_PROFILE
+        t_bus_profile = &g_spi_profile;
+#endif
+        wait_bus(spi_reactor_, spi_);
+    }
     void wait_i2c() noexcept { wait_bus(i2c_reactor_, i2c_); }
 
     template <typename Worker>
     void wait_bus(EpollReactor& reactor, Worker& worker) noexcept {
         std::array<struct epoll_event, hal::IoEngine::kMaxChannels + 1> events{};
         const int count = reactor.wait(events, -1);
+        bus_begin();
         for (int i = 0; i < count; ++i) {
             const uint64_t tag = events[static_cast<size_t>(i)].data.u64;
             if (tag == FD_TAG_WAKE) worker.drain_wakeup();
@@ -294,8 +305,8 @@ private:
     EpollReactor reactor_{};
     EpollReactor spi_reactor_{};   // before the workers: their threads wait in these
     EpollReactor i2c_reactor_{};
-    EventFd rx_doorbell_;
     EventFd wake_eventfd_;
+    std::atomic<bool> wake_pending_{false};   // shared: set by any producer, cleared by the engine thread
     SpiWorker spi_{};
     I2cWorker i2c_{};
     std::array<Trigger, hal::IoEngine::kMaxChannels> triggers_{};
