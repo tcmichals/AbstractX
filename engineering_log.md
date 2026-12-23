@@ -4733,3 +4733,18 @@ Each was found on the board, mostly by reading E906 SRAM over `devmem` (`g_e906_
   interrupts 4.5 %, coroutine pool 1,280 of 12,288 B in use.
 * Open: roll and pitch stay 0 (nothing sends an attitude); the course and drift on the compass panel are made up in
   live mode, against `[SPEC-STUDIO-14]`; the Connect button starts the A5E's bridge, not this one (`TODO.md`).
+
+## [2026-12-23] - E902: how fast it can read the IMU (Cubie A7Z)
+
+inav's E902 program with only the IMU rate changed, compass and GPS running, 8 s each, samples counted on the PC
+through `e906_rpmsg_bridge.py`:
+
+| IMU rate | At the PC | CPU busy | Interrupts | Gaps over 1.5 periods |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 kHz | 1,009 /s | 19 % | 4.5 % | 0 (25 s, read on the board) |
+| 2 kHz | 2,012 /s | 34 % | 8.4 % | 2, the longest 15.9 ms |
+| 4 kHz | 4,035 /s | 67 % | 16.6 % | 8, the longest 0.5 ms |
+| 8 kHz | 7,906 /s | 98 % | 33 % | 699, the longest 18.7 ms |
+
+* Where the gaps arise (E902, Linux or the Python bridge) was not separated. 8 kHz leaves no CPU for anything else.
+* Coroutine pool: 6,336 of 12,288 B at the highest point.

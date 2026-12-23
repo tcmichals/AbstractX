@@ -289,6 +289,24 @@ owner no measurement, and none was found for the opposite either.
   OV5647, 27 GPIOs, 70 x 21 mm. The article says "a few fixes" and names no camera fix
   ([CNX Software](https://www.cnx-software.com/2026/12/23/waveshare-esp32-p4-wifi6-db-board-gains-dual-band-wifi-6-ships-with-optional-touch-display-camera-and-speaker/)).
 
+### Chip versions
+From Espressif's errata table (read 2026-12-23) and the
+[v3.x hardware notes](https://documentation.espressif.com/esp32-p4-chip-revision-v3.x_user_guide_en.html). "yes" = has the fault.
+
+| Fault | v1.0 | v1.3 (owner's) | v3.0 | v3.1 | v3.2 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| DMA-767: DMA channel 0 mix-up | - | - | yes | - | - |
+| MSPI-749: crash at power-on or wake-up | - | - | yes | - | - |
+| MSPI-750, MSPI-751: PSRAM returns old or wrong data | - | - | yes | - | - |
+| ANALOG-765: unreliable regulator output with the peripheral domain off | - | - | yes | - | - |
+| APM-560: a blocked access can stall PSRAM or flash | yes | yes | yes | - | - |
+| I2C-308: I2C slave, repeated reads | yes | yes | - | - | - |
+| RMT-176: idle level in continuous transmit | yes | yes | - | - | - |
+| RMT-897: false memory empty / full | yes | yes | yes | yes | yes |
+| Pin 54 | not connected | not connected | power | power | power |
+
+Security, ROM and deep-sleep faults are left out.
+
 ### The test
 A 1 kHz hardware timer starts a flight-like load on core 1, with its code and data in internal memory. All video work
 runs on core 0. No IMU is needed. The steps add one load at a time, 60 s each; repeat the last one for 10 minutes.
