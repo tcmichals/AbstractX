@@ -69,14 +69,7 @@ II2c& get_i2c() noexcept { return g_twi0; }
 bool E906I2c::init(const I2cConfig& config) {
     reg(kCntr) = 0;  // interrupt off; the CLIC line is shared with the other TWI, leave it enabled
     ::hal::Ccu::enable_module(port_.clock);
-    recover_bus();  // [SPEC-E906-HAL-04] a device may still hold SDA low; leaves the TWI function set
-    if (port_.pins.cfg != 0) {
-        auto& cfg = *reinterpret_cast<volatile uint32_t*>(port_.pins.cfg);
-        cfg = (cfg & ~port_.pins.mask) | port_.pins.func;
-    }
-    needs_recovery_ = false;
-    reg(kSrst) = 1;  // soft reset, self-clearing
-    ::hal::Timer::delay_us(20);
+    recover_bus();  // [SPEC-E906-HAL-04] a device may still hold SDA low; sets the pins, resets the controller
     set_frequency(config.frequency_hz ? config.frequency_hz : 400'000U);
     reg(kCntr) = kBusEn;
     state_ = State::Idle;
@@ -97,57 +90,76 @@ bool E906I2c::set_frequency(uint32_t frequency_hz) {
     return true;
 }
 
-// Release a bus a device holds: SDA low after a transfer was cut mid-byte. Pins as GPIO,
-// open-drain SCL clocks (~100 kHz) until SDA reads high (at most 9), then a STOP, then the
-// TWI function back. Bounded: < 120 us.
+// Release a bus a device holds: SDA low after a transfer was cut mid-byte. Pins as GPIO, 9 open-drain SCL
+// clocks (~100 kHz) with SDA released, a STOP, a look at SDA (at most 3 rounds), then the TWI function back
+// and a controller soft reset. All 9 clocks always: SDA also reads high at every 1 bit the device still has
+// to send, and a STOP there is lost when the next bit is 0. SDA high at the 9th clock is the NACK that makes
+// the device let go. One pin change per call, so the event loop can do it without waiting.
 // @impl [SPEC-E906-HAL-04] targets/allwinner_e906/SPECIFICATION.md (I2C bus recovery)
-void E906I2c::recover_bus() noexcept {
-    if (port_.pins.cfg == 0 || port_.pins.mask == 0) return;  // pins not routed by this target
-    auto& cfg = *reinterpret_cast<volatile uint32_t*>(port_.pins.cfg);
-    const auto [dat_reg, scl] = ::hal::ports::pin_data(port_.pins);
-    auto& dat = *reinterpret_cast<volatile uint32_t*>(dat_reg);
-    const uint32_t field = static_cast<uint32_t>(__builtin_ctz(port_.pins.mask));  // SCL field, SDA next
-    const uint32_t sda = scl + 1U;
-    const uint32_t scl_shift = field, sda_shift = field + 4U;
-    const uint32_t inputs = cfg & ~port_.pins.mask;  // both pins function 0 (input)
-    cfg = inputs;
-    ::hal::Timer::delay_us(5);
-    auto sda_high = [&]() noexcept { return (dat >> sda) & 1U; };
-    auto scl_low = [&, scl = scl](bool low) noexcept {
-        if (low) {
-            dat = dat & ~(1U << scl);
-            cfg = inputs | (1U << scl_shift);  // output, driving 0
-        } else {
-            cfg = inputs;                      // input: the pull-up raises it
-        }
-        ::hal::Timer::delay_us(5);
-    };
-    if (!sda_high()) {
-        for (int i = 0; i < 9 && !sda_high(); ++i) {
-            scl_low(true);
-            scl_low(false);
-        }
-        // STOP: SDA low -> high while SCL is high
-        scl_low(true);
-        dat = dat & ~(1U << sda);
-        cfg = inputs | (1U << scl_shift) | (1U << sda_shift);
-        ::hal::Timer::delay_us(5);
-        cfg = inputs | (1U << sda_shift);  // SCL released, SDA still low
-        ::hal::Timer::delay_us(5);
-        cfg = inputs;                      // SDA released: STOP
-        ::hal::Timer::delay_us(5);
-        recoveries_ = recoveries_ + 1;
-    }
-    cfg = inputs | port_.pins.func;  // back to the TWI function
-}
+uint32_t E906I2c::recovery_step() noexcept {
+    enum : uint8_t { kBegin = 1, kClocks = 2, kStop = kClocks + 18, kCheck = kStop + 4, kReset, kEnable };
+    constexpr uint32_t kHalfBitUs = 5;
+    const bool has_pins = port_.pins.cfg != 0 && port_.pins.mask != 0;  // else not routed by this target
+    const uint8_t step = recovery_step_;
 
-void E906I2c::reset_controller() noexcept {
-    reg(kCntr) = 0;
-    reg(kSrst) = 1;  // soft reset, self-clearing
-    ::hal::Timer::delay_us(20);
+    if (has_pins && step < kReset) {
+        auto& cfg = *reinterpret_cast<volatile uint32_t*>(port_.pins.cfg);
+        const auto [dat_reg, scl] = ::hal::ports::pin_data(port_.pins);
+        auto& dat = *reinterpret_cast<volatile uint32_t*>(dat_reg);
+        const uint32_t field = static_cast<uint32_t>(__builtin_ctz(port_.pins.mask));  // SCL field, SDA next
+        const uint32_t sda_bit = 1U << (scl + 1U), scl_bit = 1U << scl;
+        // Low = output driving 0; released = input, the pull-up raises it.
+        auto drive = [&](bool scl_low, bool sda_low) noexcept {
+            if (scl_low) dat = dat & ~scl_bit;
+            if (sda_low) dat = dat & ~sda_bit;
+            cfg = (cfg & ~port_.pins.mask) | (scl_low ? 1U << field : 0U) | (sda_low ? 1U << (field + 4U) : 0U);
+        };
+        if (step == kBegin) {
+            drive(false, false);
+            recovery_round_ = 0;
+            recovery_step_ = kCheck;
+        } else if (step < kStop) {
+            drive(((step - kClocks) & 1U) == 0, false);
+            recovery_step_ = static_cast<uint8_t>(step + 1U);
+        } else if (step < kCheck) {
+            // STOP: SDA low -> high while SCL is high
+            const uint32_t n = step - kStop;
+            drive(n < 2U, n == 1U || n == 2U);
+            recovery_step_ = static_cast<uint8_t>(step + 1U);
+        } else if (!(dat & sda_bit) && recovery_round_ < 3U) {
+            if (recovery_round_++ == 0) recoveries_ = recoveries_ + 1;
+            recovery_step_ = kClocks;
+            return 0;
+        } else {
+            recovery_step_ = kReset;
+            return 0;
+        }
+        return kHalfBitUs;
+    }
+    if (step != kEnable) {
+        if (has_pins) {
+            auto& cfg = *reinterpret_cast<volatile uint32_t*>(port_.pins.cfg);
+            cfg = (cfg & ~port_.pins.mask) | port_.pins.func;
+        }
+        reg(kCntr) = 0;
+        reg(kSrst) = 1;  // soft reset, self-clearing
+        recovery_step_ = kEnable;
+        return 20;
+    }
     if (ccr_ != 0) reg(kCcr) = ccr_;
     reg(kCntr) = kBusEn;
     state_ = State::Idle;
+    recovery_step_ = 0;
+    return 0;
+}
+
+// The whole recovery at once, for init() and synchronous transfers. Bounded: < 400 us.
+void E906I2c::recover_bus() noexcept {
+    recovery_step_ = 1;
+    while (recovery_step_ != 0) {
+        const uint32_t us = recovery_step();
+        if (us != 0) ::hal::Timer::delay_us(us);
+    }
 }
 
 I2cCapabilities E906I2c::capabilities() const noexcept {
@@ -254,22 +266,18 @@ void E906I2c::on_irq() noexcept {
 // @impl [SPEC-E906-HAL-04] targets/allwinner_e906/SPECIFICATION.md (bounded wait through the hook)
 I2cStatus E906I2c::transfer_sync(uint8_t addr, std::span<const uint8_t> tx,
                                  std::span<uint8_t> rx) noexcept {
+    if (start_waiting_) return I2cStatus::QueueFull;  // an async transfer waits for the recovery
     if (state_ == State::Busy) {
         if (async_) return I2cStatus::QueueFull;
         finish(I2cStatus::Cancelled);  // a previous call was interrupted (Ctrl-C): abort it
     }
-    if (needs_recovery_) {  // [SPEC-E906-HAL-04] after a timeout: free the bus, reset the controller
-        needs_recovery_ = false;
-        recover_bus();
-        reset_controller();
-    }
+    if (recovery_step_ != 0) recover_bus();  // [SPEC-E906-HAL-04] after a timeout
     const uint64_t stop_deadline = ::hal::Timer::get_ticks() + 200ULL * ::hal::Timer::TICKS_PER_US;
     while (((reg(kCntr) & kMStp) || (reg(kStat) & 0xFFU) != 0xF8U) && ::hal::Timer::get_ticks() < stop_deadline) {
         ::hal::Timer::delay_us(1);
     }
     if ((reg(kCntr) & kMStp) || (reg(kStat) & 0xFFU) != 0xF8U) {
         recover_bus();
-        reset_controller();
     }
     ::hal::Timer::delay_us(5);
     start(addr, tx, rx);
@@ -279,7 +287,7 @@ I2cStatus E906I2c::transfer_sync(uint8_t addr, std::span<const uint8_t> tx,
         if (::hal::Timer::get_ticks() >= deadline) {
             finish(I2cStatus::Timeout);
             timeouts_ = timeouts_ + 1;
-            needs_recovery_ = true;
+            recovery_step_ = 1;  // by the next transfer or by poll_timeout(), whichever comes first
             return I2cStatus::Timeout;
         }
         ::hal::driver_wait(deadline);
@@ -307,6 +315,15 @@ bool E906I2c::read_sync(uint8_t slave_addr, std::span<uint8_t> rx_data) {
 
 void E906I2c::start_hardware_transfer_from_isr(const I2cRequest& req) noexcept {
     active_req_ = req;
+    if (recovery_step_ != 0) {  // poll_timeout() starts it when the bus is free, well within 1 ms
+        start_waiting_ = true;
+        return;
+    }
+    start_async();
+}
+
+void E906I2c::start_async() noexcept {
+    const I2cRequest& req = active_req_;
     if (state_ == State::Busy) {  // a synchronous transfer owns the bus: refuse, leave it running
         complete_async(I2cStatus::QueueFull, 0);
         return;
@@ -340,15 +357,30 @@ void E906I2c::start_hardware_transfer_from_isr(const I2cRequest& req) noexcept {
 
 // @impl [SPEC-E906-HAL-04] targets/allwinner_e906/SPECIFICATION.md (async deadline, rule 8)
 __attribute__((noinline)) void E906I2c::poll_timeout() noexcept {
-    if (!async_) return;  // cheap check; re-checked under the guard
+    if (!async_ && recovery_step_ == 0) return;  // cheap check; re-checked under the guard
     abstractx::InterruptGuard guard;  // the completion interrupt cannot finish it at the same time
+    if (recovery_step_ != 0) {  // @impl [SPEC-E906-HAL-04] (I2C bus recovery, one step per call)
+        const uint64_t now = ::hal::Timer::get_ticks();
+        if (now >= recovery_next_) {
+            recovery_next_ = now + static_cast<uint64_t>(recovery_step()) * ::hal::Timer::TICKS_PER_US;
+        }
+        if (recovery_step_ != 0) {
+            ::hal::Timer::arm_wake(recovery_next_);
+        } else if (start_waiting_) {
+            start_waiting_ = false;
+            start_async();
+        }
+        return;
+    }
     if (!async_ || state_ != State::Busy) return;
     if (::hal::Timer::get_ticks() < deadline_) {
         ::hal::Timer::arm_wake(deadline_);  // the alarm is shared: an earlier deadline may have used it up
     } else {
         timeouts_ = timeouts_ + 1;
-        needs_recovery_ = true;  // recovered by the next sync transfer or init(), not here (~100 us)
+        recovery_step_ = 1;  // before finish(): the next queued transfer has to wait for it
+        recovery_next_ = ::hal::Timer::get_ticks() + 20ULL * ::hal::Timer::TICKS_PER_US;  // a STOP may still end
         finish(I2cStatus::Timeout);
+        ::hal::Timer::arm_wake(recovery_next_);
     }
 }
 

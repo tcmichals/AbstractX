@@ -42,7 +42,8 @@ public:
 
     void on_irq() noexcept;
 
-    // Loop context, every step(): end an async transfer past its deadline with Timeout.
+    // Loop context, every step(): end an async transfer past its deadline with Timeout, and take the next
+    // step of a bus recovery. Never waits.
     void poll_timeout() noexcept;
 
 protected:
@@ -75,12 +76,18 @@ private:
     size_t tx_idx_{0};
     size_t rx_idx_{0};
     volatile uint32_t timeouts_{0};
-    // shared: poll_timeout (main) / transfer_sync (main) set it, transfer_sync clears it; single context
-    volatile bool needs_recovery_{false};
+    // Bus recovery ([SPEC-E906-HAL-04]): the step to do next, 0 = none; no transfer starts before it is 0.
+    // shared: main sets and advances it (poll_timeout under InterruptGuard), a start from an ISR reads it
+    volatile uint8_t recovery_step_{0};
+    uint8_t recovery_round_{0};
+    uint64_t recovery_next_{0};        // earliest time of the next step, mtime ticks
+    // shared: an async start sets it while a recovery runs, poll_timeout clears it under InterruptGuard
+    volatile bool start_waiting_{false};
     volatile uint32_t recoveries_{0};  // statistics; main only
     uint32_t ccr_{0};                  // clock setting, restored after a recovery reset
+    uint32_t recovery_step() noexcept;  // returns the time to the next step in us
     void recover_bus() noexcept;
-    void reset_controller() noexcept;
+    void start_async() noexcept;
 };
 
 E906I2c& get_header_i2c() noexcept; // 40-pin header: TWI1 on the A5E, TWI7 on the A7Z

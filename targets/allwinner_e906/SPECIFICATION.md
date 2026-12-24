@@ -1020,16 +1020,22 @@ and by `testFreeRTOS` (cubie-a5e, 2026-10-20). Numbers not in this table are not
   about 14 KB, so `e906_repl_app` no longer linked (`SRAM_FAST` overflowed by 6192 B).
   The classes were removed.
 * **Requirement (I2C bus recovery, 2026-10-31)**: `E906I2c::init()` recovers the bus before the
-  controller soft reset: with the SCL/SDA pins switched to GPIO inputs, if SDA reads low it clocks
-  SCL (open drain, ~100 kHz) up to 9 times until SDA is released, then sends a STOP, then gives the
-  pins back to the TWI function. A transfer timeout marks the bus for recovery: the pre-scheduler
-  bring-up path recovers and soft-resets the controller before its next transfer; the async
-  deadline (`poll_timeout`, event loop) only sets the mark, because recovery waits ~100 µs.
-  `irq_stats()` counts recoveries (`i2c_recoveries`).
+  controller soft reset: with the SCL/SDA pins switched to GPIO inputs, if SDA reads low it sends all 9 SCL
+  clocks (open drain, ~100 kHz) with SDA released, then a STOP, then checks SDA, at most 3 rounds, and gives
+  the pins back to the TWI function. It does not stop clocking when SDA first reads high: that can be a 1 bit
+  inside the byte, and the STOP is lost when the next bit is 0. SDA high at the 9th clock is the NACK that
+  makes the device let go (2026-12-23).
+  A transfer timeout, synchronous or async, starts the same recovery: `poll_timeout()` (event loop) makes one
+  pin change per call and never waits, woken by `arm_wake`; a synchronous transfer that comes first does it at
+  once. An async transfer started meanwhile waits for the end (under 1 ms) and its deadline counts from there.
+  The recovery always ends, also when SDA is held for ever. `irq_stats()` counts recoveries (`i2c_recoveries`).
 * **Rationale (2026-10-31)**: after a day of remoteproc restarts the compass held SDA low (a
   transfer cut mid-byte) and every scan returned `[]` since Oct 28; one SCL pulse released it
   (measured from Linux). A later scan timeout left the controller holding SCL low.
-* **Verified by**: `e906-build-layout` (every E906 app links and fits), `hal-concurrency-audit`
+* **Rationale (2026-12-23)**: on the A7Z the compass was gone after a reboot. The driver's counters read 1
+  recovery and 9195 timeouts: the recovery in `init()` had not freed SDA, and an application with async
+  transfers only never got a second one.
+* **Verified by**: `host-tests` (`sim/test_e906_twi.cpp`: a device cut off in every byte at every bit), `e906-build-layout` (every E906 app links and fits), `hal-concurrency-audit`
   (`tools/audit_hal_invariants.py` check 5: no read-modify-write of a pin port other than B and I),
   `host-tests` (`sim/test_e906_twi.cpp`, `sim/test_e906_uart.cpp`, `sim/test_e906_spi1_ownership.cpp`: each
   driver against a register model), `e906-board-selftest` (compass on TWI1, GPS on UART3)

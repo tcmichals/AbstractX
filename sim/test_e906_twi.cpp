@@ -36,6 +36,7 @@ namespace {
 uint64_t g_ticks = 0;
 uint64_t g_wake = 0;
 int g_attached = 0;
+void wires_update() noexcept;  // the two bus wires follow the pin registers
 }  // namespace
 
 namespace hal {
@@ -43,7 +44,7 @@ uint64_t Timer::get_ticks() noexcept { return g_ticks; }
 uint64_t Timer::get_time_ns() noexcept { return g_ticks * 1000ULL / TICKS_PER_US; }
 uint64_t Timer::get_time_us() noexcept { return get_time_ns() / 1000U; }
 void Timer::arm_wake(uint64_t t) noexcept { g_wake = t; }
-void Timer::delay_us(uint32_t us) noexcept { g_ticks += us * TICKS_PER_US; }
+void Timer::delay_us(uint32_t us) noexcept { g_ticks += us * TICKS_PER_US; wires_update(); }
 void Ccu::enable_module(BusModule) noexcept {}
 namespace irq {
 bool attach(uint32_t, Handler, void*) noexcept { ++g_attached; return true; }
@@ -79,6 +80,47 @@ const ::hal::ports::TwiPort kPort{reinterpret_cast<uintptr_t>(regs), 43,
                                   "twi-test"};
 E906I2c dut{kPort};
 
+// The wires while the pins are GPIO, and a device that was cut off while it sent a byte: it holds SDA for
+// every 0 bit, moves on when SCL falls, and gives the bus up only at a NACK (SDA high at the 9th clock)
+// or a STOP.
+struct CutOff {
+    bool active = false;
+    uint8_t byte = 0;
+    int bit = 0;            // 0..7 data, 8 = acknowledge
+    bool scl = true, sda = true;
+    int clocks = 0;
+    bool forever = false;  // a short to ground: nothing frees it
+    bool holds_sda() const noexcept { return forever || (active && bit < 8 && !((byte >> (7 - bit)) & 1U)); }
+} cut;
+
+void wires_update() noexcept {
+    const uint32_t scl_f = (pin_cfg >> 16) & 0xFU, sda_f = (pin_cfg >> 20) & 0xFU;
+    if (scl_f > 1U) return;  // the TWI controller has the pins
+    uint32_t& dat = pio_bank[4];
+    const bool scl = !(scl_f == 1U && !(dat & (1U << 4)));
+    const bool master_low = sda_f == 1U && !(dat & (1U << 5));
+    if (cut.scl && !scl && cut.active) {
+        cut.bit = (cut.bit + 1) % 9;
+    } else if (!cut.scl && scl) {
+        ++cut.clocks;
+        if (cut.active && cut.bit == 8 && !master_low) cut.active = false;  // NACK
+    }
+    bool sda = !master_low && !cut.holds_sda();
+    if (scl && cut.scl && sda && !cut.sda) { cut.active = false; sda = !master_low; }  // STOP
+    cut.scl = scl;
+    cut.sda = sda;
+    if (scl_f == 0U) dat = scl ? dat | (1U << 4) : dat & ~(1U << 4);
+    if (sda_f == 0U) dat = sda ? dat | (1U << 5) : dat & ~(1U << 5);
+}
+void cut_off(uint8_t byte, int bit) noexcept {
+    cut = CutOff{};
+    cut.active = true;
+    cut.byte = byte;
+    cut.bit = bit;
+    cut.sda = !cut.holds_sda();
+    pio_bank[4] = cut.sda ? 0xFFFF'FFFFU : ~(1U << 5);
+}
+
 // One slave at kDev with 8 registers; a write sets the register pointer, then data.
 struct Slave {
     uint8_t dev = 0x1E;
@@ -102,7 +144,7 @@ void bus_step(uint64_t) noexcept {
         s.started = false;
         return;
     }
-    if (!(c & kIntEn) || s.stuck) return;
+    if (!(c & kIntEn) || s.stuck || cut.holds_sda()) return;  // no START while SDA is held low
     uint32_t stat = 0;
     if (c & kMSta) {
         stat = s.started ? 0x10 : 0x08;
@@ -146,6 +188,7 @@ coro::Task<void> async_read(E906I2c& bus, uint8_t dev, uint8_t reg, uint8_t& out
 void pump(abstractx::hal::I2cResult& res, int max_steps) {
     for (int i = 0; i < max_steps && res.status == I2cStatus::Cancelled; ++i) {
         bus_step(0);
+        wires_update();
         abstractx::hal::poll_i2c_timeouts();  // what platform_poll_network() calls
         dut.poll_timeout();
         Dispatcher::process();
@@ -173,11 +216,19 @@ int main() {
     dut.on_irq();
     CHECK(regs[kCntr] == 0);
 
-    // a device holds SDA low: init() clocks SCL (at most 9), sends a STOP, gives the pins back
-    pio_bank[4] = ~(1U << 5);
-    CHECK(dut.init(cfg) && dut.recoveries() == 1);
-    CHECK(pin_cfg == ((0x22U << 16) | 0x77U));
-    CHECK((pio_bank[4] & 0x30U) == 0 && (pio_bank[4] | 0x30U) == 0xFFFF'FFFFU);  // only SCL and SDA touched
+    // a device cut off in the middle of any byte, at any bit: init() frees the bus, sends the STOP and gives
+    // the pins back. The bit after a 1 may be a 0 again: a STOP sent as soon as SDA reads high is lost.
+    for (int byte = 0; byte < 256; ++byte) {
+        for (int bit = 0; bit < 8; ++bit) {
+            cut_off(static_cast<uint8_t>(byte), bit);
+            if (!cut.holds_sda()) continue;
+            const uint32_t n = dut.recoveries();
+            CHECK(dut.init(cfg) && dut.recoveries() == n + 1);
+            CHECK(!cut.active && cut.clocks <= 10);
+            CHECK(pin_cfg == ((0x22U << 16) | 0x77U));
+            CHECK((pio_bank[4] | 0x30U) == 0xFFFF'FFFFU);  // only SCL and SDA touched
+        }
+    }
     pio_bank[4] = 0xFFFF'FFFFU;
     dut.set_frequency(100'000);
 
@@ -256,6 +307,55 @@ int main() {
         CHECK(dut.timeouts() == before + 1);  // never completed twice
         s.stuck = false;
         bus_step(0);  // STOP finishes
+        s.phase = Slave::Phase::Idle;
+        s.started = false;
+    }
+
+    // async only, as a flight controller runs: a device cut off mid-byte costs one timeout, then the loop
+    // frees the bus in short steps and a transfer started meanwhile waits for it and works.
+    {
+        for (int i = 0; i < 100; ++i) {  // the timeout above is still being recovered: let it end
+            g_ticks += 10 * ::hal::Timer::TICKS_PER_US;
+            dut.poll_timeout();
+        }
+        cut_off(0x54, 0);
+        const uint32_t before = dut.timeouts(), rec = dut.recoveries();
+        uint8_t got = 0;
+        abstractx::hal::I2cResult res{};
+        res.status = I2cStatus::Cancelled;
+        auto first = async_read(dut, s.dev, 6, got, res, 1'000);
+        first.resume();
+        pump(res, 100);
+        CHECK(res.status == I2cStatus::Timeout && dut.timeouts() == before + 1);
+        res = {};
+        res.status = I2cStatus::Cancelled;
+        auto second = async_read(dut, s.dev, 6, got, res, 5'000);
+        second.resume();
+        const uint64_t t0 = g_ticks;
+        dut.poll_timeout();
+        CHECK(g_ticks == t0);  // a step never waits
+        pump(res, 200);
+        CHECK(res.status == I2cStatus::Ok && got == 0x5A);
+        CHECK(!cut.active && dut.recoveries() == rec + 1 && dut.timeouts() == before + 1);
+        CHECK(pin_cfg == ((0x22U << 16) | 0x77U));
+    }
+
+    // SDA held for ever: the recovery ends, every transfer still completes with Timeout
+    {
+        for (int i = 0; i < 5; ++i) {
+            cut_off(0x00, 0);
+            cut.forever = true;
+            uint8_t got = 0;
+            abstractx::hal::I2cResult res{};
+            res.status = I2cStatus::Cancelled;
+            auto task = async_read(dut, s.dev, 6, got, res, 1'000);
+            task.resume();
+            pump(res, 400);
+            CHECK(res.status == I2cStatus::Timeout);
+        }
+        CHECK(dut.init(cfg));  // ends too
+        cut = CutOff{};
+        pio_bank[4] = 0xFFFF'FFFFU;
         s.phase = Slave::Phase::Idle;
         s.started = false;
     }
