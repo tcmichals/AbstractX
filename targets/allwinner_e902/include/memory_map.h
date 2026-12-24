@@ -7,8 +7,9 @@
 /* Linux RPMsg vrings and buffers: SRAM A2, never DRAM */
 #define E902_RPMSG_POOL_BASE    0x40024000U
 #define E902_RPMSG_POOL_HOST_PA 0x00064000U
-#define E902_RPMSG_POOL_SIZE    0x00010000U
-#define E902_SAMPLE_RING_BASE   0x40033000U /* host 0x73000, last 4 KB of the pool: prototype, [SPEC-IMULAT-02] */
+#define E902_RPMSG_POOL_SIZE    0x0000E000U /* 56 KB; the vrings and buffers use the first 32 KB */
+#define E902_FLIGHT_SHM_BASE    0x40032000U /* host 0x72000, 8 KB: abstractx::shm::Window, [SPEC-SHM-01] */
+#define E902_SAMPLE_RING_BASE   0x40033000U /* host 0x73000, inside the flight window: imu_latency_app only, [SPEC-IMULAT-02] */
 
 #define E902_S_SPI0_BASE        0x07092000U
 #define E902_SPI2_BASE          0x02542000U

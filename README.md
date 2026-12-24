@@ -30,7 +30,7 @@ the sensor buses entirely ([`[SPEC-ARCH-14]`](docs/DESIGN_SPECIFICATION.md)):
   accelerator side; nothing waits on a bus.
 * **Everything else sees results.** Linux (or the other MCU core) gets fused state, telemetry and
   trace through rings in shared memory (RPMsg, UIO rings, SIO FIFOs), in blocks, never per sample.
-  No custom kernel driver.
+  The kernel never touches the samples; on the Cubie A7Z a small add-on driver wakes the reader.
 * **FPGA I/O: pio2 on the Zynq, Wishbone cores elsewhere** (decided 2026-11-11). On the Zynq-7020 the
   accelerator is the [pio2](https://github.com/tcmichals/pio2) tile running RP2040/RP2350 PIO programs
   (DShot, serial, PWM decode, NeoPixel, SPI sensors) with its own DMA. pio2 is too large for the small
@@ -40,8 +40,9 @@ the sensor buses entirely ([`[SPEC-ARCH-14]`](docs/DESIGN_SPECIFICATION.md)):
 ![AbstractX accelerator split: sensors and actuators are driven only by an I/O accelerator per platform (Pico 2 W core 1, an ESP32-P4 core, the XuanTie E906, pio2 on the Zynq, Wishbone cores on the Tang Nano), which hands results to the coroutines on the same core, the app core, Linux or the SPI-link host; only the E906 DRDY-to-DMA path is measured today](docs/articles/assets/abstractx-accelerator-split.svg)
 
 **Status (2026-12-23)**: the XuanTie E902 on the Cubie A7Z (Allwinner A733) reads the IMU by data-ready
-interrupt and DMA: with the flight stack's sensor program, 25,224 samples reached Linux in 25 s, 1,008.9 Hz with
-no gap (`engineering_log.md`). `gps_imu_app` on the same core still loses most of its 8 kHz samples (`TODO.md`).
+interrupt and DMA at 4 kHz, with compass and GPS, and the flight stack on Linux takes them through shared memory. With
+7 cores busy, no sample was lost and none was more than 0.25 ms late; over RPMsg the latest was 3.1 ms late
+(3 runs of 39 s each, `engineering_log.md`). `gps_imu_app` on the same core still loses most of its 8 kHz samples (`TODO.md`).
 
 **Status (2026-10-30)**: the E906 path is built and measured on the Cubie A5E (DRDY edge -> DMA
 started ~6 µs, edge -> consumer coroutine ~31 µs average, 10,000 samples at 1 kHz,
@@ -205,7 +206,7 @@ python3 tools/visualizer/abstractx_studio.py --sim
 ## 📈 Measured on Real Silicon
 
 The numbers below are from the **Radxa Cubie A5E** (XuanTie E906 @ 200 MHz). The Cubie A7Z has a first sensor run
-(status above) but no benchmark yet. Pico 2 W, ESP32-P4 and Zynq numbers will appear here when they are measured. Evidence:
+and a comparison of its two links (status above) but no benchmark yet. Pico 2 W, ESP32-P4 and Zynq numbers will appear here when they are measured. Evidence:
 [`e906_bench_abstractx_stallfix_20261031.json`](docs/verification/evidence/e906_bench_abstractx_stallfix_20261031.json),
 [`e906_bench_freertos_stallfix_20261031.json`](docs/verification/evidence/e906_bench_freertos_stallfix_20261031.json),
 [`e906_imu_drdy_baremetal.json`](docs/verification/evidence/e906_imu_drdy_baremetal.json);
@@ -252,7 +253,7 @@ Write your application once against `abstractx::` and deploy it across microcont
 | :--- | :--- | :--- | :--- | :--- |
 | **Raspberry Pi Pico 2 W** | Dual Cortex-M33 @ 150 MHz | Core 1 drivers + DMA + interrupts | Core 1 coroutines; Core 0 runs only Wi-Fi | core split run on the board 2026-11-03 (`engineering_log.md`); DRDY auto-DMA delivers no samples yet (`TODO.md`) |
 | [**Radxa Cubie A5E**](https://github.com/tcmichals/cubie-a5e) | Cortex-A55 + XuanTie E906 | E906 + DMA | Linux over RPMsg | built; DRDY edge -> DMA ~6 µs measured |
-| **Radxa Cubie A7Z** (Allwinner A733) | Cortex-A76/A55 + XuanTie E902 (no FPU) | E902 + DMA, 128 KB SRAM for firmware | Linux over RPMsg | IMU at 1 kHz with no gap, compass at 10 Hz (2026-12-23); no FPGA connected yet |
+| **Radxa Cubie A7Z** (Allwinner A733) | Cortex-A76/A55 + XuanTie E902 (no FPU) | E902 + DMA, 128 KB SRAM for firmware | Linux over shared memory or RPMsg | IMU at 4 kHz with no loss, compass at 10 Hz, GPS at 8 Hz (2026-12-23); no FPGA connected yet |
 | **Espressif ESP32-P4** | Dual RISC-V @ 400 MHz | one core + GDMA | the other core | stub, no back end yet |
 | **QMTech Zynq-7020** | Cortex-A9 + FPGA | pio2 (PIO + DMA) + RT A9 core | Linux over UIO rings | specified, not built |
 | **Tang Nano 9K / 20K** | FPGA, external host | Wishbone fixed-function cores ([abstractx-fpga](https://github.com/tcmichals/abstractx-fpga)) over SPI | Pico or E906 host | specified, not built |

@@ -142,18 +142,29 @@ real-time priority on core 7 for more than two hours.
 
 From the code, the cause is AbstractX's own lock on Linux, which was a spin lock. The thread holding it could sleep in a
 system call while a second thread, on the same core at the same priority, spun and never let it run again. A waiting
-thread now has to sleep and lend its priority to the holder. That fix is written but not released, and not yet tested on
-the board.
+thread now has to sleep and lend its priority to the holder. That fix is released (`6e2cd8a`).
 
 The "AbstractX on Linux" rows were measured with the old lock and have to be repeated. Whether the lock also caused lost
 samples is not known. Plain Linux and the E902 do not use it.
 
+## The flight stack on shared memory
+
+The ring is now part of AbstractX (`[SPEC-SHM-01]`), with its own device tree entry and a small kernel driver that only wakes the
+reader. INAV takes IMU, compass and GPS through it. 4 kHz, CPU speed following the load, INAV on core 7 and 7 cores busy, 3 runs of
+39 seconds for each link:
+
+| Link | Latest sample of a second | Seconds over 1 ms | Samples lost |
+| :--- | :--- | :--- | :--- |
+| Shared memory | 0.08 to 0.25 ms | 0 of 117 | 0 |
+| RPMsg | 0.08 to 3.06 ms | 16 of 117 | 0 |
+
+"Late" means later than the fastest sample. On an idle board both links are about 0.5 ms late, and each had one second over 1 ms. That is
+not the link; the reason is not known yet.
+
 ## What is not proven yet
 
 * The runs were 4 to 6 seconds each, and most were done once. A long run is still needed, also for temperature.
-* The shared-memory runs had only the IMU on the E902. GPS and compass were not running.
-* The ring is a prototype that Linux opens through `/dev/mem` as root. A product needs its own device tree entry.
-* INAV does not use the ring yet.
+* The runs of fix 3 had only the IMU on the E902. The INAV runs had GPS and compass too, but no motors and no flight.
 * On the E902, about 13 us pass between the data-ready interrupt and the start of the SPI read. That is too long, and the
   reason is not known yet.
 * The E906 (Cubie A5E) shares fix 1. It builds, but has not been run.

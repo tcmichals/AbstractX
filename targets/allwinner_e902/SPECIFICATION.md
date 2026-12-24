@@ -37,7 +37,8 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
   |---|---|---|---|
   | `0x40000000` | `0x00040000` | 16 KB | never used: the E902 does not run code there (board, 2026-11-10) |
   | `0x40004000` | `0x00044000` | 128 KB | firmware, data, stack, trace0 |
-  | `0x40024000` | `0x00064000` | 64 KB | Linux RPMsg pool (vrings, buffers) |
+  | `0x40024000` | `0x00064000` | 56 KB | Linux RPMsg pool (vrings, buffers; the first 32 KB are used) |
+  | `0x40032000` | `0x00072000` | 8 KB | flight data for Linux ([SPEC-SHM-01]); an older overlay counts it to the pool, which does no harm |
 
   Every load segment and the stack must fit the 128 KB window; the build fails otherwise. No heap.
   **No DRAM is used at all**, for the firmware or for RPMsg, so there is no cache maintenance on either side.

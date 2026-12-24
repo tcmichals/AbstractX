@@ -328,6 +328,21 @@ The reactor MUST provide a C++20 coroutine awaitable (`AsyncUioDevice`) for FPGA
 * **Verified by**: `host-tests` (`sim/test_posix_host_watch.cpp`), `sanitizer-gate`
 * **Implementation Target**: `targets/linux/include/abstractx/reactor/post_ready.hpp`, `hosts/posix/src/posix_host.cpp`
 
+### `[SPEC-SHM-01]` TLPs Through Shared Memory
+* **Goal**: a co-processor's samples reach Linux without a kernel worker in between, which made RPMsg late under load.
+* **Requirement**: `shm::Window` (at most 8 KB, both sides map it) holds one ring for each direction. One writer and one reader per
+  ring, aligned 32-bit accesses, no lock. A slot carries its packet number, written last, and a checksum: a packet is delivered whole and
+  in order or not at all. The writer never waits; the reader counts what was written over (`lost()`).
+* **Restart**: the loader clears the memory at every start. The co-processor writes `generation`, then `magic`. A reader that sees another
+  generation, or `head` lower than `head` was before, starts again at packet 1. It never compares `head` with the packets taken: a
+  packet can be taken after its number is written and before `head` is. Linux keeps nothing in the memory that must outlive a restart.
+* **Wake-up**: `reactor::AsyncShmLink` waits on a UIO device whose event is the co-processor's message box word. No polling interval.
+* **A7Z**: SRAM A2 at host `0x72000`, message box channel 2, UIO name `mbox-shmem`. RPMsg keeps channel 1 and can run at the same time.
+* **Not implemented yet**: `to_remote` is laid out but no one uses it.
+* **Refines**: `[SPEC-ARCH-01]`, `[SPEC-ARCH-08]`
+* **Verified by**: `host-tests` (`sim/test_shm_link.cpp`), `sanitizer-gate`
+* **Implementation Target**: `include/abstractx/shm_tlp_ring.hpp`, `targets/linux/include/abstractx/reactor/async_shm_link.hpp`, `targets/allwinner_e902/include/hal/flight_shm.hpp`
+
 ---
 
 ## 3. Directory Layout

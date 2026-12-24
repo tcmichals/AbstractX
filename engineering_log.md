@@ -5049,3 +5049,37 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * Test (A7Z, INAV armed on the bench, no motors): the E902 stopped and started twice; connected again both times, no kernel error.
   Before: a kernel Oops on the first stop, in two runs of two.
 * Left: the E902 going away between the `poll()` and the request is still a crash. Only the kernel driver can close that gap.
+
+## [2026-12-23] - Shared memory for flight data; the 2 ms `schedutil` stall is the message box interrupt's core ([SPEC-SHM-01])
+
+* INAV still took its samples through RPMsg. New: `shm::Window` with checked rings, `AsyncShmLink` on Linux, `hal::FlightShm` on the E902.
+* A7Z, `inav_e902` at 4 kHz, ring read directly every 500 us (the wake-up driver is not in the image yet): 92,816 IMU samples in three
+  runs with GPS and compass, none lost or damaged, longest gap 289 us; two of the runs with INAV on RPMsg at the same time.
+* Not measured: the wake-up through the kernel driver, and shared memory under CPU load.
+* `product-bug` (open): with `schedutil`, INAV's latest sample over RPMsg was about 2 ms behind the fastest, every second; `performance`: 0.09 to
+  0.18 ms. The message box interrupt runs on core 0. Moved, still `schedutil`, worst of each of 7 seconds: core 0 1,925 to 2,123 us,
+  core 1 160 to 219, core 6 472 to 511, core 7 (INAV's own) 81 to 186. No sample was lost in any of them.
+  What holds core 0 for 2 ms is not known; the kernel's speed-change thread and its I2C interrupt are the suspects, not checked.
+* To do: the program that owns the flight core has to put this interrupt there.
+
+## [2026-12-23] - Shared memory on the A7Z with the kernel driver: no late second under load ([SPEC-SHM-01])
+
+* `product-bug` (found before a release): the reader took a packet between the co-processor's two writes, its number and `head`. `head` was
+  then older than the packet, which the reader took for a restart: it went back and delivered up to 32 old packets again. `test_shm_link`
+  hung in the TSan gate (7 of 48 repeats under load). `head` is now compared only with its own last value; 72 of 72 repeats pass, and
+  case 6 of the test makes the moment happen every time.
+* A7Z, `inav_e902` at 4 kHz, `schedutil`, INAV on core 7, 7 busy loops, 3 runs of 39 s each way, the latest sample of each second against the
+  fastest: shared memory 77 to 253 us, 0 of 117 seconds over 1 ms; RPMsg 82 to 3,057 us, 16 of 117 seconds over 1 ms. No sample lost.
+* Idle, both are at 0.44 to 0.67 ms, with one second each over 1 ms (1,455 and 1,096 us). So it is not the link; the cause is not known.
+* The driver was removed and loaded again 5 times while the E902 was sending: INAV connected afterwards, no kernel error.
+
+## [2026-12-23] - TWI: the bus recovery gave up too early and async users never got a second one ([SPEC-E906-HAL-04])
+
+* `product-bug`: after a reboot the A7Z had no compass. SDA was held low (line register `0x2A`); the driver had counted 1 recovery and 9,195
+  timeouts. (1) The recovery stopped clocking when SDA first read high. That can be a 1 bit inside the byte; with a 0 next, the STOP is
+  lost. Now always 9 clocks, a STOP, a check, up to 3 rounds. (2) An async timeout only set a mark that `init()` and synchronous transfers
+  look at. Now `poll_timeout()` does the recovery, one pin change per call, and a transfer started meanwhile waits for it.
+* Tests: `test_e906_twi` cuts a device off in every byte at every bit; it failed on the old driver. On the board the new firmware freed the
+  compass that was stuck: 10 samples a second, no errors. That is one real case: 60 later restarts (40 new, 20 old firmware) never stuck it.
+* Not checked: a recovery after an async timeout on a board, only on the PC.
+* `test-bug`: two audits read every file of an image build in `hw/zynq7000/bld.*` (a whole Linux tree) and timed out. They skip `bld.*` now.
