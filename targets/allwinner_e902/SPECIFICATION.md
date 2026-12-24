@@ -98,8 +98,12 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
   | 0 and 1 | S_SPI0 `0x07092000` | IMU | GPIO PB4, active low |
   | 2 | SPI2 `0x02542000` | FPGA | controller CS0 |
 
-  1. A transfer is cut into bursts of at most 64 bytes (the FIFO), chip select held, one interrupt per
-     burst, so it can neither overrun nor underrun whatever the interrupt latency is.
+  1. Writes and single-lane reads are cut into bursts of at most 64 bytes (the FIFO), chip select held, one
+     interrupt per burst, so they can neither overrun nor underrun whatever the interrupt latency is.
+     A dual read is **one burst of any length**: over 64 bytes the driver empties the FIFO while the burst runs, at
+     half full (12 us before it is full at 10 MHz). With a pause inside a 65-byte read, 30 % of the packets lost the
+     first bit pair after the pause (bench, 2026-12-24; likely both ends driving IO0 in the pause). In one burst:
+     40,000 packets, none damaged.
   2. `SpiLanes::Dual` sets `SPI_BCC` bit 28 (Linux `SUN6I_BURST_CTL_CNT_DRM`). Dual is half duplex, one
      direction per segment: the caller sends a single- or dual-lane command, then reads. Only port 2 has it.
   3. The bus clock is the module clock Linux set in the overlay (10 MHz). `init()` does not change it, and a
@@ -117,15 +121,26 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
   (`0x0114`) and `PB_DAT_CLR` (`0x0118`), which would remove the risk on this side; the firmware does not
   use them yet (not checked on a board). An earlier version of this text said they do not exist.
 * **Register layout**: checked against the A733 user manual, 18.8. On a Cubie A7Z (2026-12-23) both
-  ports completed every single-lane and dual-read transfer for 230 s; no device has answered with valid data yet.
+  ports completed every single-lane and dual-read transfer for 230 s. SPI2 with a Tang Nano 20K, 2026-12-24, 10 MHz:
+  20,001 write and read-back round trips, twice, no error.
 * **Verified by**: `host-tests`
 * **Buffer sizes** (A733 user manual V1.00, 18.8.1 and `SPI_FSR`): transmit 64-byte FIFO plus a 4-byte buffer; receive
   64-byte FIFO plus a 128-byte buffer, so up to 192 received bytes can wait. The driver uses 64 both ways: a
-  single-lane read also sends 64 fill bytes. A dual read sends nothing, so it could use bursts of up to 192 bytes
-  (one interrupt per three TLPs from the FPGA); not implemented, not tried on a board.
+  single-lane read also sends 64 fill bytes. Whether a dual read could leave the second 128 bytes to that buffer was not tried.
 * **No DMA, on purpose**: the IMU burst (15 bytes) and one TLP (64 bytes) fit the FIFO, so DMA saves little. For longer
   transfers it is not implemented (at 10 MHz one interrupt per 64 bytes is one per 51 us single, 26 us dual).
 * **Implementation Target**: `targets/allwinner_e902/src/spi.cpp`
+
+### `[SPEC-E902-FPGA-01]` Packet link to the FPGA
+* **Requirement**: `hal::FpgaLink` owns SPI2. After each send request, `INT_REQ` edge or `poll_status()` it reads the FPGA's status (`0xA0`) before every
+  step: a waiting TLP is read first (`0xA2`); a TLP is sent (`0xA1`) only when the status says ready. The FPGA has room for one packet while an answer
+  waits, and drops the next one. Without this check 186 of 216 overlapping reads were lost on the bench (2026-12-24); with it, none that reached the FPGA. `INT_REQ` is PM4, header pin 37, rising edge.
+* **Requirement**: the command byte is single lane, the rest dual. The first byte of a read is a dummy byte (`abstractx-fpga` `[SPEC-TLP-TURN-01]`),
+  so the two ends never drive IO0 together. CRC32 is little-endian at bytes 60 to 63; a bad packet is counted and dropped.
+* **Requirement**: with no valid status three times running, the TLPs still to be sent are dropped and counted (`not_sent`).
+* **Requirement**: applications share it: one link object, `send()` from tasks, or `tx_ring()` for TLPs from Linux.
+* **Verified by**: `host-tests` (`sim/test_fpga_link_wire.cpp`: frame bytes only), `e902-build-layout`. On a Cubie A7Z, 2026-12-24: [SPEC-E902-APP-02].
+* **Implementation Target**: `targets/allwinner_e902/include/hal/fpga_link.hpp`
 
 ### `[SPEC-E902-HAL-02]` UART4 (GPS)
 * **Requirement**: the E906 UART driver on UART4 `0x02504000`, 8N1, 24 MHz input clock, DMA request port 18

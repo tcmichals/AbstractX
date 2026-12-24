@@ -33,15 +33,19 @@ INT2 and FSYNC stay unconnected. Do not use the header's own SPI1 pins (19, 21, 
 
 On the A5E the puck's green and yellow wires were swapped. No bytes: swap 16 and 18.
 
-## FPGA: Tang Primer 25K (SPI, single and dual lane)
+## FPGA: Tang Nano 20K (SPI, command byte single lane, data dual lane)
 
-| FPGA signal | Header pin | Signal |
-|---|---|---|
-| CS | **7** | PB0 |
-| CLK | **11** | PB1 |
-| MOSI / IO0 | **29** | PB2 |
-| MISO / IO1 | **31** | PB3 |
-| GND | any GND | ground; the FPGA board has its own supply |
+| FPGA signal | Header pin | Signal | Nano 20K pin |
+|---|---|---|---|
+| CS | **7** | PB0 | 27 |
+| CLK | **11** | PB1 | 28 |
+| IO0 | **29** | PB2 | 25 |
+| IO1 | **31** | PB3 | 26 |
+| INT_REQ | **37** | PM4 | 29 |
+| GND | **39**, better two wires | ground | any GND |
+
+The ground wire is needed even when both boards share a USB ground: without it 10 MHz did not work (2026-12-24). The FPGA board has its own supply.
+Design and pins: `abstractx-fpga`, `hw/tang_nano20k/SPECIFICATION.md` [SPEC-TN20K-04]. Test program: `apps/fpga_link_app`.
 
 In dual mode both data wires carry data in one direction at a time.
 

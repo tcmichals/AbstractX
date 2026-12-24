@@ -5,6 +5,7 @@ add_subdirectory(gps_imu_app)
 add_subdirectory(imu_latency_app)   # [SPEC-IMULAT-01]
 if(ABSTRACTX_TARGET STREQUAL "e902")
     add_subdirectory(e902_bringup_app)
+    add_subdirectory(fpga_link_app)
     return()   # the other apps are for the other targets
 endif()
 

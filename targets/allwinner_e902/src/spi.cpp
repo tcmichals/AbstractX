@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tim Michals
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// S_SPI0 and SPI2, one interrupt per 64-byte burst, single and dual lane. Register use follows Linux spi-sun6i.c.
+// S_SPI0 and SPI2, single and dual lane, one interrupt per 64-byte burst; a dual read is one burst of any length. Register use follows Linux spi-sun6i.c.
 // @impl [SPEC-E902-HAL-01] targets/allwinner_e902/SPECIFICATION.md
 #include "hal/spi.hpp"
 #include "abstractx/hal/platform.hpp"
@@ -19,7 +19,8 @@ constexpr uint32_t MBC = 0x30, MTC = 0x34, BCC = 0x38, TXD = 0x200, RXD = 0x300;
 constexpr uint32_t GCR_EN = 1U << 0, GCR_MASTER = 1U << 1, GCR_TP = 1U << 7, GCR_SRST = 1U << 31;
 constexpr uint32_t TCR_CS_MANUAL = 1U << 6, TCR_CS_HIGH = 1U << 7, TCR_DHB = 1U << 8;
 constexpr uint32_t TCR_SDM = 1U << 13, TCR_XCH = 1U << 31;   // SDM: normal sampling, up to 24 MHz
-constexpr uint32_t ISR_TC = 1U << 12;
+constexpr uint32_t ISR_TC = 1U << 12, ISR_RX_READY = 1U << 0;
+constexpr uint32_t FCR_RX_LEVEL = 32U;   // RX_READY at half full: 12 us left at 10 MHz dual
 constexpr uint32_t FCR_RESET = (1U << 31) | (1U << 15);
 constexpr uint32_t BCC_DUAL = 1U << 28;
 constexpr uint32_t kPb4 = 1U << 4;
@@ -61,7 +62,7 @@ bool SpiBus::wait_clear(uint32_t reg, uint32_t bits) noexcept {
 
 // A byte written before the reset has completed is lost, and the burst then waits for it for ever.
 bool SpiBus::reset_fifos() noexcept {
-    mmio::wr32(base_ + FCR, FCR_RESET);
+    mmio::wr32(base_ + FCR, FCR_RESET | FCR_RX_LEVEL);
     return wait_clear(FCR, FCR_RESET);
 }
 
@@ -99,7 +100,7 @@ bool SpiBus::start(const Phase& p, bool last, Done done) noexcept {
 
 void SpiBus::burst() noexcept {
     const size_t left = p_.len - pos_;
-    n_ = left < kFifo ? left : kFifo;
+    n_ = whole() || left < kFifo ? left : kFifo;
     const auto n = static_cast<uint32_t>(n_);
     // A dual read sends nothing; a single-lane read clocks out the fill byte.
     const bool sends = p_.tx != nullptr || !p_.dual;
@@ -109,6 +110,7 @@ void SpiBus::burst() noexcept {
         Timer::arm_wake(deadline_);
         return;
     }
+    mmio::wr32(base_ + IER, whole() && n_ > kFifo ? ISR_TC | ISR_RX_READY : ISR_TC);
     mmio::wr32(base_ + MBC, n);
     mmio::wr32(base_ + MTC, sends ? n : 0U);
     mmio::wr32(base_ + BCC, p_.dual ? BCC_DUAL : n);
@@ -131,10 +133,25 @@ void SpiBus::check_deadline() noexcept {
     }
 }
 
+void SpiBus::drain() noexcept {
+    for (uint32_t have = mmio::rd32(base_ + FSR) & 0xFFU; have != 0 && pos_ < p_.len; --have) {
+        p_.rx[pos_++] = mmio::rd8(base_ + RXD);
+    }
+}
+
 void SpiBus::on_irq() noexcept {
-    if ((mmio::rd32(base_ + ISR) & ISR_TC) == 0) return;   // shared line: not ours
-    mmio::wr32(base_ + ISR, ISR_TC);
-    if (!busy_) return;                                    // late, after a timeout
+    const uint32_t why = mmio::rd32(base_ + ISR) & mmio::rd32(base_ + IER);
+    if (why == 0) return;                                  // shared line: not ours
+    if (busy_ && whole()) {
+        drain();
+        mmio::wr32(base_ + ISR, why);                      // after the drain: RX_READY is a level
+        if ((why & ISR_TC) == 0) return;
+        mmio::wr32(base_ + IER, ISR_TC);
+        finish(pos_ == p_.len ? Status::Ok : Status::BusError);
+        return;
+    }
+    mmio::wr32(base_ + ISR, why);
+    if ((why & ISR_TC) == 0 || !busy_) return;             // late, after a timeout
     if (p_.rx != nullptr) {
         if ((mmio::rd32(base_ + FSR) & 0xFFU) < n_) {   // done, but bytes are missing
             finish(Status::BusError);

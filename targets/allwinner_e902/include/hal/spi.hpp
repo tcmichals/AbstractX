@@ -47,6 +47,9 @@ private:
     void burst() noexcept;
     void finish(Status st) noexcept;
     bool reset_fifos() noexcept;
+    void drain() noexcept;                // RX FIFO to p_.rx
+    // A dual read runs as one burst of any length: between bursts the controller drives IO0 against the FPGA.
+    bool whole() const noexcept { return p_.dual && p_.rx != nullptr; }
     bool wait_clear(uint32_t reg, uint32_t bits) noexcept;
 
     uintptr_t base_;

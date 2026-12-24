@@ -45,6 +45,8 @@ struct Model {
     bool stuck_reset = false;
     size_t lost = 0;       // bytes written during a FIFO reset
     bool ext_cs = false;   // CS is PB4
+    uint32_t to_come = 0;  // bytes of the running read not yet in the FIFO
+    size_t ready_irqs = 0;
 };
 
 Model g_imu{}, g_fpga{};
@@ -64,11 +66,20 @@ Model& model(uintptr_t a, uint32_t& off) {
     return imu ? g_imu : g_fpga;
 }
 
+// The wire fills the FIFO up to the level that asks for a drain, plus a few bytes until the interrupt is served.
+void receive(Model& m) {
+    const uint32_t level = m.r[0x18] & 0xFFU;
+    while (m.to_come != 0 && m.rxf.size() < level + 9U && m.rxf.size() < 64U) { m.rxf.push_back(m.next++); --m.to_come; }
+    if (m.rxf.size() >= level) m.r[0x14] |= 1U;
+    if (m.to_come == 0) m.r[0x14] |= 1U << 12;
+}
+
 void exchange(Model& m) {
     const uint32_t mbc = m.r[0x30], mtc = m.r[0x34], bcc = m.r[0x38], tcr = m.r[0x08];
     const bool dual = (bcc >> 28) & 1U;
     assert((m.r[0x04] & 3U) == 3U);
-    assert(mbc >= 1 && mbc <= 64);
+    assert(mbc >= 1);
+    if (mbc > 64) assert(dual && mtc == 0 && (m.r[0x10] & 1U) && (m.r[0x18] & 0xFFU) == 32U);   // drained while it runs
     assert(m.txf.size() == mtc);                         // every byte is in the FIFO first
     if (!dual) assert((bcc & 0xFFFFFFU) == mbc);
     if (dual) assert(mtc == 0 || mtc == mbc);            // half duplex
@@ -76,6 +87,11 @@ void exchange(Model& m) {
     m.bursts.push_back({{m.txf.begin(), m.txf.end()}, (tcr & (1U << 8)) ? 0U : mbc, dual, cs, static_cast<uint8_t>(tcr & 3U)});
     if (m.dead) { m.xch = true; return; }
     m.txf.clear();
+    if (mbc > 64) {
+        m.to_come = mbc;
+        receive(m);
+        return;
+    }
     if (!(tcr & (1U << 8))) {
         for (uint32_t i = 0; i < mbc; ++i) m.rxf.push_back(m.next++);
         assert(m.rxf.size() <= 64);
@@ -88,7 +104,9 @@ void pump() {
     for (bool more = true; more;) {
         more = false;
         for (auto [m, line] : {std::pair{&g_imu, 38U}, std::pair{&g_fpga, 57U}}) {
-            if (m->r[0x14] & m->r[0x10] & (1U << 12)) {
+            if (m->to_come != 0) receive(*m);
+            if (m->r[0x14] & m->r[0x10]) {
+                if ((m->r[0x14] & (1U << 12)) == 0) ++m->ready_irqs;
                 const Irq& i = g_irq.at(line);
                 i.fn(i.ctx);
                 assert((m->r[0x14] & (1U << 12)) == 0 || m->bursts.size());   // acked or a new burst
@@ -175,7 +193,7 @@ void wr32(uintptr_t a, uint32_t v) noexcept {
         m.r[off] = v & ~(1U << 31);
         break;
     case 0x30: case 0x34: case 0x38: if (!m.xch) m.r[off] = v; break;
-    case 0x18: if (v >> 31) m.fifo_reset = 3; if (v >> 31) m.txf.clear(); if (v & (1U << 15)) m.rxf.clear(); break;
+    case 0x18: m.r[off] = v & 0xFFU; if (v >> 31) m.fifo_reset = 3; if (v >> 31) m.txf.clear(); if (v & (1U << 15)) m.rxf.clear(); break;
     case 0x08:
         if (m.xch) break;
         m.r[off] = v & ~(1U << 31);
@@ -235,7 +253,8 @@ int main() {
         assert(g_fpga.bursts.empty());
         for (const auto& b : g_imu.bursts) assert(b.cs);
     }
-    // Command single lane, 200 bytes back on two lanes: 64-byte bursts, CS held, nothing sent.
+    // Command single lane, 200 bytes back on two lanes: one burst, CS held, nothing sent. A pause between two
+    // bursts makes the controller drive IO0 against the FPGA (bench, 2026-12-24: 30 % of the packets damaged).
     {
         reset();
         const uint8_t cmd[1] = {0x5A};
@@ -243,7 +262,7 @@ int main() {
         const auto r = run([&] { return fpga.write_then_read_async(kDev, cmd, rx, SpiLanes::Dual); });
         assert(r.status == SpiStatus::Ok);
         const auto& b = g_fpga.bursts;
-        assert(b.size() == 5);
+        assert(b.size() == 2 && g_fpga.ready_irqs >= 3);
         assert(!b[0].dual && b[0].tx == std::vector<uint8_t>{0x5A} && b[0].rx == 0);
         size_t got = 0;
         for (size_t i = 1; i < b.size(); ++i) {
@@ -253,6 +272,16 @@ int main() {
         assert(got == 200);
         for (size_t i = 0; i < 200; ++i) assert(rx[i] == static_cast<uint8_t>(i));
         assert(g_fpga.r[0x08] & (1U << 7));               // CS released
+    }
+    // One packet and its dummy byte, 65: just over the FIFO.
+    {
+        reset();
+        const uint8_t cmd[1] = {0xA2};
+        uint8_t rx[65] = {};
+        assert(run([&] { return fpga.write_then_read_async(kDev, cmd, rx, SpiLanes::Dual); }).status == SpiStatus::Ok);
+        assert(g_fpga.bursts.size() == 2 && g_fpga.bursts[1].rx == 65);
+        for (size_t i = 0; i < 65; ++i) assert(rx[i] == static_cast<uint8_t>(i));
+        assert((g_fpga.r[0x10] & 1U) == 0);               // no RX interrupt left on
     }
     // Dual on the IMU's bus is refused, not sent on one lane.
     {

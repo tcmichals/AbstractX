@@ -33,6 +33,13 @@ target_include_directories(test_e902_spi BEFORE PRIVATE
 target_compile_definitions(test_e902_spi PRIVATE TARGET_ALLWINNER_E902=1)
 target_link_libraries(test_e902_spi PRIVATE abstractx_core)
 add_test(NAME sim_test_e902_spi COMMAND test_e902_spi)
+
+add_executable(test_fpga_link_wire test_fpga_link_wire.cpp)
+target_include_directories(test_fpga_link_wire BEFORE PRIVATE
+               ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/include ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
+target_compile_definitions(test_fpga_link_wire PRIVATE TARGET_ALLWINNER_E902=1)
+target_link_libraries(test_fpga_link_wire PRIVATE abstractx_core)
+add_test(NAME sim_test_fpga_link_wire COMMAND test_fpga_link_wire)
 # [SPEC-E906-HAL-01] real E906 dma.cpp against a fake DMAC: completion acts on PEND & EN only
 add_executable(test_e906_dma_irq test_e906_dma_irq.cpp
                ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/src/dma.cpp)
