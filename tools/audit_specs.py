@@ -74,7 +74,7 @@ def run_traceability_audit(spec_file=None, root_dir=None):
 
         walker = [(root_dir, [], ["CMakeLists.txt"])] if s_dir == "." else os.walk(dir_path)
         for root, dirs, files in walker:
-            dirs[:] = [d for d in dirs if d not in skip_dirs]
+            dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith("bld.")]  # image builds hold a Linux tree
             for file_name in files:
                 file_path = Path(root) / file_name
                 if file_path.suffix not in valid_exts and file_name not in valid_names:

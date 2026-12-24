@@ -143,7 +143,7 @@ def scan_tree(root: Path) -> list[str]:
 
     import os
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDE_DIRS and not d.startswith("build")]
+        dirnames[:] = [d for d in dirnames if d not in EXCLUDE_DIRS and not d.startswith(("build", "bld."))]
         for fname in filenames:
             ext = Path(fname).suffix
             if ext in scan_exts:
