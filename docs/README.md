@@ -56,7 +56,7 @@ Defines the permanent, non-negotiable laws and execution models of the AbstractX
 Defines universal integration boundaries, binary framing, HAL contracts, and the telemetry ecosystem:
 
 1. **[`tier2_contracts/TLP_BUS_SPECIFICATION.md`](tier2_contracts/TLP_BUS_SPECIFICATION.md)**  
-   *Why*: **Universal Data Plane Specification**. Fixed 64-byte TLP headers, packet operations (`MemRd`, `MemWr`, `CplD`, `DMA_Stream`), AXI4-Lite control-plane gateway address map, and Dual-SPI 50 MHz physical transport.
+   *Why*: **Universal Data Plane Specification**. Fixed 64-byte TLP headers, packet operations (`MemRd`, `MemWr`, `CplD`, `DMA_Stream`), and the AXI4-Lite control-plane address map. The dual SPI link to the FPGA, with its timing and interrupt, is specified in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga), `docs/tier2_contracts/TLP_BUS_SPECIFICATION.md`, chapter 3.
 2. **[`tier2_contracts/HAL_INTERFACES.md`](tier2_contracts/HAL_INTERFACES.md)**  
    *Why*: **Symmetrical HAL Contracts**. Non-blocking awaitable HAL interfaces (`ISpi`, `II2c`, `IUart`, `ITimer`, `IMailbox`) and the zero-blocking driver mandate.
 3. **[`tier2_contracts/OBSERVABILITY_SCHEMA.md`](tier2_contracts/OBSERVABILITY_SCHEMA.md)**  

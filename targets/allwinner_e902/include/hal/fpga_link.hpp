@@ -16,6 +16,7 @@
 #include "asp_coro.hpp"
 #include "asp_tlp64.hpp"
 #include "hal/gpio_irq.hpp"
+#include "hal/timer.hpp"
 #include "tlp_ring.hpp"
 
 // TLPs to and from the FPGA (abstractx-fpga) over SPI2 in dual mode, with INT_REQ.
@@ -27,6 +28,7 @@ inline constexpr uint32_t kFpgaIntPin = gpio_irq::pin('M', 4);   // header pin 3
 namespace fpga_wire {
 inline constexpr uint8_t kStatus = 0xA0, kWrite = 0xA1, kRead = 0xA2;
 inline constexpr size_t  kTlp = 64, kCrcAt = 60;
+// @rule TURN-1 (the host drops it)
 inline constexpr size_t  kDummy = 1;            // turnaround byte before read data
 
 // IEEE 802.3 (zlib.crc32), four bits at a time.
@@ -84,6 +86,7 @@ public:
 
     // Arms INT_REQ; then spawn run(). Main loop: call service() after each step.
     bool init() noexcept {
+        // @rule INT-2
         return gpio_irq::arm(kFpgaIntPin, true, [](void* self, uint32_t, uint32_t) {
             auto& l = *static_cast<FpgaLink*>(self);
             l.count_.interrupts = l.count_.interrupts + 1U;
@@ -97,7 +100,16 @@ public:
     }
     void poll_status() noexcept { kick(); }                  // reads the status, and any packet waiting
     abstractx::MpscTlpRing<>& tx_ring() noexcept { return tx_; }
-    void service() noexcept { if (!tx_.empty()) kick(); }    // packets put straight into tx_ring()
+    // Every main loop step: starts the link for packets put straight into tx_ring(), for a wake-up that did
+    // not fit before, and again kRetryUs after the FPGA did not answer (INT_REQ may be high already: no new edge).
+    // @rule INT-6 (tries again)
+    void service() noexcept {
+        if (retry_at_ != 0) {
+            if (Timer::get_ticks() >= retry_at_) kick(); else Timer::arm_wake(retry_at_);
+        } else if (work_ || !tx_.empty()) {
+            kick();
+        }
+    }
     const Counters& counters() const noexcept { return count_; }
     bool alive() const noexcept { return alive_; }           // the last status was valid
 
@@ -106,11 +118,13 @@ public:
         (void)spi.init({});
         for (;;) {
             co_await Work{*this};
+            retry_at_ = 0;
             // The FPGA holds one packet while an answer waits to be read, and drops the next: read first, then
             // send, and only when it is ready. The status, not the pin, says when it is empty: a pin in
             // interrupt mode cannot be read.
             uint32_t bad = 0, busy = 0;
             for (;;) {
+                // @rule INT-3 LINK-1
                 cmd_ = fpga_wire::kStatus;
                 const auto r = co_await spi.write_then_read_async(kDev, std::span<const uint8_t>{&cmd_, 1},
                     std::span<uint8_t>{buf_.data(), fpga_wire::kDummy + 4}, Lanes::Dual);
@@ -124,6 +138,7 @@ public:
                     ++count_.bad_status;
                     if (++bad < kTries) continue;
                     while (tx_.pop(t)) ++count_.not_sent;    // no FPGA: do not let them pile up
+                    retry_at_ = Timer::get_ticks() + static_cast<uint64_t>(kRetryUs) * Timer::TICKS_PER_US;
                     break;
                 }
                 bad = 0;
@@ -132,6 +147,7 @@ public:
                     busy = 0;
                     co_await receive(spi);
                 } else if (!s.ready) {
+                    // @rule LINK-2
                     if (++busy >= kBusyTries) break;         // service() starts again if there is more to send
                 } else if (tx_.pop(t)) {
                     busy = 0;
@@ -143,14 +159,14 @@ public:
                     const auto w = co_await spi.transfer_async(kDev, segs);
                     if (w.status == abstractx::hal::SpiStatus::Ok) ++count_.sent; else ++count_.bus_errors;
                 } else {
-                    break;
+                    break;      // @rule INT-4: only here, after a status with 0 waiting
                 }
             }
         }
     }
 
 private:
-    static constexpr uint32_t kTries = 3, kBusyTries = 100;
+    static constexpr uint32_t kTries = 3, kBusyTries = 100, kRetryUs = 10'000;
 
     abstractx::coro::Task<void> receive(abstractx::hal::ISpi& spi) {
         cmd_ = fpga_wire::kRead;
@@ -158,6 +174,7 @@ private:
             std::span<uint8_t>{buf_.data(), fpga_wire::kDummy + fpga_wire::kTlp}, Lanes::Dual);
         if (d.status != abstractx::hal::SpiStatus::Ok) { ++count_.bus_errors; co_return; }
         const uint8_t* f = buf_.data() + fpga_wire::kDummy;
+        // @rule LINK-5
         if (!fpga_wire::intact(f)) { ++count_.bad_crc; co_return; }
         Tlp64 in{};
         std::memcpy(&in.wire, f, fpga_wire::kCrcAt);   // the CRC stays on the wire
@@ -181,14 +198,14 @@ private:
         }
         void await_resume() noexcept {}
     };
+    // @rule INT-6
     void kick() noexcept {   // any context
         abstractx::InterruptGuard guard;
-        if (waiter_) {
-            const auto h = waiter_;
+        if (waiter_ && abstractx::post_from_isr(waiter_)) {
             waiter_ = nullptr;
-            (void)abstractx::post_from_isr(h);
+            work_ = false;
         } else {
-            work_ = true;
+            work_ = true;   // running now, or no room for the wake-up: service() tries again
         }
     }
 
@@ -199,7 +216,9 @@ private:
     Counters count_{};
     bool alive_{false};
     std::coroutine_handle<> waiter_{nullptr};   // shared: guarded by InterruptGuard
-    bool work_{false};                          // shared: as waiter_
+    // @rule INT-7
+    bool work_{true};                           // shared: as waiter_; true: a packet may wait since before the start
+    uint64_t retry_at_{0};                      // main loop only; 0: none
 };
 
 } // namespace hal

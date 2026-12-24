@@ -100,6 +100,7 @@ bool SpiBus::start(const Phase& p, bool last, Done done) noexcept {
 
 void SpiBus::burst() noexcept {
     const size_t left = p_.len - pos_;
+    // @rule TURN-3 TIME-1: a dual read is one burst, without a pause
     n_ = whole() || left < kFifo ? left : kFifo;
     const auto n = static_cast<uint32_t>(n_);
     // A dual read sends nothing; a single-lane read clocks out the fill byte.

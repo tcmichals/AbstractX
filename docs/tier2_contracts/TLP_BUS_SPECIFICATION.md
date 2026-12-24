@@ -122,13 +122,11 @@ cores) is defined there; the TLP framing in section 1 is shared.
 
 ---
 
-## 3. Physical Transport: Dual-SPI & Single-SPI Modes
+## 3. Physical transport: the dual SPI link to the FPGA
 
-* **Clock Speed**: Up to 50 MHz clocking.
-* **Burst Commands**:
-  * `0xA1 TLP_WRITE_BURST`: Followed by 64 bytes of outgoing TLP.
-  * `0xA2 TLP_READ_BURST`: Followed by 64 bytes of incoming TLP clocked from FPGA FIFO.
-* **Dual-SPI Pinout**: `MOSI` (IO0) and `MISO` (IO1) operate in parallel during data burst phases, doubling bus throughput to 100 Mbps at 50 MHz.
+Described in one place only: `abstractx-fpga`, `docs/tier2_contracts/TLP_BUS_SPECIFICATION.md`, chapter 3 and `[SPEC-TLP-LINK-01]`.
+It has the wires and frames (`[SPEC-TLP-DSPI-01]`), the timing (`[SPEC-TLP-TIME-01]`), and `INT_REQ` and draining (`[SPEC-TLP-INT-01]`).
+The 50 MHz stated here before was never possible with that FPGA design; the link runs at 10 MHz.
 
 ## 4. Requirement Traceability
 

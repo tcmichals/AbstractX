@@ -132,14 +132,16 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Implementation Target**: `targets/allwinner_e902/src/spi.cpp`
 
 ### `[SPEC-E902-FPGA-01]` Packet link to the FPGA
-* **Requirement**: `hal::FpgaLink` owns SPI2. After each send request, `INT_REQ` edge or `poll_status()` it reads the FPGA's status (`0xA0`) before every
-  step: a waiting TLP is read first (`0xA2`); a TLP is sent (`0xA1`) only when the status says ready. The FPGA has room for one packet while an answer
-  waits, and drops the next one. Without this check 186 of 216 overlapping reads were lost on the bench (2026-12-24); with it, none that reached the FPGA. `INT_REQ` is PM4, header pin 37, rising edge.
+* **Requirement**: `hal::FpgaLink` owns SPI2 and empties the FPGA's queue as `abstractx-fpga` [SPEC-TLP-INT-01] says: after its start, each send request,
+  `INT_REQ` edge or `poll_status()` it reads the FPGA's status (`0xA0`) before every step; a waiting TLP is read first (`0xA2`); a TLP is sent (`0xA1`)
+  only when the status says ready. Without this check 186 of 216 overlapping reads were lost on the bench (2026-12-24); with it, none that reached the FPGA. `INT_REQ` is PM4, header pin 37, rising edge.
 * **Requirement**: the command byte is single lane, the rest dual. The first byte of a read is a dummy byte (`abstractx-fpga` `[SPEC-TLP-TURN-01]`),
-  so the two ends never drive IO0 together. CRC32 is little-endian at bytes 60 to 63; a bad packet is counted and dropped.
-* **Requirement**: with no valid status three times running, the TLPs still to be sent are dropped and counted (`not_sent`).
+  so the two ends never drive IO0 together. In a read the SPI2 interrupt must be served within 12.8 us of the FIFO being half full. CRC32 is little-endian at bytes 60 to 63; a bad packet is counted and dropped.
+* **Requirement**: the rules between the two chips are `abstractx-fpga` [SPEC-TLP-LINK-01], [SPEC-TLP-DSPI-01] and [SPEC-TLP-TIME-01]; this driver keeps them.
+* **Requirement**: with no valid status three times running, the TLPs still to be sent are dropped and counted (`not_sent`), and the link looks again
+  every 10 ms: an answer may be waiting with `INT_REQ` already high. A wake-up that does not fit in the queue of coroutines is repeated by `service()`.
 * **Requirement**: applications share it: one link object, `send()` from tasks, or `tx_ring()` for TLPs from Linux.
-* **Verified by**: `host-tests` (`sim/test_fpga_link_wire.cpp`: frame bytes only), `e902-build-layout`. On a Cubie A7Z, 2026-12-24: [SPEC-E902-APP-02].
+* **Verified by**: `host-tests` (`sim/test_fpga_link_wire.cpp`: frame bytes; `sim/test_e902_fpga_cosim.cpp`: this code and `spi.cpp` against the FPGA's RTL at the pins, skipped without `abstractx-fpga`), `e902-build-layout`. On a Cubie A7Z, 2026-12-24: [SPEC-E902-APP-02].
 * **Implementation Target**: `targets/allwinner_e902/include/hal/fpga_link.hpp`
 
 ### `[SPEC-E902-HAL-02]` UART4 (GPS)

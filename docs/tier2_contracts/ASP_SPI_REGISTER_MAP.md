@@ -1,5 +1,8 @@
 # ASP SPI & Dual-SPI Register Map and Wire Contract (`asp-tlp-64b`)
 
+> **Out of date, kept for history.** The status bytes, the flags and several addresses below do not match the FPGA. Use `abstractx-fpga`:
+> `docs/tier2_contracts/TLP_BUS_SPECIFICATION.md` chapter 3 for the link, and `[SPEC-FAB-04]` in `docs/SPECIFICATION.md` for the addresses.
+
 This document defines the physical command, status byte map, and register interface for the **PCIe-like 64-Byte TLP Profile (`asp-tlp-64b`)**.
 
 ---

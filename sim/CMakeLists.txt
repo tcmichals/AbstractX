@@ -40,6 +40,19 @@ target_include_directories(test_fpga_link_wire BEFORE PRIVATE
 target_compile_definitions(test_fpga_link_wire PRIVATE TARGET_ALLWINNER_E902=1)
 target_link_libraries(test_fpga_link_wire PRIVATE abstractx_core)
 add_test(NAME sim_test_fpga_link_wire COMMAND test_fpga_link_wire)
+
+# [SPEC-E902-FPGA-01] real E902 spi.cpp and fpga_link.hpp against the real FPGA RTL of abstractx-fpga, at the pins.
+# Skipped where that repository or Verilator is missing.
+add_executable(test_e902_fpga_cosim test_e902_fpga_cosim.cpp
+               ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/src/spi.cpp)
+target_include_directories(test_e902_fpga_cosim BEFORE PRIVATE
+               ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/include ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
+target_compile_definitions(test_e902_fpga_cosim PRIVATE TARGET_ALLWINNER_E902=1)
+target_link_libraries(test_e902_fpga_cosim PRIVATE abstractx_core ${CMAKE_DL_LIBS})
+set(ABSTRACTX_FPGA_DIR "${CMAKE_SOURCE_DIR}/../abstractx-fpga" CACHE PATH "abstractx-fpga repository, for the E902 and FPGA simulation")
+add_test(NAME sim_test_e902_fpga_cosim COMMAND sh -c
+         "test -f '${ABSTRACTX_FPGA_DIR}/designs/tang_nano20k_link.json' || exit 77; AXF_LIB=$(PYTHONPATH='${ABSTRACTX_FPGA_DIR}/src' python3 -m axfpga.sim tang_nano20k_link) || exit 1; export AXF_LIB; exec '$<TARGET_FILE:test_e902_fpga_cosim>'")
+set_tests_properties(sim_test_e902_fpga_cosim PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 # [SPEC-E906-HAL-01] real E906 dma.cpp against a fake DMAC: completion acts on PEND & EN only
 add_executable(test_e906_dma_irq test_e906_dma_irq.cpp
                ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/src/dma.cpp)

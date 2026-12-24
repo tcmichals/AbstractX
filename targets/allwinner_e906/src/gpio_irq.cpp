@@ -17,6 +17,7 @@ namespace {
 
 // @impl [SPEC-E906-IRQ-07] targets/allwinner_e906/SPECIFICATION.md
 constexpr uint32_t  kFuncEint = 0xEU;
+// @rule INT-5
 constexpr uint32_t  kDebHosc  = 1U;    // Pn_INT_DEB: sample at 24 MHz, not 32 kHz
 constexpr uint32_t  kDebMask  = 0x71U; // clock select and prescale
 using Bank = soc::GpioBank;   // + 0x30 * bank: mux; + 0x200 + 0x20 * bank: CFG0..3, CTL, STA, DEB
