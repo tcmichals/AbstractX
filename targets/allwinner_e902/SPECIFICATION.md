@@ -116,6 +116,10 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
   6. After a FIFO reset the driver waits until the reset bits in `SPI_FCR` read 0 before it writes a byte
      (they clear "when completing reset operation"). Both waits are bounded at 20 us; a FIFO reset
      that does not end sends nothing and ends the transfer with `Timeout`.
+  7. A phase with `has_cmd` sends a single-lane command byte before its dual data, with one interrupt at the end. A read is one burst: `SPI_BCC` bits
+     23:0 = 1 and bit 28. For a write the A733 does not do that (bench, 2026-12-24: the FPGA saw no write command, and counted no error), so the
+     command is a burst of its own, polled for under 1 us, and the data (at most 64 bytes) follows. The FIFO is filled and emptied 4 bytes at a time.
+     A read of 65 bytes gives one interrupt more, at 32 bytes.
 * **Known risk**: PB4 shares the port B data register with Linux, and both sides read-modify-write it. No
   Linux driver may drive another port B GPIO while this firmware runs. The A733 manual lists `PB_DAT_SET`
   (`0x0114`) and `PB_DAT_CLR` (`0x0118`), which would remove the risk on this side; the firmware does not
@@ -133,11 +137,15 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 
 ### `[SPEC-E902-FPGA-01]` Packet link to the FPGA
 * **Requirement**: `hal::FpgaLink` owns SPI2 and empties the FPGA's queue as `abstractx-fpga` [SPEC-TLP-INT-01] says: after its start, each send request,
-  `INT_REQ` edge or `poll_status()` it reads the FPGA's status (`0xA0`) before every step; a waiting TLP is read first (`0xA2`); a TLP is sent (`0xA1`)
+  `INT_REQ` edge or `poll_status()` it reads the FPGA's status (`0xA0`); the TLPs waiting are read first (`0xA2`); a TLP is sent (`0xA1`)
   only when the status says ready. Without this check 186 of 216 overlapping reads were lost on the bench (2026-12-24); with it, none that reached the FPGA. `INT_REQ` is PM4, header pin 37, rising edge.
 * **Requirement**: the command byte is single lane, the rest dual. The first byte of a read is a dummy byte (`abstractx-fpga` `[SPEC-TLP-TURN-01]`),
   so the two ends never drive IO0 together. In a read the SPI2 interrupt must be served within 12.8 us of the FIFO being half full. CRC32 is little-endian at bytes 60 to 63; a bad packet is counted and dropped.
 * **Requirement**: the rules between the two chips are `abstractx-fpga` [SPEC-TLP-LINK-01], [SPEC-TLP-DSPI-01] and [SPEC-TLP-TIME-01]; this driver keeps them.
+* **Requirement**: the SPI interrupt runs the link: the end of one transfer starts the next. Only a TLP that arrived wakes the coroutine `run()`, which
+  checks its CRC and passes it on. Up to 8 can wait for `run()`; more stay in the FPGA.
+* **Rationale**: with a coroutine for every transfer, one write and read-back took 459 us and 15 SPI interrupts, and the E902 was 89 % busy with it
+  (`tools/profile_report.py`, Cubie A7Z, 2026-12-24). Now it takes 230 us and 8 interrupts, 80 % busy; about 90 us of it is SCLK.
 * **Requirement**: with no valid status three times running, the TLPs still to be sent are dropped and counted (`not_sent`), and the link looks again
   every 10 ms: an answer may be waiting with `INT_REQ` already high. A wake-up that does not fit in the queue of coroutines is repeated by `service()`.
 * **Requirement**: applications share it: one link object, `send()` from tasks, or `tx_ring()` for TLPs from Linux.

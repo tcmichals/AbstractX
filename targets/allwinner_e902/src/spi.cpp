@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tim Michals
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// S_SPI0 and SPI2, single and dual lane, one interrupt per 64-byte burst; a dual read is one burst of any length. Register use follows Linux spi-sun6i.c.
+// S_SPI0 and SPI2, single and dual lane, one interrupt per 64-byte burst; a dual read, and a command with its data, is one burst of any length. Register use follows Linux spi-sun6i.c.
 // @impl [SPEC-E902-HAL-01] targets/allwinner_e902/SPECIFICATION.md
 #include "hal/spi.hpp"
 #include "abstractx/hal/platform.hpp"
@@ -22,7 +22,7 @@ constexpr uint32_t TCR_SDM = 1U << 13, TCR_XCH = 1U << 31;   // SDM: normal samp
 constexpr uint32_t ISR_TC = 1U << 12, ISR_RX_READY = 1U << 0;
 constexpr uint32_t FCR_RX_LEVEL = 32U;   // RX_READY at half full: 12 us left at 10 MHz dual
 constexpr uint32_t FCR_RESET = (1U << 31) | (1U << 15);
-constexpr uint32_t BCC_DUAL = 1U << 28;
+constexpr uint32_t BCC_DUAL = 1U << 28;          // bits 23:0: bytes sent single lane; what is received after them is dual
 constexpr uint32_t kPb4 = 1U << 4;
 } // namespace
 
@@ -88,14 +88,57 @@ bool SpiBus::start(const Phase& p, bool last, Done done) noexcept {
     // Clock polarity first, then CS, so the first edge is a real one.
     uint32_t tcr = mmio::rd32(base_ + TCR) & ~(3U | TCR_DHB);
     tcr |= p.mode & 3U;
-    if (p.rx == nullptr) tcr |= TCR_DHB;   // write only: keep the RX FIFO empty
+    if (p.rx == nullptr || p.has_cmd) tcr |= TCR_DHB;   // only bytes that are not sent reach the RX FIFO
     mmio::wr32(base_ + TCR, tcr);
     select(true);
     // Per phase, with room for a clock as slow as 1 MHz.
     deadline_ = Timer::get_ticks() + (kTimeoutUs + 8U * static_cast<uint64_t>(p.len)) * Timer::TICKS_PER_US;
     Timer::arm_wake(deadline_);
-    burst();
+    if (p.has_cmd) command_burst(); else burst();
     return true;
+}
+
+// A read is one burst. A write is two: the A733 does not send dual data after a single-lane byte in one burst (bench,
+// 2026-12-24: the FPGA saw no write command). The command takes under 1 us, so it is polled, not an interrupt.
+// @impl [SPEC-E902-HAL-01] targets/allwinner_e902/SPECIFICATION.md (7: a command with its data)
+void SpiBus::command_burst() noexcept {
+    n_ = p_.len;
+    const auto n = static_cast<uint32_t>(p_.len);
+    const bool sends = p_.tx != nullptr;
+    const auto go = [this] { mmio::wr32(base_ + TCR, mmio::rd32(base_ + TCR) | TCR_XCH); };
+    mmio::wr32(base_ + ISR, 0xFFFFFFFFU);
+    if (!reset_fifos() || (sends && p_.len > kFifo)) {
+        deadline_ = Timer::get_ticks();
+        Timer::arm_wake(deadline_);
+        return;
+    }
+    mmio::wr8(base_ + TXD, p_.cmd);
+    mmio::wr32(base_ + MTC, 1U);
+    if (!sends) {
+        mmio::wr32(base_ + IER, n > kFifo ? ISR_TC | ISR_RX_READY : ISR_TC);
+        mmio::wr32(base_ + MBC, n + 1U);
+        mmio::wr32(base_ + BCC, BCC_DUAL | 1U);
+        go();
+        return;
+    }
+    mmio::wr32(base_ + IER, 0U);
+    mmio::wr32(base_ + MBC, 1U);
+    mmio::wr32(base_ + BCC, 1U);
+    go();
+    while ((mmio::rd32(base_ + ISR) & ISR_TC) == 0) {
+        if (Timer::get_ticks() >= deadline_) return;   // check_deadline() reports it
+    }
+    mmio::wr32(base_ + ISR, 0xFFFFFFFFU);
+    mmio::wr32(base_ + IER, ISR_TC);
+    mmio::wr32(base_ + MBC, n);
+    mmio::wr32(base_ + MTC, n);
+    mmio::wr32(base_ + BCC, BCC_DUAL);
+    size_t i = 0;
+    if ((reinterpret_cast<uintptr_t>(p_.tx) & 3U) == 0) {
+        for (; i + 4 <= n; i += 4) mmio::wr32(base_ + TXD, *reinterpret_cast<const uint32_t*>(p_.tx + i));
+    }
+    for (; i < n; ++i) mmio::wr8(base_ + TXD, p_.tx[i]);
+    go();
 }
 
 void SpiBus::burst() noexcept {
@@ -140,11 +183,32 @@ void SpiBus::drain() noexcept {
     }
 }
 
+void SpiBus::drain_words() noexcept {
+    uint32_t have = mmio::rd32(base_ + FSR) & 0xFFU;
+    while (have != 0 && pos_ < p_.len) {
+        uint8_t* const at = p_.rx + pos_;
+        if ((reinterpret_cast<uintptr_t>(at) & 3U) == 0 && have >= 4U && p_.len - pos_ >= 4U) {
+            *reinterpret_cast<uint32_t*>(at) = mmio::rd32(base_ + RXD);
+            pos_ += 4;
+            have -= 4U;
+        } else {
+            *at = mmio::rd8(base_ + RXD);
+            ++pos_;
+            --have;
+        }
+    }
+}
+
 void SpiBus::on_irq() noexcept {
     const uint32_t why = mmio::rd32(base_ + ISR) & mmio::rd32(base_ + IER);
     if (why == 0) return;                                  // shared line: not ours
-    if (busy_ && whole()) {
-        drain();
+    if (busy_ && (whole() || p_.has_cmd)) {
+        if (p_.has_cmd) {
+            if (p_.rx != nullptr) drain_words(); else if ((why & ISR_TC) != 0) pos_ = p_.len;
+            if (p_.len - pos_ <= kFifo) mmio::wr32(base_ + IER, ISR_TC);   // the rest fits: one more interrupt, at the end
+        } else {
+            drain();
+        }
         mmio::wr32(base_ + ISR, why);                      // after the drain: RX_READY is a level
         if ((why & ISR_TC) == 0) return;
         mmio::wr32(base_ + IER, ISR_TC);

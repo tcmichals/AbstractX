@@ -27,6 +27,9 @@ public:
         bool           dual{false};    // half duplex: tx or rx, not both
         uint8_t        fill{0xFF};     // sent by a single-lane read
         uint8_t        mode{0};        // CPOL << 1 | CPHA
+        // A single-lane command byte in the same burst, before dual data: no pause, one start, one end.
+        bool           has_cmd{false};
+        uint8_t        cmd{0};
     };
 
     // gic != 0: routed to its CLIC group line; else `line` arrives directly.
@@ -45,9 +48,11 @@ public:
 private:
     bool setup() noexcept;                // soft reset, then the registers; false: the reset did not end
     void burst() noexcept;
+    void command_burst() noexcept;        // the whole phase, has_cmd
     void finish(Status st) noexcept;
     bool reset_fifos() noexcept;
     void drain() noexcept;                // RX FIFO to p_.rx
+    void drain_words() noexcept;          // the same, four bytes at a time where p_.rx is aligned
     // A dual read runs as one burst of any length: between bursts the controller drives IO0 against the FPGA.
     bool whole() const noexcept { return p_.dual && p_.rx != nullptr; }
     bool wait_clear(uint32_t reg, uint32_t bits) noexcept;

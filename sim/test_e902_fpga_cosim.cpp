@@ -79,13 +79,16 @@ struct Spi2 {
     std::map<uint32_t, uint32_t> r;
     std::deque<uint8_t> tx, rx;
     bool running = false, high = false;
-    uint32_t bits_left = 0;        // SCLK periods of this burst
-    uint32_t sent = 0;             // periods done
+    uint32_t bytes = 0;            // of this burst
+    uint32_t at = 0, k = 0;        // byte, and SCLK period in it
     uint64_t next_edge = 0;
-    uint8_t in = 0, out = 0;
+    uint8_t in = 0, out = 0, shift = 0;
     size_t deepest = 0;
-    bool dual() const { return (r.at(0x38) >> 28) & 1U; }
-    bool reading() const { return running && dual() && r.at(0x34) == 0; }
+    // Bytes after the single-lane count are dual, bytes after the transmit count are received (A733 manual 18.8).
+    bool dual() const { return ((r.at(0x38) >> 28) & 1U) != 0 && at >= (r.at(0x38) & 0xFFFFFFU); }
+    bool sending() const { return at < r.at(0x34); }
+    bool reading() const { return running && dual() && !sending(); }
+    uint32_t per() const { return dual() ? 4U : 8U; }
     bool cs_high() const { return (r.count(0x08) ? r.at(0x08) : 0x80U) & (1U << 7); }
 } g_spi;
 
@@ -103,11 +106,14 @@ void wires() {
 }
 
 void put_out() {                   // the bits of this SCLK period
-    const uint32_t per = g_spi.dual() ? 4U : 8U, k = g_spi.sent % per;
-    if (g_spi.reading()) return;
-    if (k == 0 && g_spi.sent != 0) g_spi.tx.pop_front();
-    if (g_spi.tx.empty()) { g_spi.out = 0; return; }
-    const uint8_t b = g_spi.tx.front();
+    const uint32_t k = g_spi.k;
+    if (!g_spi.sending()) { g_spi.out = 0; return; }
+    if (k == 0) {
+        assert(!g_spi.tx.empty());                               // the driver was too late
+        g_spi.shift = g_spi.tx.front();
+        g_spi.tx.pop_front();
+    }
+    const uint8_t b = g_spi.shift;
     g_spi.out = g_spi.dual() ? (b >> (6 - 2 * k)) & 3U : (b >> (7 - k)) & 1U;
 }
 
@@ -116,9 +122,8 @@ void sclk_edge() {
         g_spi.high = true;
         uint8_t v = 0;
         for (const auto& [t, x] : g_from_fpga) if (t + kWirePs <= g_ps) v = x;
-        const uint32_t per = g_spi.dual() ? 4U : 8U;
         g_spi.in = static_cast<uint8_t>(g_spi.dual() ? g_spi.in << 2 | v : g_spi.in << 1 | v >> 1);
-        if (g_spi.sent % per == per - 1U && !(g_spi.r[0x08] & (1U << 8))) {
+        if (g_spi.k == g_spi.per() - 1U && (!g_spi.sending() || !(g_spi.r[0x08] & (1U << 8)))) {
             g_spi.rx.push_back(g_spi.in);
             g_spi.deepest = std::max(g_spi.deepest, g_spi.rx.size());
             assert(g_spi.rx.size() <= 64);      // the driver was too late
@@ -126,9 +131,10 @@ void sclk_edge() {
         return;
     }
     g_spi.high = false;
-    if (++g_spi.sent == g_spi.bits_left) {
+    if (++g_spi.k == g_spi.per()) { g_spi.k = 0; ++g_spi.at; }
+    if (g_spi.at == g_spi.bytes) {
         g_spi.running = false;
-        g_spi.tx.clear();
+        assert(g_spi.tx.empty());
         g_spi.r[0x14] |= 1U << 12;
     } else {
         put_out();
@@ -170,7 +176,7 @@ void turn(uint64_t irq_ps = 1'000'000) {
         g_edge_pending = false;
         const uint64_t before = g_bus_uses;
         g_edge(g_edge_ctx, hal::kFpgaIntPin, 0);
-        assert(g_bus_uses == before);                            // @rule INT-2
+        assert(g_bus_uses - before < 20);                        // @rule INT-2: starts at most one status read
     }
     for (auto& [line, i] : g_irq) if (line == 57U && (g_spi.r[0x14] & g_spi.r[0x10])) i.fn(i.ctx);
     if (Dispatcher::has_pending_resumes()) Dispatcher::process();
@@ -204,7 +210,13 @@ uint32_t rd32(uintptr_t a) noexcept {
     advance(50'000);
     if (a < E902_SPI2_BASE || a >= E902_SPI2_BASE + 0x1000) return 0;
     const auto off = static_cast<uint32_t>(a - E902_SPI2_BASE);
-    if (off == 0x1C) return static_cast<uint32_t>(g_spi.rx.size());
+    if (off == 0x1C) return static_cast<uint32_t>(g_spi.rx.size() | g_spi.tx.size() << 16);
+    if (off == 0x300) {
+        uint32_t v = 0;
+        assert(g_spi.rx.size() >= 4);
+        for (int i = 0; i < 4; ++i) { v |= static_cast<uint32_t>(g_spi.rx.front()) << (8 * i); g_spi.rx.pop_front(); }
+        return v;
+    }
     if (off == 0x18) return 0;                                   // resets are over at once
     if (off == 0x08) return g_spi.r[off] | (g_spi.running ? 1U << 31 : 0U);
     return g_spi.r[off];
@@ -221,14 +233,20 @@ void wr32(uintptr_t a, uint32_t v) noexcept {
         g_spi.r[off] = v & ~(1U << 31);
         if (v >> 31) {
             assert(g_spi.tx.size() == g_spi.r[0x34]);
-            g_spi.sent = 0;
-            g_spi.bits_left = g_spi.r[0x30] * (g_spi.dual() ? 4U : 8U);
+            // The A733 does not send dual data after single-lane bytes in one burst (bench, 2026-12-24).
+            assert((g_spi.r[0x38] >> 28 & 1U) == 0 || (g_spi.r[0x38] & 0xFFFFFFU) == 0 || (g_spi.r[0x38] & 0xFFFFFFU) == g_spi.r[0x34]);
+            g_spi.at = g_spi.k = 0;
+            g_spi.bytes = g_spi.r[0x30];
             g_spi.running = true;
             g_spi.next_edge = g_ps + kHalfPs;
             put_out();
         }
         break;
     case 0x14: g_spi.r[off] &= ~v; break;
+    case 0x200:
+        assert(g_spi.tx.size() <= 60);
+        for (int i = 0; i < 4; ++i) g_spi.tx.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        break;
     case 0x18: if (v >> 31) g_spi.tx.clear(); if (v & (1U << 15)) g_spi.rx.clear(); g_spi.r[off] = v & 0xFFU; break;
     default: g_spi.r[off] = v;
     }
@@ -315,6 +333,18 @@ int main() {
     g_post_fails = false;
     assert(until([] { return g_got.size() == 1; }));
     clean("a wake-up that did not fit is made good");
+
+    // The main loop cannot take packets for a while: 8 wait in the E902, the rest stay in the FPGA, none is lost.
+    settle();
+    g_got.clear();
+    g_post_fails = true;
+    for (uint32_t sent = 0; sent < 14;) { if (g_link.send(Tlp64::make_mem_read(kId, static_cast<uint8_t>(sent)))) ++sent; turn(); }
+    for (int i = 0; i < 3000; ++i) turn();                       // 3 ms: 14 packets need less than 1
+    assert(g_got.empty() && g_int_level);
+    g_post_fails = false;
+    assert(until([] { return g_got.size() == 14; }));
+    for (size_t i = 0; i < 14; ++i) assert(g_got[i].wire.tag == i);
+    clean("14 packets for 8 places, none lost");
 
     // The FPGA is away while an answer waits for the host, then back: it is fetched without another send.
     settle();
