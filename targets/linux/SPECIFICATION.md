@@ -249,6 +249,33 @@ on Linux. They hand each request to `SpiWorker` / `I2cWorker`, whose thread runs
 * **Verified by**: `host-tests` (`sim/test_linux_realtime.cpp`)
 * **Implementation Target**: `targets/linux/include/realtime.hpp`
 
+### `[SPEC-LINUX-RT-02]` The Other Threads Stay off the Real-Time Core, and the Way Back
+* **Why**: a thread that writes a file or a trace on the real-time thread's core takes its time. And a program that starts itself again (`exec`) keeps priority and core: every thread it starts before its own set-up would be a real-time thread on that one core.
+* **Requirement**: `cores_without(core, count)` gives every core but one, one bit each (0 when there is one core only, or none was set aside). `stay_on_cores(cores)` keeps the calling thread on those; 0 changes nothing. It returns the error. The trace writer (`[SPEC-TRACE-11]`) uses it.
+* **Requirement**: `make_ordinary()` sets the calling thread back to `SCHED_OTHER` on all cores, and returns the error.
+* **Limit**: the first 64 cores. `make_ordinary()` asks for all cores: a choice of cores the program was started with (`taskset`) is not kept; a cgroup's limit is, the kernel applies it.
+* **Verified by**: `host-tests` (`sim/test_linux_realtime.cpp`)
+* **Implementation Target**: `targets/linux/include/realtime.hpp`
+
+### `[SPEC-LINUX-FS-01]` A File Replaced as a Whole
+* **Why**: a settings file that is half written when the power goes is lost; a program must find the old one or the new one. Came from a flight program on 2026-12-27 (it wrote this by hand).
+* **Requirement**: `replace_file(path, data, size)` writes `<path>.new`, `fsync`, renames it over `path` and does `fsync` on the folder (the new name is on the storage too). Any failure leaves `path` as it was and is returned as the step that failed and its `errno`; nothing is printed.
+* **Requirement**: no heap. It blocks for as long as the storage takes: call it from a thread that may wait, never from the event loop or a real-time thread.
+* **Limit**: one writer per path (two would share `<path>.new`). A power cut between rename and the folder's `fsync` gives the old or the new file, which one is not known.
+* **Verified by**: `host-tests` (`sim/test_linux_durable_file.cpp`)
+* **Implementation Target**: `targets/linux/include/abstractx/durable_file.hpp`
+
+### `[SPEC-LINUX-OUT-01]` Printing That Never Holds Up the Program
+* **Why**: `printf` to a terminal, an ssh connection or a slow file can wait for milliseconds or for ever. The event loop must not wait, and libraries it runs do print. Came from a flight program on 2026-12-27.
+* **Requirement**: `divert_output(variable, helper_name)` puts stdout and stderr on a pipe that never waits; a second process reads it and writes to where they went before. A full pipe loses the text. When stdout and stderr went to the same place they share one pipe, so their order is kept.
+* **Requirement**: a process and not a thread: it also writes the last words of a program that crashes. At exit the program waits up to 1 s for it to write what is left.
+* **Requirement**: `SIGPIPE` and `SIGHUP` are ignored from then on: a reader that goes away does not end the program.
+* **Requirement**: a program that starts itself again (`exec`) goes on with the same helper; `variable` names the environment variable that carries its process number.
+* **Order**: call it before another thread runs and before anything was printed (`setvbuf` on a used stream does nothing in glibc: lines then leave only when the buffer is full).
+* **Limit**: text is lost when more is printed than the pipe (64 KB) holds before the helper runs. Nothing counts the loss.
+* **Verified by**: `host-tests` (`sim/test_linux_output_process.cpp`)
+* **Implementation Target**: `targets/linux/include/abstractx/output_process.hpp`
+
 ### `[SPEC-LINUX-PROF-01]` Step Times of a Sample on the Bus Thread
 * **Goal**: see where a sample spends its time on Linux with our own profiler, not by guessing (AGENTS.md 10.12).
 * **Requirement**: with `-DABX_STEP_PROFILE=ON` the SPI thread records, per data-ready sample, the time of each step in a

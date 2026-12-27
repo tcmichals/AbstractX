@@ -9,6 +9,7 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <malloc.h>
 #include <sched.h>
 #include <sys/mman.h>
@@ -54,6 +55,38 @@ inline RealtimeResult make_realtime(const RealtimeSetup& setup) noexcept {
         for (size_t i = 0; i < sizeof(stack); i += 4096) stack[i] = 0;
     }
     return r;
+}
+
+// Every core but this one, one bit each (the first 64 cores): for the threads that must stay off a real-time thread's core.
+inline uint64_t cores_without(int core, long count) noexcept {
+    if (count < 2 || core < 0 || core >= 64) return 0;
+    const uint64_t all = count >= 64 ? ~uint64_t{0} : (uint64_t{1} << count) - 1u;
+    return all & ~(uint64_t{1} << core);
+}
+
+// Keeps the calling thread on these cores. 0: done, or cores is 0 (nothing asked). Otherwise the errno.
+// @impl [SPEC-LINUX-RT-02] targets/linux/SPECIFICATION.md
+inline int stay_on_cores(uint64_t cores) noexcept {
+    if (cores == 0) return 0;
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (unsigned c = 0; c < 64; ++c) {
+        if (((cores >> c) & 1u) != 0u) CPU_SET(c, &set);
+    }
+    return sched_setaffinity(0, sizeof(set), &set) == 0 ? 0 : errno;
+}
+
+// Back to an ordinary thread on all cores: before a program starts itself again (exec keeps priority and cores).
+// The memory stays locked until then. 0: done. Otherwise the errno of the first call that failed.
+// @impl [SPEC-LINUX-RT-02] targets/linux/SPECIFICATION.md
+inline int make_ordinary() noexcept {
+    const sched_param ordinary{};
+    const int priority = sched_setscheduler(0, SCHED_OTHER, &ordinary) == 0 ? 0 : errno;
+    cpu_set_t all;
+    CPU_ZERO(&all);
+    for (unsigned c = 0; c < CPU_SETSIZE; ++c) CPU_SET(c, &all);
+    const int cores = sched_setaffinity(0, sizeof(all), &all) == 0 ? 0 : errno;
+    return priority != 0 ? priority : cores;
 }
 
 } // namespace abstractx::target::linux_rt

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * @verifies [SPEC-LINUX-RT-01] targets/linux/SPECIFICATION.md
+ * @verifies [SPEC-LINUX-RT-02] targets/linux/SPECIFICATION.md: cores_without(), stay_on_cores(), make_ordinary()
  * Priority and locked memory need rights a test run may not have: then the errors must say so.
  */
 #undef NDEBUG
@@ -76,5 +77,32 @@ int main() {
     }
     std::printf("core ok, priority %s, locked memory %s (%ld kB)\n", r.priority ? std::strerror(r.priority) : "ok",
                 r.memory ? std::strerror(r.memory) : "ok", locked_kb());
+
+    // 4. The other cores: every core but the real-time one; none when there is only one core or no core was given
+    assert(cores_without(1, 4) == 0b1101u && cores_without(0, 2) == 0b10u && cores_without(3, 64) == ~(uint64_t{1} << 3));
+    assert(cores_without(0, 1) == 0 && cores_without(-1, 4) == 0 && cores_without(64, 128) == 0 && cores_without(2, 100) == ~uint64_t{4});
+
+    // 5. A thread is put on given cores; 0 changes nothing; a core that is not there is reported.
+    // This thread itself: with the memory locked a new thread's stack may not fit in the limit of a test run.
+    int other = -1;
+    for (int c = 0; c < 64 && other < 0; ++c) {
+        if (c != core && CPU_ISSET(static_cast<unsigned>(c), &all)) other = c;
+    }
+    cpu_set_t now;
+    assert(stay_on_cores(0) == 0 && sched_getaffinity(0, sizeof(now), &now) == 0 && CPU_COUNT(&now) == 1 && CPU_ISSET(static_cast<unsigned>(core), &now));
+    if (other >= 0) {
+        assert(stay_on_cores(uint64_t{1} << other) == 0 && sched_getcpu() == other);
+        assert(sched_getaffinity(0, sizeof(now), &now) == 0 && CPU_COUNT(&now) == 1);
+    }
+    if (!CPU_ISSET(63, &all)) assert(stay_on_cores(uint64_t{1} << 63) == EINVAL);
+
+    // 6. Back to an ordinary thread on all the cores it had: what a program does before it starts itself again
+    assert(make_ordinary() == 0 && sched_getscheduler(0) == SCHED_OTHER);
+    cpu_set_t after;
+    cpu_set_t both;
+    assert(sched_getaffinity(0, sizeof(after), &after) == 0);
+    CPU_AND(&both, &after, &all);
+    assert(CPU_EQUAL(&both, &all) && "every core it had; more when the test was started on some cores only (taskset)");
+    std::printf("other cores, a thread on its cores (%s), ordinary again on %d cores\n", other >= 0 ? "moved" : "one core only", CPU_COUNT(&after));
     return 0;
 }

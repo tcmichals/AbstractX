@@ -9,6 +9,7 @@
 
 #include "abstractx/trace/frame_ring.hpp"
 #include "abstractx/trace/tracer.hpp"
+#include "../include/realtime.hpp"
 #include <atomic>
 #include <chrono>
 #include <pthread.h>
@@ -64,14 +65,7 @@ private:
 
     void run(uint64_t cores) noexcept {
         (void)pthread_setname_np(pthread_self(), "trace_writer");
-        if (cores != 0) {
-            cpu_set_t set;
-            CPU_ZERO(&set);
-            for (unsigned c = 0; c < 64; ++c) {
-                if ((cores >> c) & 1U) CPU_SET(c, &set);
-            }
-            (void)pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
-        }
+        (void)target::linux_rt::stay_on_cores(cores);   // [SPEC-LINUX-RT-02]
         for (;;) {
             const bool last = stop_.load(std::memory_order_acquire);   // read first: nothing is published after it
             for (auto packet = ring_.peek(); !packet.empty(); packet = ring_.peek()) {

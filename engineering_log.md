@@ -5145,3 +5145,21 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * `src/default_event_buffers.cpp`. Measured on a program for the E902: 125,257 to 122,359 bytes together with that program's own changes.
 * **Second look, same day** (`product-bug` in the fix): `rejoin()` compared unsigned. A reader that took a packet after its number was written and before `head` was is one ahead of `head`; the difference wrapped, the reader stepped back and delivered the same packet again (15 to 169 times in 1 to 3 million with two threads on a PC). Compared signed now; `test_shm_link` case 7 has this state and fails with the unsigned compare. And nothing told a main loop that the engine kept a stream packet: `has_carry()`.
 * **Not checked**: no board. `rejoin()` was not run on a co-processor.
+
+## [2026-12-27] - Three parts a program on Linux wrote by hand: a file replaced as a whole, printing that never waits, the other threads' cores
+
+### 1. Mistake / Bug Observed
+* **Target / Subsystem**: `targets/linux/include` (`abstractx/durable_file.hpp`, `abstractx/output_process.hpp`, `realtime.hpp`), `targets/linux/src/trace_writer.hpp`
+* **Symptoms**: `process-gap`: a review of a program that uses AbstractX found these three written there, with nothing of that program in them. The trace writer had its own copy of the loop that binds a thread to cores.
+
+### 2. Root Cause & Lesson Learned
+* The Linux target had the real-time set-up of one thread and nothing for what goes with it: where the other threads run, how a program gets out of it before `exec`, how it prints and how it saves a file without waiting on the event loop.
+* `false-alarm` while writing the test: stdout and stderr arrived out of order. The test called `divert_output()` in a copy (`fork`) of a process that had printed; `setvbuf()` on a used stream does nothing in glibc. The requirement now says "before anything was printed", and the test starts each printing program with `exec`.
+* `test-bug`: a thread started after `mlockall(MCL_FUTURE)` fails with `EAGAIN` under a test run's memory-lock limit (its stack does not fit). The new cases of `test_linux_realtime` use the calling thread. Its first form also failed in the gate and passed by hand: the gate runs on three cores (`taskset`), and `make_ordinary()` gives back all four. Written into the requirement as a limit; the test asks for at least the cores it had.
+
+### 3. Specification Update (SSOT Defense)
+* `targets/linux/SPECIFICATION.md`: new `[SPEC-LINUX-RT-02]`, `[SPEC-LINUX-FS-01]`, `[SPEC-LINUX-OUT-01]`.
+
+### 4. Implementation & Regression Test
+* `sim/test_linux_durable_file.cpp` (replaced, a name without a folder, four failures that name their step and leave the old file), `sim/test_linux_output_process.cpp` (8 MB with nobody reading, order of stdout and stderr, a reader that goes away, started again with the same helper), `sim/test_linux_realtime.cpp` cases 4 to 6.
+* **Not checked**: no board. `replace_file()` against a power cut (only its steps and its errors). Text lost in a full pipe is not counted.
