@@ -160,6 +160,33 @@ def case_connection_menu_offers_connect(ctx, fails):
     ctx.key_press(imgui.Key.escape)
 
 
+def test_loaded_plugins_are_drawn_and_clickable(monkeypatch):
+    """A plugin of --plugin has its own window in the Studio the user starts; two plugins do not mix.
+
+    @verifies [SPEC-STUDIO-06] tools/visualizer/SPECIFICATION.md
+    """
+    class Plugin(studio.AbstractXStudioPlugin):
+        clicks = 0
+
+        def render_ui(self, delta_time=0.0, state=None):
+            if imgui.button(f"Press {self.name}"):
+                self.clicks += 1
+
+    first, second = Plugin("First plugin", "1"), Plugin("Second plugin", "1")
+    monkeypatch.setattr(studio, "g_custom_plugins", [first, second])
+
+    def case(ctx, fails):
+        for p in (first, second):
+            ctx.window_focus(f"//{p.name}")
+            ctx.yield_(2)
+            ctx.item_click(f"//{p.name}/Press {p.name}")
+            ctx.yield_(2)
+        _check(fails, (first.clicks, second.clicks) == (1, 1), f"clicks: {first.clicks}, {second.clicks}")
+
+    fails = _run([("plugins", case)])
+    assert not fails, "\n".join(fails)
+
+
 def test_studio_gui_clicks():
     fails = _run([("tabs", case_tabs), ("pop_out_and_in", case_pop_out_and_in),
                   ("view_menu", case_view_menu_reopens_tlp_debugger),

@@ -5103,3 +5103,11 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * The Pico's `FrameRing` moved to `include/abstractx/trace/`, so that both targets use one.
 * `test_linux_realtime`: memory really locked and no page fault afterwards on the PC. Real-time priority not checked: it needs root.
   ASan and TSan replace `mlockall()` by a function that does nothing and returns 0, so memory is only checked in the plain build.
+
+## [2026-12-27] - Studio never drew the plugins it loaded ([SPEC-STUDIO-06])
+
+* `product-bug`: `--plugin` loaded the file, but only `render_gui()` drew plugins, and only tests call that. The window the user starts did not.
+  Now each plugin has a dockable window. The new test clicks a button in two plugins; it fails on the old code.
+* `test-gap`: the GUI tests are skipped where `imgui_bundle` is missing, so the gate on this PC never ran them.
+* With `xvfb-run`'s default screen `test_studio_gui_clicks` fails, before this change too: buttons lie outside the screen.
+  It passes with `xvfb-run -s "-screen 0 2600x1500x24"` (2 minutes with software drawing).

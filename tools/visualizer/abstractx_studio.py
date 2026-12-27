@@ -4165,6 +4165,17 @@ def create_docking_runner_params(enable_viewports: bool = True) -> hello_imgui.R
     win_log.gui_function = _render_event_log_window
     win_log.is_visible = True
 
+    # One window per loaded plugin (--plugin), as a tab beside the user instruments
+    # @impl [SPEC-STUDIO-06] tools/visualizer/SPECIFICATION.md
+    win_plugins = []
+    for plugin in g_custom_plugins:
+        win = hello_imgui.DockableWindow()
+        win.label = plugin.name
+        win.dock_space_name = "MainDockSpace"
+        win.gui_function = lambda p=plugin: p.render_ui(imgui.get_io().delta_time, g_state)
+        win.focus_window_at_next_frame = True
+        win_plugins.append(win)
+
     # Store in global dictionary for dynamic layout and pop-out control
     global g_dockable_windows
     g_dockable_windows["core"] = win_core
@@ -4195,7 +4206,7 @@ def create_docking_runner_params(enable_viewports: bool = True) -> hello_imgui.R
     split_bottom_log.ratio = 0.50
 
     runner_params.docking_params.docking_splits = [split_left, split_bottom, split_bottom_log]
-    runner_params.docking_params.dockable_windows = [win_core, win_user, win_tlp, win_log]
+    runner_params.docking_params.dockable_windows = [win_core, win_user, win_tlp, win_log, *win_plugins]
     runner_params.docking_params.layout_condition = hello_imgui.DockingLayoutCondition.application_start
     runner_params.callbacks.show_menus = _render_studio_menus
     runner_params.callbacks.show_status = _render_status_bar

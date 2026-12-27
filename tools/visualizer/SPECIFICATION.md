@@ -231,6 +231,7 @@ The visualizer MUST provide a dedicated System Event Log dockable window (`Botto
 
 ### `[SPEC-STUDIO-06]` Core-and-Plugin Extensibility SDK
 The visualizer MUST decouple domain instruments from core framework logic using the `AbstractXStudioPlugin` base class, defining standard lifecycle hooks (`on_init`, `on_tlp_packet`, `render_ui`, `render_menu_items`) without requiring direct OpenGL/windowing boilerplate.
+A plugin loaded with `--plugin` gets a dockable window of its own, named after the plugin, in the window the user starts.
 
 ### `[SPEC-STUDIO-07]` Dynamic CTF 1.8 / barectf Schema Decoding
 The visualizer MUST be able to load CTF 1.8 / barectf YAML and JSON schemas (`trace_schema.json`) into typed Python structures with engineering scales and units (`ctf_schema_loader.py`).
