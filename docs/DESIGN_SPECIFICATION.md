@@ -1455,6 +1455,11 @@ said no target implemented anything; that was out of date.
 * **Verified by**: `host-tests` (`sim/test_trace_zero_copy.cpp`), `sanitizer-gate` (misaligned buffers)
 * **Implementation Target**: `include/abstractx/trace/tracer.hpp`, `include/abstractx/trace/sink.hpp`, per-target transports in `targets/*/`
 
+### `[SPEC-TRACE-12]` Stream Numbers of Applications
+* **Requirement**: AbstractX uses the stream numbers 0 to 63 of its trace packets itself. An application that adds packets of its own with `emit_stream_packet()` uses 64 to 255. Readers skip streams they do not know.
+* **Verified by**: `spec-change-review`
+* **Implementation Target**: `include/abstractx/trace/tracer.hpp`
+
 ### `[SPEC-TRACE-11]` A Writer Thread for Trace Files and Network
 * **Requirement**: with `TraceConfig::writer_thread`, no trace packet is written to a file or sent to the network by the thread that calls `step()`. The trace engine fills slots of a static ring (`[SPEC-TRACE-07]`); a second thread writes them out and frees them.
 * **Requirement**: the thread that calls `step()` takes no lock, makes no system call and never waits for this. If all slots are full, the events are counted as discarded.
