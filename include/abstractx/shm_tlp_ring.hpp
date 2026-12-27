@@ -120,7 +120,17 @@ public:
         return false;
     }
 
+    // After get() found nothing: if the writer's numbers are more than a ring away from the last packet taken (it wrote
+    // while this side cleared the memory), go on from `head`. True: done so. [SPEC-SHM-01]
+    bool rejoin() noexcept {
+        const uint32_t head = detail::load(ring_->head);
+        if (head == 0u || head - seq_ <= N) return false;
+        seq_ = head;
+        ++rejoined_;
+        return true;
+    }
     void start_at(uint32_t seq) noexcept { seq_ = seq; }
+    [[nodiscard]] uint32_t rejoined() const noexcept { return rejoined_; }
     [[nodiscard]] uint32_t last() const noexcept { return seq_; }
     [[nodiscard]] uint32_t lost() const noexcept { return lost_; }
 
@@ -137,6 +147,7 @@ private:
     const Ring<N>* ring_{nullptr};
     uint32_t seq_{0};
     uint32_t lost_{0};
+    uint32_t rejoined_{0};
 };
 
 // The memory both sides map. The co-processor owns it: the loader may clear it at every start, so the

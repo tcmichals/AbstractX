@@ -347,9 +347,11 @@ The reactor MUST provide a C++20 coroutine awaitable (`AsyncUioDevice`) for FPGA
   packet can be taken after its number is written and before `head` is. Linux keeps nothing in the memory that must outlive a restart.
 * **Wake-up**: `reactor::AsyncShmLink` waits on a UIO device whose event is the co-processor's message box word. No polling interval.
 * **A7Z**: SRAM A2 at host `0x72000`, message box channel 2, UIO name `mbox-shmem`. RPMsg keeps channel 1 and can run at the same time.
-* **To the co-processor**: `AsyncShmLink::send()` writes `to_remote`, `hal::FlightShm::receive()` reads it. When either side starts again, the packet
-  numbers go on where the ring stands, or at 1 after the memory was cleared. One Linux program at a time: `open()` locks the
-  device and fails with `EBUSY` while another one has it.
+* **To the co-processor**: `AsyncShmLink::send()` writes `to_remote`, `hal::FlightShm::receive()` reads it. The writer keeps no number of its own:
+  each packet gets the number after `head`. So after a restart of either side the numbers go on where the ring stands, at 1 after the memory was
+  cleared, whatever `generation` says (two starts can have the same one). If a packet was written while the memory was being cleared, its
+  number is far from what the reader expects: a reader that finds nothing, and sees `head` more than a ring away from the last packet it
+  took, goes on from `head` (`shm::Reader::rejoin()`). One Linux program at a time: `open()` locks the device and fails with `EBUSY` while another one has it.
   Linux does not wake the co-processor: it has to look by itself.
 * **Not implemented yet**: a wake-up from Linux. `receive()` was not run on a board.
 * **Refines**: `[SPEC-ARCH-01]`, `[SPEC-ARCH-08]`

@@ -235,6 +235,21 @@ int main() {
     shm::Reader<32> fresh{remote.w.to_remote};
     assert(link.send(packet(301)) && fresh.get(got) && got.wire.timestamp_ns == 301);
     assert(!fresh.get(got) && fresh.lost() == 0);
+    // again, and its `generation` is the one it had before (a clock that starts at 0 with the processor)
+    remote.clear();
+    remote.start(13);
+    shm::Reader<32> same{remote.w.to_remote};
+    assert(link.send(packet(302)) && same.get(got) && got.wire.timestamp_ns == 302 && "taken at once, not 32 packets later");
+    // Linux wrote a packet while the memory was cleared: its number is far away. The reader goes on from there.
+    remote.clear();
+    remote.start(15);
+    shm::Reader<32> late{remote.w.to_remote};
+    shm::Writer<32> stale{remote.w.to_remote};
+    stale.start_at(5000u);
+    stale.put(packet(303));
+    assert(!late.get(got) && late.rejoin() && !late.rejoin());
+    assert(link.send(packet(304)) && late.get(got) && got.wire.timestamp_ns == 304 && late.rejoined() == 1);
+    assert(!late.get(got) && !late.rejoin() && "a reader that is up to date does not rejoin");
     std::puts("[+] 7 packets to the co-processor: in order, never waits, goes on after a restart of either side");
     ::close(fds[1]);
     std::puts("test_shm_link: PASS");

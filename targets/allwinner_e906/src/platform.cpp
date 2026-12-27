@@ -213,7 +213,8 @@ void platform_bind_io_rings(MpscTlpRing<>* egress_tx_ring, MpscTlpRing<>* ingres
 }
 
 void platform_profile_start(uint32_t hz) noexcept {
-    ::hal::Timer::set_sample_period(hz ? ::hal::Timer::CLOCK_FREQ_HZ / hz : 0);
+    static_assert(::hal::Timer::CLOCK_FREQ_HZ <= 0xFFFFFFFFu);   // a 32-bit divide: the 64-bit one costs 1.2 KB on cores without it
+    ::hal::Timer::set_sample_period(hz ? static_cast<uint32_t>(::hal::Timer::CLOCK_FREQ_HZ) / hz : 0u);
 }
 
 trace::ITraceTransport* platform_trace_transport() noexcept {

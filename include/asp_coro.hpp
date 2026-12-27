@@ -943,9 +943,16 @@ public:
     // Poll the incoming RX Ring (SPSC or MPSC) for completed TLPs and wake pending coroutines
     size_t poll_completions() noexcept {
         size_t completions_processed = 0;
+        uint8_t woken = 0;   // channels whose consumer was woken in this pass: it can not wait again before the pass ends
 
         Tlp64 tlp{};
-        while (pop_rx(tlp)) {
+        for (;;) {
+            if (has_carry_) {
+                tlp = carry_;
+                has_carry_ = false;
+            } else if (!pop_rx(tlp)) {
+                break;
+            }
             completions_processed++;
 
             // Check if this is an autonomous DMA Stream TLP (e.g. IMU Telemetry)
@@ -953,6 +960,11 @@ public:
                 uint8_t ch = static_cast<uint8_t>(tlp.channel());
                 // @impl [SPEC-ARCH-16] docs/DESIGN_SPECIFICATION.md (9: unmapped data dropped and counted per channel)
                 if (ch < 8 && !stream_awaiters_[ch]) {
+                    if ((woken & (1u << ch)) != 0) {   // [SPEC-ARCH-16] 9: kept for the next pass
+                        carry_ = tlp;
+                        has_carry_ = true;
+                        return completions_processed - 1;
+                    }
                     ++stream_drops_[ch].no_consumer;
                     continue;
                 }
@@ -970,12 +982,14 @@ public:
                             auto coro = stream_awaiters_[ch];
                             stream_awaiters_[ch] = nullptr;
                             (void)abstractx::post(coro);  // [SPEC-ARCH-10]: never resume inline
+                            woken = static_cast<uint8_t>(woken | (1u << ch));
                         }
                     } else {
                         latest_stream_tlp_[ch] = tlp;
                         auto coro = stream_awaiters_[ch];
                         stream_awaiters_[ch] = nullptr;
                         (void)abstractx::post(coro);  // [SPEC-ARCH-10]: never resume inline
+                        woken = static_cast<uint8_t>(woken | (1u << ch));
                     }
                 }
                 continue;
@@ -1233,6 +1247,8 @@ private:
     std::array<size_t, 8> stream_batch_min_{};
     std::array<StreamDrops, 8> stream_drops_{};  // [SPEC-ARCH-16] 9: per channel, by reason
     std::array<size_t, 8> stream_batch_count_{};
+    Tlp64 carry_{};          // [SPEC-ARCH-16] 9: one stream packet whose consumer was woken in the same pass
+    bool has_carry_{false};
 };
 
 /// ============================================================================

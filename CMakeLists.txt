@@ -53,6 +53,7 @@ add_compile_options(
 # 2. Core AbstractX Library with Master Runtime
 add_library(abstractx_core STATIC
     src/runtime.cpp
+    src/default_event_buffers.cpp
     src/wake.cpp
     src/executor.cpp
     src/cancel.cpp

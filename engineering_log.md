@@ -5121,3 +5121,26 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
   for each of 600,000 steps (shown with `taskset -c 0`). No wake was lost: that is reported after 2 s. The threads now give up the core after 100 looks: 9 s on one core (before: over 100 s), 2.5 s on four (before: 26 s).
   With the fence taken out it still fails, 3 of 3 runs. It now stops after 10 s for each ring and says how many rounds it did.
 * `test-bug`: `test_abstractx_runtime` took "slower than 100 ms" for "slept while work was ready". It now counts the sleeps.
+
+## [2026-12-27] - A second stream packet in one pass was dropped; packet numbers after a restart; 2 KB nobody used
+
+### 1. Mistake / Bug Observed
+* **Target / Subsystem**: `include/asp_coro.hpp` (`CoroutineIoEngine::poll_completions`), `targets/linux` `AsyncShmLink::send`, `src/runtime.cpp`, `targets/allwinner_e906/src/platform.cpp`
+* **Symptoms** (all found by a code review of the user of these parts, none seen on a board):
+  1. `product-bug`: two stream packets on one channel in one pass: the consumer of `async_await_stream()` was woken for the first and had not run yet, so the second counted as `no_consumer` and was dropped. A program pass longer than the sample period loses a sample.
+  2. `product-bug`: `send()` kept its own packet number and took a new one from the ring only when `generation` changed. A co-processor that starts again with the same generation (a clock that starts at 0) left it stale: the first 32 packets were not taken.
+  3. `process-gap`: the weak default of `platform_event_buffers()` and its 2 KB array were in `runtime.cpp`, so the array stayed in every program, also where the target has its own. A 64-bit division by a constant that fits 32 bits pulled in `__udivdi3` (1.2 KB) on cores without a divider for it.
+
+### 2. Root Cause & Lesson Learned
+* 1: requirement 9 of [SPEC-ARCH-16] says "nothing is buffered" and the test only had one packet per pass. A consumer that takes one packet at a time can not be registered again before the pass ends.
+* 2: two sources for one number. The ring already holds it (`head`).
+* 3: a weak default with storage belongs in a file of its own: the linker drops an archive member, not a part of one.
+
+### 3. Specification Update (SSOT Defense)
+* `docs/DESIGN_SPECIFICATION.md` [SPEC-ARCH-16] 9: a stream packet found in the pass in which its consumer was woken is kept (one packet) for the next pass.
+* `targets/linux/SPECIFICATION.md` [SPEC-SHM-01]: the writer takes each number from `head`; a reader far from `head` goes on from it (`shm::Reader::rejoin()`).
+
+### 4. Implementation & Regression Test
+* `sim/test_stream_accounting.cpp` case 3 and `sim/test_shm_link.cpp` case 7 (same generation; a packet written while the memory was cleared): both fail on the code before, checked by compiling the tests against the old headers.
+* `src/default_event_buffers.cpp`. Measured on a program for the E902: 125,257 to 122,359 bytes together with that program's own changes.
+* **Not checked**: no board. `rejoin()` was not run on a co-processor.

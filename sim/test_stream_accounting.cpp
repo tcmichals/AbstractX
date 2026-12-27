@@ -8,6 +8,8 @@
  *    receiver could not see a gap)
  * 2. a receiving CoroutineIoEngine drops stream packets for a channel nobody waits on and counts
  *    them per channel (before: ignored silently); a waiting consumer still gets its packet
+ * 3. two packets found in one pass: a consumer that takes one at a time gets both, the second in the next pass
+ *    (before 2026-12-27: the second was dropped, because the consumer had not run yet)
  */
 #undef NDEBUG
 #include "abstractx/hal/io_engine.hpp"
@@ -36,6 +38,14 @@ MpscTlpRing<> g_egress, g_ingress;
 SpscTlpRing<> g_tx, g_rx;
 CoroutineIoEngine g_eng{g_tx, g_rx};
 int g_got = 0;
+uint16_t g_last = 0;
+Task<void> take_stream(int count) {      // as a driver does: one packet, then wait again
+    for (int i = 0; i < count; ++i) {
+        const Tlp64 t = co_await g_eng.async_await_stream(Channel::Telemetry);
+        g_last = t.wire.sequence;
+        ++g_got;
+    }
+}
 Task<void> wait_stream() {
     (void)co_await g_eng.async_await_stream(Channel::Telemetry);
     ++g_got;
@@ -90,6 +100,27 @@ int main() {
         while (Dispatcher::has_pending_resumes()) Dispatcher::process();
         assert(g_got == 1 && g_eng.stream_drops(static_cast<uint8_t>(Channel::Telemetry)).no_consumer == 3);
         std::puts("[+] 2 a waiting consumer gets its packet; the count is unchanged");
+    }
+    {   // 3
+        const auto ch = static_cast<uint8_t>(Channel::Telemetry);
+        const uint32_t before = g_eng.stream_drops(ch).no_consumer;
+        g_got = 0;
+        auto w = take_stream(5);
+        w.resume();
+        const auto pass = [] { g_eng.poll_completions(); while (Dispatcher::has_pending_resumes()) Dispatcher::process(); };
+        assert(g_rx.push(stream_packet(10)) && g_rx.push(stream_packet(11)));
+        pass();
+        assert(g_got == 1 && g_last == 10 && g_eng.stream_drops(ch).no_consumer == before);
+        pass();
+        assert(g_got == 2 && g_last == 11 && "the second packet of one pass is delivered in the next");
+        for (uint16_t i = 12; i < 15; ++i) assert(g_rx.push(stream_packet(i)));   // three at once
+        pass(); pass(); pass();
+        assert(g_got == 5 && g_last == 14 && g_eng.stream_drops(ch).no_consumer == before);
+        assert(w.done());
+        assert(g_rx.push(stream_packet(15)) && g_rx.push(stream_packet(16)));     // nobody waits any more
+        pass(); pass();
+        assert(g_eng.stream_drops(ch).no_consumer == before + 2 && "without a consumer it is still dropped and counted");
+        std::puts("[+] 3 two packets in one pass: both delivered, one pass apart; none kept for a consumer that is gone");
     }
     std::puts("[SUCCESS] stream sequence numbers and per-channel drops [SPEC-ARCH-16]");
     return 0;

@@ -180,12 +180,8 @@ void events_service(uint64_t now_us, bool at_once = false) noexcept {
 
 } // anonymous namespace
 
-// Weak defaults ([SPEC-TRACE-10]): a small timeline ring, no profiler sampler.
-// @impl [SPEC-TRACE-09] [SPEC-TRACE-10] docs/DESIGN_SPECIFICATION.md
-__attribute__((weak)) void hal::platform_event_buffers(hal::EventBuffers& out) noexcept {
-    static events::TimelineEvent spans[128];
-    out = hal::EventBuffers{nullptr, 0, spans, 128};
-}
+// Weak defaults. The one with a buffer, platform_event_buffers(), is in default_event_buffers.cpp: here its 2 KB stayed in
+// every program, also in one whose target has its own.
 __attribute__((weak)) void hal::platform_profile_start(uint32_t /*hz*/) noexcept {}
 // @impl [SPEC-E906-IPC-05] targets/allwinner_e906/SPECIFICATION.md
 __attribute__((weak)) bool hal::platform_trace_listening() noexcept { return true; }

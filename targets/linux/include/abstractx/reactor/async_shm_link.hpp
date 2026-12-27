@@ -71,7 +71,6 @@ public:
         fd_ = fd;
         window_ = &window;
         reader_ = shm::Reader<64>{window.to_host};
-        tx_generation_ = 0u;
         if (running()) {
             generation_ = shm::detail::load(window.generation);
             head_ = shm::detail::load(window.to_host.head);
@@ -106,18 +105,13 @@ public:
     }
 
     // To the co-processor; never waits. False: it is not running. A slow reader there loses the oldest packets.
-    // One program at a time may send. After a restart of either side the numbers go on where the ring stands.
+    // One program at a time may send ([SPEC-SHM-01]). The number comes from the ring each time: after a restart of either side
+    // it goes on where the ring stands, also when the co-processor's memory was cleared and `generation` is the same as before.
     bool send(const Tlp64& tlp) noexcept {
         if (!running()) return false;
         shm::Writer<32> writer{window_->to_remote};
-        const uint32_t generation = shm::detail::load(window_->generation);
-        if (generation != tx_generation_) {
-            tx_generation_ = generation;                       // never 0
-            tx_seq_ = shm::detail::load(window_->to_remote.head);
-        }
-        writer.start_at(tx_seq_);
+        writer.start_at(shm::detail::load(window_->to_remote.head));
         writer.put(tlp);
-        tx_seq_ = shm::detail::after(tx_seq_);
         return true;
     }
 
@@ -178,8 +172,6 @@ private:
     uint32_t generation_{0};
     uint32_t head_{0};   // `head` at the last look
     uint32_t restarts_{0};
-    uint32_t tx_generation_{0};
-    uint32_t tx_seq_{0};
 };
 
 } // namespace abstractx::reactor

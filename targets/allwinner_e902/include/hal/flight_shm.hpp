@@ -38,7 +38,11 @@ public:
     }
 
     // The next packet from Linux; false: there is none. Linux does not wake this core: call it regularly.
-    [[nodiscard]] bool receive(abstractx::Tlp64& tlp) noexcept { return reader_.get(tlp); }
+    [[nodiscard]] bool receive(abstractx::Tlp64& tlp) noexcept {
+        if (reader_.get(tlp)) return true;
+        (void)reader_.rejoin();                 // Linux wrote while init() cleared the memory: the next packet is taken
+        return false;
+    }
     [[nodiscard]] uint32_t lost() const noexcept { return reader_.lost(); }
 
 private:
