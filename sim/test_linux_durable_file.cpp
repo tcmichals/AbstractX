@@ -6,6 +6,8 @@
  * replace_file(): the new content is there, nothing else is left, and each failure names its step and leaves the old file.
  */
 #undef NDEBUG
+#include "abstractx/durable_file.hpp"   // first: it must compile with nothing before it
+
 #include <cassert>
 #include <csignal>
 #include <cstdio>
@@ -13,8 +15,6 @@
 #include <string>
 #include <sys/resource.h>
 #include <sys/stat.h>
-
-#include "abstractx/durable_file.hpp"
 
 using abstractx::target::linux_fs::replace_file;
 

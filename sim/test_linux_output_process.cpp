@@ -9,6 +9,8 @@
  * has not printed yet.
  */
 #undef NDEBUG
+#include "abstractx/output_process.hpp"   // first: it must compile with nothing before it
+
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -16,8 +18,6 @@
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#include "abstractx/output_process.hpp"
 
 using abstractx::target::linux_out::divert_output;
 

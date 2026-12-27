@@ -7,13 +7,13 @@
  * Priority and locked memory need rights a test run may not have: then the errors must say so.
  */
 #undef NDEBUG
+#include "realtime.hpp"   // first: it must compile with nothing before it
+
 #include <cassert>
 #include <cstdio>
 #include <cstring>
 #include <sys/resource.h>
 #include <thread>
-
-#include "realtime.hpp"
 
 using namespace abstractx::target::linux_rt;
 

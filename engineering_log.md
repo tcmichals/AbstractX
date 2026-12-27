@@ -5162,4 +5162,5 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 
 ### 4. Implementation & Regression Test
 * `sim/test_linux_durable_file.cpp` (replaced, a name without a folder, four failures that name their step and leave the old file), `sim/test_linux_output_process.cpp` (8 MB with nobody reading, order of stdout and stderr, a reader that goes away, started again with the same helper), `sim/test_linux_realtime.cpp` cases 4 to 6.
+* **Same day, after the push** (`product-bug`, missed by the gate): `output_process.hpp` did not compile in the program that uses it: `#include <initializer_list>` was missing. The test included `<chrono>` and `<string>` first, which bring it along. Which check should have caught it: the header's own test. The three new tests now include the header under test first, before anything else; with the header as pushed, the test does not compile (2 errors).
 * **Not checked**: no board. `replace_file()` against a power cut (only its steps and its errors). Text lost in a full pipe is not counted.
