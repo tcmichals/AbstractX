@@ -5143,4 +5143,5 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 ### 4. Implementation & Regression Test
 * `sim/test_stream_accounting.cpp` case 3 and `sim/test_shm_link.cpp` case 7 (same generation; a packet written while the memory was cleared): both fail on the code before, checked by compiling the tests against the old headers.
 * `src/default_event_buffers.cpp`. Measured on a program for the E902: 125,257 to 122,359 bytes together with that program's own changes.
+* **Second look, same day** (`product-bug` in the fix): `rejoin()` compared unsigned. A reader that took a packet after its number was written and before `head` was is one ahead of `head`; the difference wrapped, the reader stepped back and delivered the same packet again (15 to 169 times in 1 to 3 million with two threads on a PC). Compared signed now; `test_shm_link` case 7 has this state and fails with the unsigned compare. And nothing told a main loop that the engine kept a stream packet: `has_carry()`.
 * **Not checked**: no board. `rejoin()` was not run on a co-processor.

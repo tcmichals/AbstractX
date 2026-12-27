@@ -351,7 +351,8 @@ The reactor MUST provide a C++20 coroutine awaitable (`AsyncUioDevice`) for FPGA
   each packet gets the number after `head`. So after a restart of either side the numbers go on where the ring stands, at 1 after the memory was
   cleared, whatever `generation` says (two starts can have the same one). If a packet was written while the memory was being cleared, its
   number is far from what the reader expects: a reader that finds nothing, and sees `head` more than a ring away from the last packet it
-  took, goes on from `head` (`shm::Reader::rejoin()`). One Linux program at a time: `open()` locks the device and fails with `EBUSY` while another one has it.
+  took, goes on from `head` (`shm::Reader::rejoin()`). A reader that is ahead of `head` (it took a packet before `head` was written) stays where it is.
+  Not covered: `head` 32 or less after a clear, which needs two starts of the co-processor within 32 packets. One Linux program at a time: `open()` locks the device and fails with `EBUSY` while another one has it.
   Linux does not wake the co-processor: it has to look by itself.
 * **Not implemented yet**: a wake-up from Linux. `receive()` was not run on a board.
 * **Refines**: `[SPEC-ARCH-01]`, `[SPEC-ARCH-08]`

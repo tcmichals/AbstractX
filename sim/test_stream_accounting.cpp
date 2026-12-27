@@ -111,8 +111,10 @@ int main() {
         assert(g_rx.push(stream_packet(10)) && g_rx.push(stream_packet(11)));
         pass();
         assert(g_got == 1 && g_last == 10 && g_eng.stream_drops(ch).no_consumer == before);
+        assert(g_eng.has_carry() && "a main loop is told not to sleep");
         pass();
         assert(g_got == 2 && g_last == 11 && "the second packet of one pass is delivered in the next");
+        assert(!g_eng.has_carry());
         for (uint16_t i = 12; i < 15; ++i) assert(g_rx.push(stream_packet(i)));   // three at once
         pass(); pass(); pass();
         assert(g_got == 5 && g_last == 14 && g_eng.stream_drops(ch).no_consumer == before);

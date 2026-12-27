@@ -250,6 +250,15 @@ int main() {
     assert(!late.get(got) && late.rejoin() && !late.rejoin());
     assert(link.send(packet(304)) && late.get(got) && got.wire.timestamp_ns == 304 && late.rejoined() == 1);
     assert(!late.get(got) && !late.rejoin() && "a reader that is up to date does not rejoin");
+    {   // the packet is taken after its number is written and before head is: the reader is one ahead, and must not step back
+        const uint32_t head = shm::detail::load(remote.w.to_remote.head);
+        assert(link.send(packet(305)));
+        shm::detail::store(remote.w.to_remote.head, head);           // as if the writer had stopped between its two stores
+        assert(late.get(got) && got.wire.timestamp_ns == 305);
+        assert(!late.rejoin() && !late.get(got) && "the same packet is not delivered again");
+        shm::detail::store(remote.w.to_remote.head, shm::detail::after(head));
+        assert(!late.get(got) && !late.rejoin());
+    }
     std::puts("[+] 7 packets to the co-processor: in order, never waits, goes on after a restart of either side");
     ::close(fds[1]);
     std::puts("test_shm_link: PASS");

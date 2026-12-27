@@ -333,7 +333,7 @@ completions are Zephyr RTIO / Linux io_uring; DMA streams are serial DMA (V4L2 /
   first drop on a channel is traced once. The API that maps a consumer says this in its documentation.
   One exception, so that a consumer that takes one packet at a time loses none when two arrive together: a stream packet found in the same
   pass in which its channel's consumer was woken is kept (one packet for the engine) and delivered in the next pass, if the consumer waits
-  again by then; otherwise it is dropped and counted as before. Found 2026-12-27 by a code review: a pass longer than the sample period lost
+  again by then; otherwise it is dropped and counted as before. `has_carry()` says that a packet is kept: a main loop does not sleep then. Found 2026-12-27 by a code review: a pass longer than the sample period lost
   the newer of two samples.
   Implemented (2026-11-04) in `CoroutineIoEngine`: `stream_drops(channel)` = `{no_consumer, batch_full}`;
   not yet in the runtime status report or Studio, and the first-drop trace is not yet emitted.

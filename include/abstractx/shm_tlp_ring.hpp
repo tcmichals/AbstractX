@@ -124,7 +124,8 @@ public:
     // while this side cleared the memory), go on from `head`. True: done so. [SPEC-SHM-01]
     bool rejoin() noexcept {
         const uint32_t head = detail::load(ring_->head);
-        if (head == 0u || head - seq_ <= N) return false;
+        // Signed: a packet can be taken after its number is written and before head is, so head may be one behind.
+        if (head == 0u || static_cast<int32_t>(head - seq_) <= static_cast<int32_t>(N)) return false;
         seq_ = head;
         ++rejoined_;
         return true;

@@ -933,6 +933,9 @@ public:
         return channel < 8 ? stream_drops_[channel] : StreamDrops{};
     }
 
+    // [SPEC-ARCH-16] 9: a stream packet is kept for the next pass. A main loop must not sleep while this is true.
+    bool has_carry() const noexcept { return has_carry_; }
+
     // Register an awaiter for autonomous telemetry stream (Channel 2 IMU stream)
     void register_stream_awaiter(uint8_t channel, std::coroutine_handle<> coro) noexcept {
         if (channel < 8) {
