@@ -310,7 +310,7 @@ bool trace_finish(uint32_t timeout_ms) noexcept {
         emit_status(now_us);
     }
     trace::g_tracer.flush(now_us);
-    return hal::platform_trace_writer_drain(timeout_ms);
+    return hal::platform_trace_writer_drain(timeout_ms) && !g_active_sink->failed();
 }
 
 // @impl [SPEC-TRACE-08] docs/DESIGN_SPECIFICATION.md

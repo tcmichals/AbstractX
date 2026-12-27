@@ -124,10 +124,32 @@ void whole_file() {
     (void)std::remove(path.c_str());
     std::printf("file: %zu packets, %zu bytes\n", packets, bytes);
 }
+
+// Storage that refuses everything (/dev/full), and a file that can not be opened: trace_finish() says so, step() goes on.
+void storage_refuses() {
+    for (const char* where : {"/dev/full", "/nowhere/trace.ctf"}) {
+        trace::FileTraceSink sink;
+        assert(sink.open(where) == (where[1] == 'd') && !sink.failed() == (where[1] == 'd'));
+        const std::vector<uint8_t> data(100'000);
+        sink.write(data.data(), data.size());
+        sink.flush();
+        assert(sink.failed());
+        Config c{};
+        c.trace.sink_type = TraceSinkType::File;
+        c.trace.sink_target = where;
+        c.trace.writer_thread = true;
+        c.trace.status_period_ms = 1;
+        assert(init(c));
+        for (int i = 0; i < 100; ++i) (void)step();
+        assert(!trace_finish(2'000));
+    }
+    std::puts("storage that refuses: reported");
+}
 }  // namespace
 
 int main() {
     storage_stops();
     whole_file();
+    storage_refuses();
     return 0;
 }

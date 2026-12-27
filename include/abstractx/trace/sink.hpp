@@ -10,6 +10,8 @@
 #ifndef ABSTRACTX_TRACE_SINK_HPP
 #define ABSTRACTX_TRACE_SINK_HPP
 
+#include <atomic>
+#include <cerrno>
 #include <cstdint>
 #include <cstddef>
 #include <cstdio>
@@ -33,6 +35,7 @@ public:
     virtual void flush() = 0;
     virtual void close() = 0;
     virtual bool is_open() const noexcept = 0;
+    virtual bool failed() const noexcept { return false; }   // data was refused; any thread may ask
 };
 
 // Null Sink (No-op)
@@ -59,18 +62,20 @@ public:
         close();
         const char* path = (target && target[0] != '\0') ? target : "trace.ctf";
         file_ = std::fopen(path, "wb");
+        failed_.store(false, std::memory_order_relaxed);
+        if (file_ == nullptr) fail("can not be opened");
         return (file_ != nullptr);
     }
 
     void write(const uint8_t* data, size_t len) override {
         if (file_ && data && len > 0) {
-            std::fwrite(data, 1, len, file_);
+            if (std::fwrite(data, 1, len, file_) != len) fail("refuses data");
         }
     }
 
     void flush() override {
         if (file_) {
-            std::fflush(file_);
+            if (std::fflush(file_) != 0) fail("refuses data");
         }
     }
 
@@ -83,9 +88,15 @@ public:
     }
 
     bool is_open() const noexcept override { return file_ != nullptr; }
+    bool failed() const noexcept override { return failed_.load(std::memory_order_relaxed); }
 
 private:
+    // @impl [SPEC-TRACE-11] docs/DESIGN_SPECIFICATION.md
+    void fail(const char* what) {
+        if (!failed_.exchange(true, std::memory_order_relaxed)) std::fprintf(stderr, "trace: the file %s: %s\n", what, std::strerror(errno));
+    }
     std::FILE* file_{nullptr};
+    std::atomic<bool> failed_{false};   // shared: the writer thread sets it, trace_finish() reads it
 #else
     bool open(const char* /*target*/) override { return false; }
     void write(const uint8_t* /*data*/, size_t /*len*/) override {}

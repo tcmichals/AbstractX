@@ -1467,7 +1467,8 @@ said no target implemented anything; that was out of date.
 * **Requirement**: `trace_finish(timeout_ms)` hands over all waiting samples, spans, a last status report (if they are on) and the started packet, and waits until all is written. The host calls it before it ends; without it, what is still in the ring is lost.
 * **Requirement**: a target without threads refuses: `init()` returns false. It never falls back to writing in the calling thread.
 * **Why**: storage can stop for a second. A program with a deadline can not wait for that.
-* **Limit**: a full disk is not reported.
+* **Requirement**: a file that can not be opened, or storage that refuses data (a full disk), is said once on stderr, and `trace_finish()` returns false.
+* **Limit**: what the storage refused is not counted.
 * **Verified by**: `host-tests` (`sim/test_trace_writer.cpp`), `sanitizer-gate`, `thread-sanitizer`
 * **Implementation Target**: `include/abstractx/trace/frame_ring.hpp`, `include/abstractx/abstractx.hpp`, `targets/linux/src/trace_writer.hpp`
 

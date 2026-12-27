@@ -10,7 +10,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cerrno>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -29,7 +31,7 @@ public:
     AsyncShmLink(const AsyncShmLink&) = delete;
     AsyncShmLink& operator=(const AsyncShmLink&) = delete;
 
-    // The UIO device with this name in /sys/class/uio
+    // The UIO device with this name in /sys/class/uio. False with errno EBUSY: another program has it.
     bool open(const char* name = "mbox-shmem") noexcept {
         if (fd_ >= 0) return true;
         for (int i = 0; i < kMaxDevices; ++i) {
@@ -46,6 +48,12 @@ public:
             (void)std::snprintf(path.data(), path.size(), "/dev/uio%d", i);
             const int fd = ::open(path.data(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
             if (fd < 0) return false;
+            // One program at a time: two would both send ([SPEC-SHM-01]). The lock goes with the process.
+            if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+                ::close(fd);
+                errno = EBUSY;
+                return false;
+            }
             void* const map = ::mmap(nullptr, kMapBytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
             if (map == MAP_FAILED) {
                 ::close(fd);
@@ -63,6 +71,7 @@ public:
         fd_ = fd;
         window_ = &window;
         reader_ = shm::Reader<64>{window.to_host};
+        tx_generation_ = 0u;
         if (running()) {
             generation_ = shm::detail::load(window.generation);
             head_ = shm::detail::load(window.to_host.head);
@@ -94,6 +103,22 @@ public:
         }
         head_ = head;
         return reader_.get(tlp);
+    }
+
+    // To the co-processor; never waits. False: it is not running. A slow reader there loses the oldest packets.
+    // One program at a time may send. After a restart of either side the numbers go on where the ring stands.
+    bool send(const Tlp64& tlp) noexcept {
+        if (!running()) return false;
+        shm::Writer<32> writer{window_->to_remote};
+        const uint32_t generation = shm::detail::load(window_->generation);
+        if (generation != tx_generation_) {
+            tx_generation_ = generation;                       // never 0
+            tx_seq_ = shm::detail::load(window_->to_remote.head);
+        }
+        writer.start_at(tx_seq_);
+        writer.put(tlp);
+        tx_seq_ = shm::detail::after(tx_seq_);
+        return true;
     }
 
     // The co-processor has set the memory up. False while it is stopped only once its memory was cleared.
@@ -153,6 +178,8 @@ private:
     uint32_t generation_{0};
     uint32_t head_{0};   // `head` at the last look
     uint32_t restarts_{0};
+    uint32_t tx_generation_{0};
+    uint32_t tx_seq_{0};
 };
 
 } // namespace abstractx::reactor

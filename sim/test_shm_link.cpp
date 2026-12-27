@@ -12,6 +12,7 @@
  *  4. set up again without a new generation, with a lower count: followed too
  *  5. a word written over again and again while it is read: never a mixed packet
  *  6. a packet taken between the co-processor's two writes (its number, then `head`) is not a restart
+ *  7. packets to the co-processor: in order, the writer never waits, and goes on after a restart of either side
  */
 #undef NDEBUG
 #include <atomic>
@@ -210,6 +211,31 @@ int main() {
     run_to(kPackets + 15);
     assert(link.restarts() == 2 && link.lost() == 0);
     std::puts("[+] 3, 4 a restarted co-processor is followed from its first packet");
+    // 7
+    remote.clear();
+    assert(!link.send(packet(1)));                               // nobody there
+    remote.start(11);
+    shm::Reader<32> taken{remote.w.to_remote};
+    Tlp64 got{};
+    uint32_t next = 1;
+    for (; next <= 100; ++next) assert(link.send(packet(next)) && taken.get(got) && intact(got) && got.wire.timestamp_ns == next);
+    {   // Linux's program starts again while the co-processor runs
+        const int other_fd = ::open("/dev/null", O_RDWR);
+        reactor::AsyncShmLink again{g_reactor};
+        again.attach(other_fd, remote.w);
+        for (; next <= 200; ++next) assert(again.send(packet(next)) && taken.get(got) && intact(got) && got.wire.timestamp_ns == next);
+        for (; next <= 300; ++next) assert(again.send(packet(next)));   // nobody takes them: the writer does not wait
+    }
+    assert(taken.get(got) && intact(got) && got.wire.timestamp_ns > 280 && taken.lost() > 80);
+    while (taken.get(got)) {}
+    assert(got.wire.timestamp_ns == 300);
+    // the co-processor starts again while Linux's program runs
+    remote.clear();
+    remote.start(13);
+    shm::Reader<32> fresh{remote.w.to_remote};
+    assert(link.send(packet(301)) && fresh.get(got) && got.wire.timestamp_ns == 301);
+    assert(!fresh.get(got) && fresh.lost() == 0);
+    std::puts("[+] 7 packets to the co-processor: in order, never waits, goes on after a restart of either side");
     ::close(fds[1]);
     std::puts("test_shm_link: PASS");
     return 0;

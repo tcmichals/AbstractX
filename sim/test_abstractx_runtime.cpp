@@ -14,6 +14,7 @@
  */
 
 #include "abstractx/abstractx.hpp"
+#include <sys/resource.h>
 #include <iostream>
 #include <cassert>
 #include <vector>
@@ -106,16 +107,16 @@ int main() {
     assert(g_step_counter == 23 && "Step counter mismatch (expected 3 + 20)");
     std::cout << "[+] abstractx::run() and cooperative coroutine scheduling verified!\n";
 
-    // 4b. run() must not sleep while coroutines are runnable. Each idle wait on
-    // the Linux target is 100 us, so 2000 yields would take >= 200 ms if run()
-    // idled every iteration as it used to.
+    // 4b. run() must not sleep while coroutines are runnable. Counted in sleeps, not in time: on a busy PC the
+    // time says how much of the CPU this test got. If run() idled on every iteration, each yield would be a sleep.
     {
-        const auto t0 = std::chrono::steady_clock::now();
+        rusage before{}, after{};
+        assert(getrusage(RUSAGE_THREAD, &before) == 0);
         abstractx::run(yield_heavy_task());
-        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - t0).count();
-        std::cout << "    run() with " << kYieldIterations << " yields took " << ms << " ms\n";
-        assert(ms < 100 && "run() idled while coroutines were ready");
+        assert(getrusage(RUSAGE_THREAD, &after) == 0);
+        const long sleeps = after.ru_nvcsw - before.ru_nvcsw;
+        std::cout << "    run() with " << kYieldIterations << " yields slept " << sleeps << " times\n";
+        assert(sleeps < kYieldIterations / 10 && "run() idled while coroutines were ready");
     }
     std::cout << "[+] run() does not idle with ready work verified\n";
 

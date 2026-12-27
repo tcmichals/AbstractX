@@ -5111,3 +5111,13 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * `test-gap`: the GUI tests are skipped where `imgui_bundle` is missing, so the gate on this PC never ran them.
 * With `xvfb-run`'s default screen `test_studio_gui_clicks` fails, before this change too: buttons lie outside the screen.
   It passes with `xvfb-run -s "-screen 0 2600x1500x24"` (2 minutes with software drawing).
+
+## [2026-12-27] - Packets from Linux to the co-processor; storage that refuses; a test that needed two free cores
+
+* The lane from Linux to the co-processor was laid out but unused: now `AsyncShmLink::send()` and `FlightShm::receive()` ([SPEC-SHM-01]).
+  `open()` locks the device, so that two programs can not both send. Not run on a board.
+* `product-bug`: a trace file that could not be opened, or a full disk, was not reported. Found by a review of a program that uses it ([SPEC-TRACE-11]).
+* `test-bug`: `test_wake_handshake` timed out twice on a busy PC. Its two threads spin for each other; on one shared core it needs a time slice
+  for each of 600,000 steps (shown with `taskset -c 0`). No wake was lost: that is reported after 2 s. The threads now give up the core after 100 looks: 9 s on one core (before: over 100 s), 2.5 s on four (before: 26 s).
+  With the fence taken out it still fails, 3 of 3 runs. It now stops after 10 s for each ring and says how many rounds it did.
+* `test-bug`: `test_abstractx_runtime` took "slower than 100 ms" for "slept while work was ready". It now counts the sleeps.

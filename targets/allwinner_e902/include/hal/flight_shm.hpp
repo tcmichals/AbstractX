@@ -23,6 +23,7 @@ public:
         auto* const words = reinterpret_cast<uint32_t*>(E902_FLIGHT_SHM_BASE);
         for (size_t i = 0; i < sizeof(w) / sizeof(uint32_t); ++i) d::store(words[i], 0u);
         writer_.reset();
+        reader_.start_at(0u);
         d::store(w.generation, generation | 1u);
         d::barrier();
         d::store(w.magic, abstractx::shm::Window::kMagic);
@@ -36,11 +37,16 @@ public:
         (void)MsgBox::send(MsgBox::Channel::Channel2, 1u);
     }
 
+    // The next packet from Linux; false: there is none. Linux does not wake this core: call it regularly.
+    [[nodiscard]] bool receive(abstractx::Tlp64& tlp) noexcept { return reader_.get(tlp); }
+    [[nodiscard]] uint32_t lost() const noexcept { return reader_.lost(); }
+
 private:
     static abstractx::shm::Window& window() noexcept {
         return *reinterpret_cast<abstractx::shm::Window*>(E902_FLIGHT_SHM_BASE);
     }
     abstractx::shm::Writer<64> writer_{window().to_host};
+    abstractx::shm::Reader<32> reader_{window().to_remote};
 };
 
 } // namespace hal

@@ -74,6 +74,8 @@ public:
     }
 
     void reset() noexcept { seq_ = 0u; }
+    // Goes on behind packet number `seq`: a writer that starts again while its reader runs must not begin at 1.
+    void start_at(uint32_t seq) noexcept { seq_ = seq; }
 
 private:
     Ring<N>& ring_;
