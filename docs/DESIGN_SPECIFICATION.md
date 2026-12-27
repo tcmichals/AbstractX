@@ -1398,6 +1398,8 @@ said no target implemented anything; that was out of date.
 * **Requirement (packet header, 2026-10-31)**: `CtfPacketHeader` is 40 bytes with natural (8-byte)
   alignment on every target; decoders use `<IB3xIIQQII>`. The header MUST NOT carry an `alignas`
   smaller than its natural alignment (ill-formed C++: GCC ignored `alignas(4)`, clang rejects it).
+* **Requirement (packet size, 2026-12-26)**: `packet_size_bits` is the number of bits handed to the transport, equal to
+  `content_size_bits`: no padding is sent. A reader that steps through a trace file by `packet_size_bits` finds every packet.
 * **Verified by**: `host-tests` (`sim/test_abstractx_runtime.cpp`), `sanitizer-gate`
 * **Implementation Target**: `include/abstractx/trace/tracer.hpp`, `trace/barectf_config.yaml`
 
@@ -1462,7 +1464,9 @@ said no target implemented anything; that was out of date.
   `other` slot. `abstractx::spawn(task, name)` names the root frame; a frame with no name is shown by
   address. Accounting runs only in the coroutine domain (no locks, no allocation).
 * **Requirement (CPU)**: the platform reports idle time measured around its sleep instruction, minus
-  interrupt time taken during the sleep (`stats::add_idle_cycles`). Busy % = 1 - idle / elapsed.
+  interrupt time taken during the sleep (`stats::idle_begin()`, `stats::idle_end()`). Busy % = 1 - idle / elapsed.
+* **Requirement (Linux, 2026-12-26)**: `platform_init()` sets the cycle clock to `CLOCK_MONOTONIC` in 10 ns steps (100 MHz; the
+  32-bit counters wrap after 42 s). The POSIX host and `platform_idle_wait()` report their sleep as idle.
 * **Requirement (drivers)**: the platform reports, per interrupt source, a short name, the
   interrupt count, the cycles spent in its handler and an error count (drops, timeouts) that the
   owning driver registers (`platform_runtime_stats()`); up to `stats::kMaxDrivers` (6).
@@ -1484,8 +1488,8 @@ said no target implemented anything; that was out of date.
   RTOS (FreeRTOS fills the task records from its task-state snapshot, uxTaskGetSystemState), so Studio shows both alike.
 * **Rationale**: on 2026-10-21 Studio's CPU, coroutine and timeline tabs had only ever shown
   generated numbers; the live board sent no status at all, and nothing measured idle time.
-* **Verified by**: `host-tests` (`sim/test_runtime_stats.cpp`, `tests/test_runtime_stats_decode.py`), `sanitizer-gate`, `e906-board-selftest` (`tests/board/test_e906_trace.py`)
-* **Implementation Target**: `include/abstractx/trace/runtime_stats.hpp`, `include/abstractx/domain_dispatcher.hpp`, `include/abstractx/trace/tracer.hpp`, `src/runtime.cpp`, `tools/visualizer/runtime_stats.py`
+* **Verified by**: `host-tests` (`sim/test_runtime_stats.cpp`, `sim/test_linux_profile.cpp`, `tests/test_runtime_stats_decode.py`), `sanitizer-gate`, `e906-board-selftest` (`tests/board/test_e906_trace.py`)
+* **Implementation Target**: `include/abstractx/trace/runtime_stats.hpp`, `include/abstractx/domain_dispatcher.hpp`, `include/abstractx/trace/tracer.hpp`, `src/runtime.cpp`, `targets/linux/src/hal_platform.cpp`, `hosts/posix/src/posix_host.cpp`, `tools/visualizer/runtime_stats.py`
 
 ### `[SPEC-TRACE-09]` Live Profiler: Sampled Program Counter per Coroutine
 * **Goal**: show, per source line and per function, where the target spends CPU time while it runs,

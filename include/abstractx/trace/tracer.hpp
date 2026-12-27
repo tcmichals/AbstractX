@@ -555,6 +555,7 @@ private:
         }
         auto* hdr = reinterpret_cast<CtfPacketHeaderWire*>(buf_.data());
         hdr->content_size_bits = static_cast<uint32_t>(offset_ * 8);
+        hdr->packet_size_bits  = hdr->content_size_bits;  // only these bytes are sent ([SPEC-TRACE-01])
         hdr->timestamp_end_us  = now_us;
         hdr->events_discarded  = discarded_count_;
         std::span<uint8_t> buf = buf_;

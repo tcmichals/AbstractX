@@ -6,6 +6,8 @@
  */
 
 #include "abstractx/hal/platform.hpp"
+#include "abstractx/trace/runtime_stats.hpp"
+#include <ctime>
 #include <thread>
 #include <chrono>
 
@@ -21,6 +23,12 @@ static int g_udp_sock = -1;
 static struct sockaddr_in g_dest_addr{};
 
 void platform_init() noexcept {
+    // @impl [SPEC-TRACE-08] docs/DESIGN_SPECIFICATION.md (Linux: 10 ns steps, so 32-bit counters wrap after 42 s)
+    stats::set_cycle_clock(+[]() noexcept -> uint64_t {
+        timespec ts{};
+        ::clock_gettime(CLOCK_MONOTONIC, &ts);
+        return static_cast<uint64_t>(ts.tv_sec) * 100'000'000u + static_cast<uint64_t>(ts.tv_nsec) / 10u;
+    }, 100'000'000u);
     g_udp_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (g_udp_sock >= 0) {
         int broadcast = 1;
@@ -40,7 +48,9 @@ void platform_launch_processing_domain(void (*entry)()) noexcept {
 }
 
 void platform_idle_wait() noexcept {
+    stats::idle_begin();
     std::this_thread::sleep_for(std::chrono::microseconds(100));
+    stats::idle_end();
 }
 
 void platform_poll_network() noexcept {

@@ -84,6 +84,7 @@ void test_packet_written_in_place() {
     const CtfPacketHeader h = read_header(t.committed_ptr[0]);
     assert(h.magic == CTF_MAGIC);
     assert(h.content_size_bits == t.committed_len[0] * 8);
+    assert(h.packet_size_bits == h.content_size_bits);   // [SPEC-TRACE-01] no padding is sent
     assert(h.timestamp_begin_us == 1000 && h.timestamp_end_us == 2000);
 
     ImuSamplePayload ev{};
@@ -201,6 +202,7 @@ void test_zero_copy_engine_allocates_no_static_pool() {
     const CtfPacketHeader h = read_header(t.committed_ptr[0]);
     assert(h.magic == CTF_MAGIC);
     assert(h.content_size_bits == t.committed_len[0] * 8);
+    assert(h.packet_size_bits == h.content_size_bits);   // [SPEC-TRACE-01] no padding is sent
     assert(h.timestamp_begin_us == 200 && h.timestamp_end_us == 300);
     std::cout << "  -> CtfTraceEngine<1024, 0> embeds zero static pool and operates zero-copy\n";
 }

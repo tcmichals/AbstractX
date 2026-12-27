@@ -5083,3 +5083,11 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
   compass that was stuck: 10 samples a second, no errors. That is one real case: 60 later restarts (40 new, 20 old firmware) never stuck it.
 * Not checked: a recovery after an async timeout on a board, only on the PC.
 * `test-bug`: two audits read every file of an image build in `hw/zynq7000/bld.*` (a whole Linux tree) and timed out. They skip `bld.*` now.
+
+## [2026-12-26] - Profiler on Linux had no clock and no idle time; trace packets claimed 1,024 bytes ([SPEC-TRACE-08], [SPEC-TRACE-01])
+
+* `product-bug`: no Linux code called `stats::set_cycle_clock()` or `stats::idle_begin()`, so every CPU time in a Linux trace was zero. The host
+  test set its own false clock, so it could not see this. Found when INAV's tasks were connected to the profiler.
+* `product-bug`: `packet_size_bits` was the size of the buffer (1,024 bytes), but only the content (496) was written. A reader that follows the
+  packet size skipped two of three packets. The existing test only compared `content_size_bits`.
+* Checks: `test_linux_profile` (new) and `test_trace_zero_copy` fail on the old code and pass on the new.

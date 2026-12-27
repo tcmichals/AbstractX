@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "abstractx/abstractx.hpp"
+#include "abstractx/trace/runtime_stats.hpp"
 
 namespace abstractx::posix_host {
 namespace {
@@ -69,8 +70,14 @@ void wait_for(int fd, uint64_t deadline_us, uint64_t limit_us) noexcept {
         seen[n - 1] = w;
         p[n++] = {w.fd, POLLIN, 0};
     }
-    if (d != 0) s_waits.fetch_add(1, std::memory_order_relaxed);
-    if (::ppoll(p.data(), n, until == kNever ? nullptr : &ts, nullptr) <= 0) return;
+    // @impl [SPEC-TRACE-08] docs/DESIGN_SPECIFICATION.md (the sleep is idle time; a look at the fds is not)
+    if (d != 0) {
+        s_waits.fetch_add(1, std::memory_order_relaxed);
+        stats::idle_begin();
+    }
+    const int woken = ::ppoll(p.data(), n, until == kNever ? nullptr : &ts, nullptr);
+    if (d != 0) stats::idle_end();
+    if (woken <= 0) return;
     if (p[0].revents != 0) {
         uint64_t v = 0;
         (void)!::read(fd, &v, sizeof v);  // clear the wake count
