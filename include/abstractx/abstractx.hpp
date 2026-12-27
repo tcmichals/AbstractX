@@ -54,6 +54,9 @@ struct TraceConfig {
     // @impl [SPEC-TRACE-09] [SPEC-TRACE-10] docs/DESIGN_SPECIFICATION.md
     uint32_t      profile_hz{1000};        // PC samples per second (if the platform samples), 0 = off
     bool          timeline{true};          // resume / interrupt / idle spans
+    // @impl [SPEC-TRACE-11] docs/DESIGN_SPECIFICATION.md
+    bool          writer_thread{false};    // file and network writes on a second thread, never in step()
+    uint64_t      writer_cores{0};         // CPU cores for it, one bit each; 0 = all
 };
 
 // Complete Master AbstractX Configuration
@@ -70,6 +73,11 @@ struct Config {
  *    and launches hardware coprocessors / background workers automatically.
  */
 bool init(const Config& config = {}) noexcept;
+
+// Before the program ends, with TraceConfig::writer_thread: hands over everything recorded and waits until
+// it is written. False: not all of it within timeout_ms. Call from the thread that calls step().
+// @impl [SPEC-TRACE-11] docs/DESIGN_SPECIFICATION.md
+bool trace_finish(uint32_t timeout_ms) noexcept;
 
 /*
  * 2. Spawn Application Coroutine:

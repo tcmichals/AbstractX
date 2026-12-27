@@ -240,6 +240,15 @@ on Linux. They hand each request to `SpiWorker` / `I2cWorker`, whose thread runs
 * **Verified by**: `host-tests` (`sim/test_linux_drdy_auto.cpp`: also samples with no engine thread at all; `sim/test_linux_gpio_edges.cpp`: the build has libgpiod v2 when pkg-config finds it), `sanitizer-gate`, `thread-sanitizer`
 * **Implementation Target**: `targets/linux/src/io_processor.cpp`, `targets/linux/include/gpio_gpiod.hpp`, `targets/linux/include/linux_io.hpp`, `targets/linux/CMakeLists.txt`
 
+### `[SPEC-LINUX-RT-01]` Real-Time Thread: Priority, Own Core, Locked Memory
+* **Requirement**: `make_realtime()` sets the calling thread to `SCHED_FIFO` with a given priority, binds it to one core, and locks the memory of the whole process, now and in future (`mlockall(MCL_CURRENT | MCL_FUTURE)`). It touches the stack beforehand and keeps freed memory, so that no page has to be fetched later.
+* **Requirement**: threads started afterwards do not get the priority (`SCHED_RESET_ON_FORK`).
+* **Requirement**: the result says for each of the three whether it worked, and the error. Whether to go on without is the caller's decision; nothing is hidden.
+* **Order**: start other threads, the trace writer (`[SPEC-TRACE-11]`) included, before this call: they keep all cores.
+* **Needs**: root, or `CAP_SYS_NICE` and `CAP_IPC_LOCK`.
+* **Verified by**: `host-tests` (`sim/test_linux_realtime.cpp`)
+* **Implementation Target**: `targets/linux/include/realtime.hpp`
+
 ### `[SPEC-LINUX-PROF-01]` Step Times of a Sample on the Bus Thread
 * **Goal**: see where a sample spends its time on Linux with our own profiler, not by guessing (AGENTS.md 10.12).
 * **Requirement**: with `-DABX_STEP_PROFILE=ON` the SPI thread records, per data-ready sample, the time of each step in a

@@ -161,19 +161,20 @@ void drain_ring(events::Ring<T>& ring, uint8_t stream, size_t max_n, uint64_t wa
     }
 }
 
+// at_once: also packets that are not full and have not waited yet.
 // @impl [SPEC-TRACE-09] [SPEC-TRACE-10] docs/DESIGN_SPECIFICATION.md
-void events_service(uint64_t now_us) noexcept {
+void events_service(uint64_t now_us, bool at_once = false) noexcept {
     auto& ev = events::g_events;
     if (ev.samples.items) {
         events::ProfileHeader h{};
         h.sample_hz = ev.sample_hz;
-        drain_ring(ev.samples, events::kProfileStream, events::kMaxSamplesPerPacket, events::kProfileFlushUs, h, now_us);
+        drain_ring(ev.samples, events::kProfileStream, events::kMaxSamplesPerPacket, at_once ? 0 : events::kProfileFlushUs, h, now_us);
     }
     if (ev.timeline_on) {
         events::TimelineHeader h{};
         h.cycle_hz = stats::g_state.hz;
         h.cycles_now = stats::now_cycles();
-        drain_ring(ev.spans, events::kTimelineStream, events::kMaxEventsPerPacket, events::kTimelineFlushUs, h, now_us);
+        drain_ring(ev.spans, events::kTimelineStream, events::kMaxEventsPerPacket, at_once ? 0 : events::kTimelineFlushUs, h, now_us);
     }
 }
 
@@ -188,6 +189,8 @@ __attribute__((weak)) void hal::platform_event_buffers(hal::EventBuffers& out) n
 __attribute__((weak)) void hal::platform_profile_start(uint32_t /*hz*/) noexcept {}
 // @impl [SPEC-E906-IPC-05] targets/allwinner_e906/SPECIFICATION.md
 __attribute__((weak)) bool hal::platform_trace_listening() noexcept { return true; }
+__attribute__((weak)) trace::ITraceTransport* hal::platform_trace_writer(void (*)(const uint8_t*, size_t), uint64_t) noexcept { return nullptr; }
+__attribute__((weak)) bool hal::platform_trace_writer_drain(uint32_t) noexcept { return true; }
 __attribute__((weak)) void hal::platform_bind_io_rings(MpscTlpRing<>*, MpscTlpRing<>*) noexcept {}
 __attribute__((weak)) uint32_t hal::platform_default_imu_drdy_pin() noexcept { return 20U; }
 // @impl [SPEC-HAL-10] docs/DESIGN_SPECIFICATION.md
@@ -243,7 +246,8 @@ bool init(const Config& config) noexcept {
     // 1. Initialize underlying platform clocks, stdio, and hardware peripherals
     hal::platform_init();
 
-    // 2. Configure transparent CTF 1.8 trace sink
+    // 2. Configure transparent CTF 1.8 trace sink. A writer thread of an earlier init() may still use the old one.
+    (void)hal::platform_trace_writer(nullptr, 0);
     if (g_config.trace.sink_type == TraceSinkType::File) {
         const char* path = g_config.trace.sink_target ? g_config.trace.sink_target : "trace.ctf";
         g_file_sink.open(path);
@@ -257,7 +261,12 @@ bool init(const Config& config) noexcept {
     }
     // Zero-copy transport if the platform has one ([SPEC-TRACE-07]), otherwise
     // the static pool feeding the configured host sink.
-    if (trace::ITraceTransport* transport = hal::platform_trace_transport()) {
+    if (g_config.trace.writer_thread) {
+        trace::ITraceTransport* writer = hal::platform_trace_writer(
+            +[](const uint8_t* data, size_t len) { trace_flush_callback(data, len, nullptr); }, g_config.trace.writer_cores);
+        if (writer == nullptr) return false;  // [SPEC-TRACE-11]: never write in this thread instead
+        trace::g_tracer.set_transport(writer);
+    } else if (trace::ITraceTransport* transport = hal::platform_trace_transport()) {
         trace::g_tracer.set_transport(transport);
     } else {
         trace::g_tracer.set_flush_handler(trace_flush_callback, nullptr);
@@ -283,6 +292,25 @@ bool init(const Config& config) noexcept {
 
     g_initialized = true;
     return true;
+}
+
+// @impl [SPEC-TRACE-11] docs/DESIGN_SPECIFICATION.md
+bool trace_finish(uint32_t timeout_ms) noexcept {
+    const auto waiting = [] { return events::g_events.samples.size() + events::g_events.spans.size(); };
+    const uint64_t now_us = hal::get_timer_driver().get_time_us();
+    for (uint32_t before = waiting(); before != 0; before = waiting()) {
+        events_service(now_us, true);
+        if (waiting() < before) continue;
+        if (!hal::platform_trace_writer_drain(timeout_ms)) return false;   // no free slot: make room, try once more
+        events_service(now_us, true);
+        if (waiting() >= before) return false;
+    }
+    if (g_config.trace.status_period_ms != 0) {      // the counters up to the end, not up to the last period
+        if (!hal::platform_trace_writer_drain(timeout_ms)) return false;
+        emit_status(now_us);
+    }
+    trace::g_tracer.flush(now_us);
+    return hal::platform_trace_writer_drain(timeout_ms);
 }
 
 // @impl [SPEC-TRACE-08] docs/DESIGN_SPECIFICATION.md

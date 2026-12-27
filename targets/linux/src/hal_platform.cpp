@@ -7,6 +7,7 @@
 
 #include "abstractx/hal/platform.hpp"
 #include "abstractx/trace/runtime_stats.hpp"
+#include "trace_writer.hpp"
 #include <ctime>
 #include <thread>
 #include <chrono>
@@ -61,6 +62,16 @@ void platform_poll_network() noexcept {
 trace::ITraceTransport* platform_trace_transport() noexcept {
     return nullptr;
 }
+
+static TraceWriter g_trace_writer;
+
+// @impl [SPEC-TRACE-11] docs/DESIGN_SPECIFICATION.md
+trace::ITraceTransport* platform_trace_writer(void (*write)(const uint8_t*, size_t), uint64_t cores) noexcept {
+    g_trace_writer.stop();
+    return write != nullptr && g_trace_writer.start(write, cores) ? &g_trace_writer : nullptr;
+}
+
+bool platform_trace_writer_drain(uint32_t timeout_ms) noexcept { return g_trace_writer.drain(timeout_ms); }
 
 void platform_send_telemetry(const uint8_t* data, size_t len) noexcept {
     if (g_udp_sock >= 0 && data && len > 0) {

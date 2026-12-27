@@ -5091,3 +5091,15 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * `product-bug`: `packet_size_bits` was the size of the buffer (1,024 bytes), but only the content (496) was written. A reader that follows the
   packet size skipped two of three packets. The existing test only compared `content_size_bits`.
 * Checks: `test_linux_profile` (new) and `test_trace_zero_copy` fail on the old code and pass on the new.
+
+## [2026-12-27] - Trace files on a thread of their own; real-time set-up for Linux ([SPEC-TRACE-11], [SPEC-LINUX-RT-01])
+
+* Before: every trace packet was written and flushed inside `step()`. A storage that stops for a second stopped the program for a second.
+  Now a second thread empties a static ring of 2,048 packets. The thread that calls `step()` makes no system call for it.
+* `test_trace_writer` stops the storage and lets the producer finish meanwhile. With the write put back into the calling thread it hangs.
+* `tool-bug` found by it: a weak default in `abstractx_core` won against the real function in `abstractx_target_linux`, without any message,
+  because no other code needed that object file. Functions that replace a weak default now stand in `hal_platform.cpp`, which is always linked.
+* `trace_finish` sends a last status report: without it the counters stopped at the last period, up to a second before the end.
+* The Pico's `FrameRing` moved to `include/abstractx/trace/`, so that both targets use one.
+* `test_linux_realtime`: memory really locked and no page fault afterwards on the PC. Real-time priority not checked: it needs root.
+  ASan and TSan replace `mlockall()` by a function that does nothing and returns 0, so memory is only checked in the plain build.

@@ -63,6 +63,13 @@ void platform_send_telemetry(const uint8_t* data, size_t len) noexcept;
 // and platform_send_telemetry() (host targets, where the kernel copies anyway).
 trace::ITraceTransport* platform_trace_transport() noexcept;
 
+// A transport that keeps packets in a static ring and calls write(data, len) for each on a second thread.
+// nullptr: this target has no threads (weak default). Called again, it finishes the old one first.
+// @impl [SPEC-TRACE-11] docs/DESIGN_SPECIFICATION.md
+trace::ITraceTransport* platform_trace_writer(void (*write)(const uint8_t* data, size_t len), uint64_t cores) noexcept;
+// Waits until that ring is empty; true if it is (or was never used).
+bool platform_trace_writer_drain(uint32_t timeout_ms) noexcept;
+
 // Driver / interrupt counters for the runtime status report.
 // @impl [SPEC-TRACE-08] docs/DESIGN_SPECIFICATION.md
 // The core's weak default reports none.

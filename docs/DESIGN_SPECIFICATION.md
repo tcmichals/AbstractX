@@ -1455,6 +1455,17 @@ said no target implemented anything; that was out of date.
 * **Verified by**: `host-tests` (`sim/test_trace_zero_copy.cpp`), `sanitizer-gate` (misaligned buffers)
 * **Implementation Target**: `include/abstractx/trace/tracer.hpp`, `include/abstractx/trace/sink.hpp`, per-target transports in `targets/*/`
 
+### `[SPEC-TRACE-11]` A Writer Thread for Trace Files and Network
+* **Requirement**: with `TraceConfig::writer_thread`, no trace packet is written to a file or sent to the network by the thread that calls `step()`. The trace engine fills slots of a static ring (`[SPEC-TRACE-07]`); a second thread writes them out and frees them.
+* **Requirement**: the thread that calls `step()` takes no lock, makes no system call and never waits for this. If all slots are full, the events are counted as discarded.
+* **Requirement**: `TraceConfig::writer_cores` says on which CPU cores the writer may run (one bit per core, 0: all).
+* **Requirement**: `trace_finish(timeout_ms)` hands over all waiting samples, spans, a last status report (if they are on) and the started packet, and waits until all is written. The host calls it before it ends; without it, what is still in the ring is lost.
+* **Requirement**: a target without threads refuses: `init()` returns false. It never falls back to writing in the calling thread.
+* **Why**: storage can stop for a second. A program with a deadline can not wait for that.
+* **Limit**: a full disk is not reported.
+* **Verified by**: `host-tests` (`sim/test_trace_writer.cpp`), `sanitizer-gate`, `thread-sanitizer`
+* **Implementation Target**: `include/abstractx/trace/frame_ring.hpp`, `include/abstractx/abstractx.hpp`, `targets/linux/src/trace_writer.hpp`
+
 ### `[SPEC-TRACE-08]` Runtime Status by Default: CPU, Coroutines, Drivers, Pools
 * **Goal**: every AbstractX build reports what FreeRTOS's run-time stats report (per-task run time and
   CPU %, idle time) plus driver and pool health, without the application asking for it.
