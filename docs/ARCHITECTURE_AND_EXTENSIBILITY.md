@@ -172,7 +172,7 @@ Before proposing or committing changes touching drivers, HAL, or transports:
 2. **Zero Synchronous Bus I/O**: NO `delay_ms()` or spinloops inside drivers; all methods MUST return `coro::Task<T>`.
 3. **Queue Concurrency Contract**: Shared sinks MUST use `MpscEventQueue` / `EtlMpscQueue`; dedicated 1:1 streams MUST use `DedicatedSpscChannel`.
 4. **Verification Gates**:
-   * `python3 tools/audit_boundaries.py` $\rightarrow$ 100% Core Framework purity (no concrete drivers in core).
-   * `python3 tools/audit_interfaces.py` $\rightarrow$ 100% polymorphic interface compliance.
+   * `python3 tools/audit_boundaries.py` $\rightarrow$ Core Framework purity (no concrete drivers in core).
+   * `python3 tools/audit_interfaces.py` $\rightarrow$ polymorphic interface compliance.
    * `python3 tools/check_queue_concurrency.py` $\rightarrow$ 0 defects.
-   * `ctest --test-dir build_host` $\rightarrow$ 100% passing tests.
+   * `ctest --test-dir build_host` $\rightarrow$ no failed test.

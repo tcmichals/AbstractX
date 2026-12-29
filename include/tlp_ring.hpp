@@ -12,7 +12,7 @@
  *      causes race conditions on head_ and tail_ resulting in torn writes and queue corruption.
  * 
  * 2. Channel Multiplexer (N Private Channels -> 1 Consumer) -> TlpChannelMultiplexer<N, Cap> / SpscChannelArray<T, N, Cap>:
- *    - Each distinct producer (Core 0 I/O, PIO DMA, I2C coroutines) owns a private SPSC channel.
+ *    - Each distinct producer (PIO DMA, I2C coroutines) owns a private SPSC channel.
  *    - Single consumer drains channels round-robin or via priority with ZERO atomic write contention.
  * 
  * 3. Shared Event Queue (N Producers -> 1 Consumer) -> MpscEventQueue<Cap> / MpscRingBuffer<T, Cap>:
@@ -172,7 +172,7 @@ private:
 };
 
 // First-class abstraction for multiplexing N private dedicated SPSC channels to 1 consumer ([SPEC-TLP-03])
-// Eliminates multi-producer lock contention by giving each producer (e.g. Core 0, PIO DMA, I2C) a private channel.
+// Eliminates multi-producer lock contention by giving each producer (e.g. PIO DMA, I2C) a private channel.
 // @impl [SPEC-TLP-03] docs/DESIGN_SPECIFICATION.md#spec-tlp-03
 template <size_t NumChannels = 4, size_t Capacity = 16>
 using TlpChannelMultiplexer = SpscChannelArray<Tlp64, NumChannels, Capacity>;

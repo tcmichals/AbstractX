@@ -125,10 +125,10 @@ The application code in `src/main.cpp` and `include/attitude_filter.hpp` satisfi
 
 | Silicon Target | Architecture | Core Allocation | FPU Execution | Memory Footprint |
 | :--- | :--- | :--- | :--- | :--- |
-| **Raspberry Pi Pico 2 W** | Dual ARM Cortex-M33 @ 150 MHz | Core 1: Coroutines<br/>Core 0: PIO SPI DMA + Wi-Fi | Hardware single-precision FPU (`vadd.f32`, `vmul.f32`, `vsqrt.f32`) | SRAM Budget: 520 KB<br/>Filter + Queues: < 1 KB static SRAM |
-| **Espressif ESP32-P4** | Dual RISC-V RV32IMAFDC @ 400 MHz | Core 1: Coroutines<br/>Core 0: GDMA SPI + Wi-Fi 6 | Hardware single/double FPU (`fadd.s`, `fmul.s`, `fsqrt.s`) | SRAM Budget: 768 KB HP SRAM<br/>Filter + Queues: < 1 KB static SRAM |
+| **Raspberry Pi Pico 2 W** | Dual ARM Cortex-M33 @ 150 MHz | Core 1: all of AbstractX<br/>Core 0: Wi-Fi only ([SPEC-PICO-CORE-01]) | Hardware single-precision FPU (`vadd.f32`, `vmul.f32`, `vsqrt.f32`) | SRAM Budget: 520 KB<br/>Filter + Queues: < 1 KB static SRAM |
+| **Espressif ESP32-P4** | Dual RISC-V RV32IMAFDC @ 400 MHz | planned (the target is a stub) | Hardware single/double FPU (`fadd.s`, `fmul.s`, `fsqrt.s`) | SRAM Budget: 768 KB HP SRAM<br/>Filter + Queues: < 1 KB static SRAM |
 | **Allwinner Cubie A5E (Pure Silicon)** | Quad AArch64 A55 + XuanTie E906 (No FPGA) | A55: PREEMPT_RT Coroutines<br/>E906: On-Chip SPI/I2C/UART DMA | Hardware ARM NEON vector/scalar FPU | LPDDR4: 1 GB – 4 GB<br/>Filter + Queues: < 1 KB static SRAM |
-| **Allwinner Cubie A5E + FPGA (X-Fabric)** | Quad AArch64 A55 + E906 + FPGA Fabric | A55: PREEMPT_RT Coroutines<br/>FPGA: Auto-DMA + Crossbar Switch | Hardware ARM NEON FPU + FPGA DSPs | LPDDR4: 1 GB – 4 GB + FPGA BRAM<br/>Filter + Queues: < 1 KB static SRAM |
+| **Allwinner Cubie A5E + FPGA (X-Fabric)** | Quad AArch64 A55 + E906 + FPGA Fabric | A55: PREEMPT_RT Coroutines<br/>FPGA: abstractx-fpga | Hardware ARM NEON FPU + FPGA DSPs | LPDDR4: 1 GB – 4 GB + FPGA BRAM<br/>Filter + Queues: < 1 KB static SRAM |
 
 ### Invariant Rules:
 1. **Zero Dynamic Allocation**: `operator new` and `malloc` are strictly banned during flight execution. All coroutine frames and queues are statically sized.

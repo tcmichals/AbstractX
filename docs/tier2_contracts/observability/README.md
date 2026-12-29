@@ -59,7 +59,6 @@ Run the automated environment setup script from the repository root:
 
 ### 1. Symmetrical Telemetry Generation
 Hardware and software emit identical binary data planes:
-* **FPGA Hardware (old design, removed 2026-11-05)**: the `asp_imu_auto_dma.sv` core latches sensor DRDY interrupt pins, clocks SPI bursts, prepends the 20-byte TLP header with nanosecond timestamps, and streams 64-byte frames across the crossbar router.
 * **Processor Firmware (Little-Endian)**: C++20 coroutines in `gps_imu_app` emit 64-byte `Tlp64` structures into lock-free `SpscRingBuffer` channels.
 
 ### 2. Runtime Schema Compilation

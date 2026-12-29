@@ -115,10 +115,10 @@ When developers need to run I/O on a secondary processor in Zephyr:
 ## 7. Polymorphic I/O: From C++ Coroutines to SystemVerilog RTL
 
 Because the boundary between the App Processor and the I/O Processor is a standardized 64-byte TLP lock-free ring, the I/O layer is completely **Polymorphic**. You can scale your architecture seamlessly:
-1. **Tier 1 (MCU C++ Coroutines)**: The I/O Processor runs C++20 coroutines on a secondary microcontroller core (e.g., Pico 2 Core 0 or ESP32-P4 Core 0), dispatching to chip peripherals.
+1. **Tier 1 (MCU C++ Coroutines)**: The I/O Processor runs C++20 coroutines on a secondary microcontroller core (e.g., the E906 beside Linux; planned: ESP32-P4 Core 0). On the Pico 2 W the application core does its own I/O with DMA and interrupts, dispatching to chip peripherals.
 2. **Tier 2 (FPGA SystemVerilog)**: The exact same I/O design pattern drops into Silicon on an FPGA (e.g., Zynq 7000, Gowin). The C++ I/O coroutines are replaced by the hardware crossbar switch fabric (`asp_router.sv`) and hardware state machines.
 
-To the Application Processor, a C++ coroutine I/O switch and a SystemVerilog hardware crossbar look identical. Both are formally verified by the **SpecTrace AI Anti-Drift Engine** to guarantee 100% architectural compliance.
+To the Application Processor, a C++ coroutine I/O switch and a SystemVerilog hardware crossbar look identical.
 
 ---
 
@@ -131,7 +131,7 @@ flowchart LR
     subgraph HW["FPGA / HARDWARE SWITCH FABRIC"]
         direction TB
         H1["<b>Autonomous AXI-Stream Router</b><br/><code>rtl/asp_router.sv</code><br/>Non-blocking crossbar packet routing"]
-        H2["<b>Auto-DMA Burst Engines</b><br/><code>rtl/asp_imu_auto_dma.sv</code><br/>Autonomous SPI burst clocking & DRDY latching"]
+        H2["<b>PIO tile (pio2)</b><br/><code>rtl/asp_pio_wrap.sv</code><br/>PIO programs drive the sensor and motor pins"]
         H3["<b>Split-Transaction Handshakes</b><br/><code>tvalid</code> / <code>tready</code> hardware credit flow"]
         H4["<b>64-Byte TLP Packetization</b><br/>Hardware nanosecond timestamps & CRC32"]
         H1 --- H2 --- H3 --- H4
@@ -367,7 +367,7 @@ AbstractX applications are written against the universal `abstractx::` API and c
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Silicon Architecture** | Dual ARM Cortex-M33 @ 150 MHz | Dual RISC-V @ 400 MHz | Quad AArch64 A55 + RISC-V E906 (No FPGA) | Quad AArch64 A55 + E906 + FPGA Fabric | Dual ARM Cortex-A9 + FPGA Fabric |
 | **Floating-Point Engine** | Hardware single-precision FPU | Hardware single/double FPU | Hardware ARM NEON FPU | Hardware ARM NEON FPU + FPGA DSPs | Hardware VFPv3 FPU + FPGA DSPs |
-| **Tier 1 I/O Engine** | Core 1 with DMA and interrupts (Core 0: Wi-Fi only) | planned: Core 0 (GDMA + Wi-Fi 6) | XuanTie E906 (On-Chip SPI1, TWI1, UART3 DMA) | FPGA Logic (`asp_imu_auto_dma.sv` + AXI) | FPGA Logic (`asp_imu_auto_dma.sv`) |
+| **Tier 1 I/O Engine** | Core 1 with DMA and interrupts (Core 0: Wi-Fi only) | planned: Core 0 (GDMA + Wi-Fi 6) | XuanTie E906 (On-Chip SPI1, TWI1, UART3 DMA) | E902 or E906 to the FPGA over SPI (abstractx-fpga) | PIO tile (pio2) |
 | **Tier 2 Coroutine Engine** | Core 1 (Coroutine Dispatcher) | Core 1 (Coroutine Dispatcher) | Core 0 (Linux PREEMPT_RT Thread) | Core 0 (Linux Userspace / E906) | Core 0 (Linux Userspace / RTOS) |
 | **Inter-Domain Bridge** | Rings in RAM and `__sev()`, only for Wi-Fi | Hardware IPC Mailbox | Shared SRAM A3/C + `sun6i-msgbox` | AXI-Stream TLP Descriptors & DMA | AXI-Stream DMA Descriptor Rings |
 | **FPGA Requirement** | None (0 LUTs) | None (0 LUTs) | **None (Pure SoC Silicon, 0 LUTs)** | **Gowin / AMD FPGA (~9k–85k LUTs)** | Gowin / AMD FPGA (~9k–85k LUTs) |

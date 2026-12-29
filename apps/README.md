@@ -36,7 +36,7 @@ graph TD
     end
 
     subgraph TARGETS["Target BSPs & HAL Implementations (targets/)"]
-        T_PICO["targets/pico2w_rp2350 (Core 0 I/O, Core 1 Coro)"]
+        T_PICO["targets/pico2w_rp2350 (Core 1 AbstractX, Core 0 Wi-Fi)"]
         T_E906["targets/allwinner_e906 (Shared SRAM A3/C + MsgBox)"]
         T_LINUX["targets/linux (POSIX Workers + epoll Reactor)"]
     end

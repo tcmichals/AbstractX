@@ -26,7 +26,7 @@ wins over everything else. Old designs are deleted, not kept here: git has them 
 | :--- | :--- | :--- |
 | All | [`targets/SPECIFICATION.md`](../targets/SPECIFICATION.md) | |
 | Linux | [`targets/linux`](../targets/linux/SPECIFICATION.md) | |
-| E906 (Cubie A5E) | [`targets/allwinner_e906`](../targets/allwinner_e906/SPECIFICATION.md) | [guide](../targets/allwinner_e906/GUIDE.md), [overview](tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md), [GPS and compass wiring](tier3_targets/hardware/CUBIE_A5E_NEO_M8N_GPS_GUIDE.md), [schematics](tier3_targets/hardware/schematics/README.md) |
+| E906 (Cubie A5E) | [`targets/allwinner_e906`](../targets/allwinner_e906/SPECIFICATION.md) | [overview](tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md), [GPS and compass wiring](tier3_targets/hardware/CUBIE_A5E_NEO_M8N_GPS_GUIDE.md), [schematics](tier3_targets/hardware/schematics/README.md) |
 | E902 (Cubie A7Z) | [`targets/allwinner_e902`](../targets/allwinner_e902/SPECIFICATION.md) | [wiring](tier3_targets/hardware/CUBIE_A7Z_E902_WIRING.md) |
 | Pico 2 / 2 W | [`targets/pico2w_rp2350`](../targets/pico2w_rp2350/SPECIFICATION.md) | [how-to](../targets/pico2w_rp2350/HOWTO.md), [hardware debugging](tier3_targets/hardware/HARDWARE_DEBUGGING_PICO2W_ESP32P4.md) |
 | ESP32-P4 (stub) | [`targets/esp32p4`](../targets/esp32p4/SPECIFICATION.md) | [board and errata](tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md) |
@@ -81,7 +81,7 @@ Explanations, not requirements: [list of all articles](articles/README.md).
 ## 5. Design Notes and Reviews
 
 True on their date, not updated since: [bus transactions](design/bus-transaction-model.md), [MicroPython trace](design/micropython-trace-and-debug.md),
-[file audit](design/repo-file-audit.md), [queue names](QUEUE_CONCURRENCY_NAMING_HANDOFF.md).
+[file audit](design/repo-file-audit.md).
 Results: [validation of 2026-08-19](verification/evidence/validation/2026-08-19-validation-summary.md), [running profile](verification/RUNNING_PROFILE.md) (written by a tool).
 Reviews: [2026-10-22](reviews/2026-10-22-system-review.md) and [its to-do](reviews/2026-10-22-handoff-todo.md), [2026-11-04](reviews/2026-11-04-core-review.md),
 [2026-11-06](reviews/2026-11-06-full-audit.md), [platforms](reviews/2026-11-06-platforms.md), [2026-11-11](reviews/2026-11-11-full-audit.md).

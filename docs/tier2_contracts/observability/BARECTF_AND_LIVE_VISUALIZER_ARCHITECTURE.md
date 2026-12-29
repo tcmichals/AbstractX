@@ -17,9 +17,9 @@ graph TD
         end
 
         subgraph E906["Allwinner XuanTie E906"]
-            E906Coro["E906 Coroutines & PLIC ISRs"]
+            E906Coro["E906 Coroutines & CLIC ISRs"]
             E906Tracer["CtfTraceEngine"]
-            E906DRAM["Shared DRAM Buffer (0x48100000)"]
+            E906DRAM["RPMsg endpoint 1025 (SRAM)"]
             E906Coro --> E906Tracer --> E906DRAM
         end
 

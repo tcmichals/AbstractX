@@ -36,7 +36,7 @@ enum class PlatformArch : uint8_t {
 // 2. Processing Unit / Core Role
 enum class CoreRole : uint8_t {
     Host_Linux_SMP         = 0x01, // High-level Linux flight supervisor / network
-    Coprocessor_IO_Worker  = 0x02, // XuanTie E906 or RP2350 Core 0 dedicated to I/O & DMA
+    Coprocessor_IO_Worker  = 0x02, // XuanTie E906 / E902 next to Linux
     Coroutine_Main_Runner  = 0x03, // Core executing the cooperative C++20 coroutine loop
     Hardware_FPGA_Engine   = 0x04, // Synthesized FPGA hardware state machine
     RTOS_Background_Task   = 0x05  // FreeRTOS task (Wi-Fi, Bluetooth, TCP/IP stack)

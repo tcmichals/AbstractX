@@ -1,7 +1,7 @@
 # [Component Name] Specification & Architectural Contract
 
 **Document:** `docs/tier3_targets/[target_name]/SPECIFICATION.md` (or `apps/[app_name]/SPECIFICATION.md`)  
-**Status:** Authoritative Foundation (SSOT)  
+**Status:** [draft / current]  
 **Implementing Target:** `[path/to/source]`
 
 ---
@@ -9,7 +9,7 @@
 ## 1. Overview & Architectural Placement
 
 * **Domain**: `[e.g., Sensor Driver / Hardware Offloader / Control Loop / Application]`
-* **Execution Core**: `[Core 0 (I/O) / Core 1 (Coroutine Flight Loop)]`
+* **Execution Core**: `[core that runs abstractx::step(), see the target's specification]`
 * **Allocation Policy**: Strictly `0 B` dynamic heap allocation. Statically pooled or ring-buffered.
 
 ---

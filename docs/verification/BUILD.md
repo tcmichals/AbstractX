@@ -28,7 +28,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 # 2. Build all simulation engines and examples in parallel
 cmake --build build -j$(nproc)
 
-# 3. Run the complete test suite via CTest (100% passing)
+# 3. Run the complete test suite via CTest (read the result it prints)
 ctest --test-dir build --output-on-failure
 ```
 
@@ -80,14 +80,14 @@ The "Passed" marks are not a record of a run: see `docs/verification/evidence/`.
 
 | Testbench File | Target Subsystem / Module | Type | Status |
 |---|---|---|---|
-| `test_asp_router_cocotb.py` | `asp_router.sv` | RTL Cocotb | ✅ **Passed (100%)** |
-| `test_asp_sys_regs_cocotb.py` | `asp_sys_regs.sv` | RTL Cocotb | ✅ **Passed (100%)** |
+| `test_asp_router_cocotb.py` | `asp_router.sv` | RTL Cocotb | in the suite |
+| `test_asp_sys_regs_cocotb.py` | `asp_sys_regs.sv` | RTL Cocotb | in the suite |
 | `simple_proof_benchmark.cpp` | Example built and run on the host only (no board or FPGA run is recorded) | C++20 CTest | host |
-| `generic_io_messaging_demo.cpp` | Generic Actuator, Storage & Messaging | C++20 CTest | ✅ **Passed (100%)** |
-| `redundant_imu_failover.cpp` | Aerospace Dual-Sensor Redundancy | C++20 CTest | ✅ **Passed (100%)** |
-| `robotics_multi_axis_motion.cpp` | 4-Axis Robotics Motion Control | C++20 CTest | ✅ **Passed (100%)** |
-| `sitl_coro_sim.cpp` | Multi-Rate Flight SITL Coroutines | C++20 CTest | ✅ **Passed (100%)** |
-| `test_baremetal_isr_spsc.cpp` | Freestanding MCU ISR SPSC Handoff | C++20 CTest | ✅ **Passed (100%)** |
-| `test_spsc_channel_array.cpp` | Lock-Free SPSC Array & Vector Router | C++20 CTest | ✅ **Passed (100%)** |
-| `test_halo_worker_pool.cpp` | Multi-Threaded I/O Worker Pool | C++20 CTest | ✅ **Passed (100%)** |
-| `test_tlp_msg.cpp` | Multi-Target Message Sizing Verification | C++20 CTest | ✅ **Passed (100%)** |
+| `generic_io_messaging_demo.cpp` | Generic Actuator, Storage & Messaging | C++20 CTest | in the suite |
+| `redundant_imu_failover.cpp` | Aerospace Dual-Sensor Redundancy | C++20 CTest | in the suite |
+| `robotics_multi_axis_motion.cpp` | 4-Axis Robotics Motion Control | C++20 CTest | in the suite |
+| `sitl_coro_sim.cpp` | Multi-Rate Flight SITL Coroutines | C++20 CTest | in the suite |
+| `test_baremetal_isr_spsc.cpp` | Freestanding MCU ISR SPSC Handoff | C++20 CTest | in the suite |
+| `test_spsc_channel_array.cpp` | Lock-Free SPSC Array & Vector Router | C++20 CTest | in the suite |
+| `test_halo_worker_pool.cpp` | Multi-Threaded I/O Worker Pool | C++20 CTest | in the suite |
+| `test_tlp_msg.cpp` | Multi-Target Message Sizing Verification | C++20 CTest | in the suite |

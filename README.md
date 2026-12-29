@@ -252,7 +252,7 @@ Write your application once against `abstractx::` and deploy it across microcont
 | :--- | :--- | :--- | :--- | :--- |
 | **Raspberry Pi Pico 2 W** | Dual Cortex-M33 @ 150 MHz | Core 1 drivers + DMA + interrupts | Core 1 coroutines; Core 0 runs only Wi-Fi | core split run on the board 2026-11-03 (`engineering_log.md`); DRDY auto-DMA delivers no samples yet (`TODO.md`) |
 | [**Radxa Cubie A5E**](https://github.com/tcmichals/cubie-a5e) | Cortex-A55 + XuanTie E906 | E906 + DMA | Linux over RPMsg | built; DRDY edge -> DMA ~6 µs measured |
-| **Radxa Cubie A7Z** (Allwinner A733) | Cortex-A76/A55 + XuanTie E902 (no FPU) | E902 + DMA, 128 KB SRAM for firmware | Linux over shared memory or RPMsg | IMU at 4 kHz with no loss, compass at 10 Hz, GPS at 8 Hz (2026-12-23); no FPGA connected yet |
+| **Radxa Cubie A7Z** (Allwinner A733) | Cortex-A76/A55 + XuanTie E902 (no FPU) | E902, interrupts and FIFOs, 128 KB SRAM for firmware | Linux over shared memory or RPMsg | IMU at 4 kHz with no loss, compass at 10 Hz, GPS at 8 Hz (2026-12-23); no FPGA connected yet |
 | **Espressif ESP32-P4** | Dual RISC-V @ 400 MHz | one core + GDMA | the other core | stub, no back end yet |
 | **QMTech Zynq-7020** | Cortex-A9 + FPGA | pio2 (PIO + DMA) + RT A9 core | Linux over UIO rings | specified, not built |
 | **Tang Nano 9K / 20K** | FPGA, external host | Wishbone fixed-function cores ([abstractx-fpga](https://github.com/tcmichals/abstractx-fpga)) over SPI | Pico or E906 host | specified, not built |
