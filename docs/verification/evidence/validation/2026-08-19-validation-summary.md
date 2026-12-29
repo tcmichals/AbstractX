@@ -39,8 +39,8 @@ All SystemVerilog RTL modules compile without warnings or timing faults under Ve
 | `test_asp_wishbone_master_cocotb` | `asp_wishbone_master` | **PASS** | Proves 64B `MemRd` $\rightarrow$ `CplD` tag matching, `MemWr` latched payload execution, and full backpressure holding under stalled `m_cpl_tready`. |
 | [`test_asp_router_cocotb`](../../../../sim/cocotb/test_asp_router_cocotb.py) | `asp_router` | **PASS** | Proves 512-bit vector channel routing (`CONTROL`, `TELEMETRY`, `ESC_SERIAL`), unknown channel drop, backpressure propagation, and 3-way egress priority arbitration (`Wishbone CplD` > `IMU Stream` > `ESC Stream`). |
 | [`test_asp_sys_regs_cocotb`](../../../../sim/cocotb/test_asp_sys_regs_cocotb.py) | `asp_sys_regs` | **PASS** | Proves `REG_SYS_ID_REV` (`0xABF10164`), `REG_SYS_VENDOR_ID` (`0x19981ACC`), R/W scratchpad, active-low LED GPIO bits, and atomic 64-bit nanosecond timestamp latching across 32-bit rollover. |
-| [`test_asp_axis_fifo_cocotb`](../../../../sim/cocotb/test_asp_axis_fifo_cocotb.py) | `asp_axis_fifo` | **PASS** | Proves hostile backpressure torture resilience (randomized inter-byte stalls, framing lock). |
-| [`test_asp_spi_frontend_cocotb`](../../../../sim/cocotb/test_asp_spi_frontend_cocotb.py) | `asp_spi_frontend` | **PASS** | Proves Dual-SPI Mode 0 command handling: `0xA0` (32-bit status frame), `0xA1` (64B ingress write burst), `0xA2` (64B egress read burst). |
+| `test_asp_axis_fifo_cocotb` | `asp_axis_fifo` | **PASS** | Proves hostile backpressure torture resilience (randomized inter-byte stalls, framing lock). |
+| `test_asp_spi_frontend_cocotb` | `asp_spi_frontend` | **PASS** | Proves Dual-SPI Mode 0 command handling: `0xA0` (32-bit status frame), `0xA1` (64B ingress write burst), `0xA2` (64B egress read burst). |
 
 ---
 

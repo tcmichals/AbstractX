@@ -275,9 +275,8 @@ configuration:
   AXI4-Lite slave for registers, and `pio2_ring_dma` on `S_AXI_HP0` with one DDR ring per channel
   for streams (`generic-uio`, uncached carveout). The Xilinx AXI MCDMA plan is dropped. As of pio2
   `89fc1b6` (the submodule pin) `pio2_zynq_adapter` / `pio2_ring_dma` are specified, not yet in RTL.
-* **Done (2026-11-05, `73631b0`)**: the fixed-function cores and `asp_axi_dma.sv` are removed; both tops
-  are all-PIO ([SPEC-TLP-07]). (2026-11-11: the SPI-link `asp_top` used by the non-Zynq boards is
-  superseded by abstractx-fpga, which has its own fixed-function cores; see [SPEC-TLP-07] scope.)
+* **Done (2026-11-05, `73631b0`)**: the fixed-function cores and `asp_axi_dma.sv` are removed;
+  the top is all-PIO ([SPEC-TLP-07]).
 * **Verified by**: `cocotb-regression`, `board-bringup`
 * **Implementation Target**: `rtl/pio/`, `rtl/asp_pio_wrap.sv`, `hw/zynq7000/qmtech_zynq7020/rtl/top_qmtech_zynq7020.sv`, `targets/zynq7000/`
 * **Not implemented yet**: decided 2026-10-30; UART PIO program, DMA path choice and endpoint mapping are open (`TODO.md` section 2a).
@@ -296,7 +295,7 @@ configuration:
   program on this top (pio2 tests the program on its own core).
 * **Refines**: `[SPEC-ARCH-01]`
 * **Method**: `Test`
-* **Verified by**: `cocotb-regression` (`sim-test-tlp64-top`: shared pin map and PIO path on `asp_top`), `rtl-lint`
+* **Verified by**: `cocotb-regression` (`sim/cocotb/test_asp_pio_tlp_path_cocotb.py`: PIO path; the pin map has no test, [SPEC-TLP-07]), `rtl-lint`
 * **Implementation Target**: `hw/zynq7000/qmtech_zynq7020/rtl/top_qmtech_zynq7020.sv`, `rtl/asp_pio_pins.sv`
 
 ### `[SPEC-ZYNQ-08]` Nanosecond Monotonic Hardware Timer

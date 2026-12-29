@@ -363,7 +363,7 @@ Design in detail: [`targets/SPECIFICATION.md`](targets/SPECIFICATION.md). Measur
 
 AbstractX applications are written against the universal `abstractx::` API and compile identically with **zero application-level `#ifdef` directives** across multiple silicon topologies:
 
-| Metric | [Raspberry Pi Pico 2 W](targets/pico2w_rp2350/SPECIFICATION.md) | [Espressif ESP32-P4](docs/tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md) | [Radxa Cubie A5E (Pure Silicon)](docs/tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md) | [Radxa Cubie A5E + FPGA](docs/tier3_targets/hardware/TANG9K_PINOUT.md) | [AMD Zynq / Gowin Tang](docs/tier3_targets/hardware/TANG9K_PINOUT.md) |
+| Metric | [Raspberry Pi Pico 2 W](targets/pico2w_rp2350/SPECIFICATION.md) | [Espressif ESP32-P4](docs/tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md) | [Radxa Cubie A5E (Pure Silicon)](docs/tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md) | [Radxa Cubie A5E + FPGA](https://github.com/tcmichals/abstractx-fpga) | [AMD Zynq / Gowin Tang](https://github.com/tcmichals/abstractx-fpga) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Silicon Architecture** | Dual ARM Cortex-M33 @ 150 MHz | Dual RISC-V @ 400 MHz | Quad AArch64 A55 + RISC-V E906 (No FPGA) | Quad AArch64 A55 + E906 + FPGA Fabric | Dual ARM Cortex-A9 + FPGA Fabric |
 | **Floating-Point Engine** | Hardware single-precision FPU | Hardware single/double FPU | Hardware ARM NEON FPU | Hardware ARM NEON FPU + FPGA DSPs | Hardware VFPv3 FPU + FPGA DSPs |
@@ -443,12 +443,12 @@ On the Allwinner T527 heterogeneous architecture (quad Cortex-A55 Linux + XuanTi
 
 ## 13. FPGA Offloading: 100% PIO (`pio2`) on the Zynq, Auto-DMA & 64-Byte TLP Integration
 
-> **Scope (owner decision 2026-11-11, flight `[SPEC-FLIGHT-08]`)**: this section is the QMTech Zynq-7020. pio2 does not fit the small FPGAs, so the Tang Nano 9K / 20K and every other non-Zynq FPGA use the Wishbone framework in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) (TLP router, `asp_wishbone_master`, fixed-function cores, SPI front end; simulation only so far). The SPI-link `asp_top` and the non-Zynq board tops in this repository are superseded by it and kept until the owner approves their removal.
+> **Scope (owner decision 2026-11-11, flight `[SPEC-FLIGHT-08]`)**: this section is the QMTech Zynq-7020. pio2 does not fit the small FPGAs, so the Tang Nano 9K / 20K and every other non-Zynq FPGA use the Wishbone framework in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) (TLP router, `asp_wishbone_master`, fixed-function cores, SPI front end; simulation only so far).
 
 On the Zynq, **FPGA I/O offloading is 100% PIO (`[SPEC-ZYNQ-07]`)**. Rather than burning CPU cycles executing software driver routines or maintaining a separate fixed-function RTL core for every peripheral protocol, the Zynq target uses the **[`rtl/pio`](rtl/pio) (`pio2` submodule)** Programmable I/O tile backed by autonomous DMA:
 * **[`rtl/pio/src/rtl/asp_pio_tile.sv`](rtl/pio/src/rtl/asp_pio_tile.sv) (`pio2` submodule)**: **Autonomous Programmable I/O Tile** with 4 concurrent state machines running RP2040/RP2350 PIO microcode, its own AXI4-Lite register interface (bridged via [`rtl/asp_pio_wrap.sv`](rtl/asp_pio_wrap.sv), `[SPEC-TLP-05]`), DMA engine, rings, and trace. Every FPGA peripheral—SPI IMU auto-read, bidirectional DShot, ESC serial passthrough, high-speed UART, RC PWM decoding, and NeoPixel—runs as a PIO program with DMA.
 * **Zero Custom Kernel Drivers on Zynq (`[SPEC-ZYNQ-07]`)**: On Zynq-7000, the Cortex-A9 reaches `pio2` through `generic-uio` only: control registers over AXI GP0, streaming data in DDR rings written by `pio2`'s own DMA over HP0, and a single interrupt.
-* **[`rtl/asp_top.sv`](rtl/asp_top.sv) & [`rtl/asp_router.sv`](rtl/asp_router.sv)**: Switch fabric wrapper and full-crossbar AXI-Stream router switching 64B TLP packets by channel tag.
+* **[`rtl/asp_router.sv`](rtl/asp_router.sv)**: AXI-Stream router switching 64B TLP packets by channel tag.
 * **Fixed-Function Cores**: the earlier standalone cores (`asp_imu_auto_dma`, `asp_dshot_core`, `asp_uart_core`, `asp_pwm_decoder`, `asp_neopixel_core`) were removed from this repository on 2026-11-05 ([SPEC-TLP-07]); since 2026-11-11 their maintained versions for the Tang Nano and other non-Zynq FPGAs live in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) behind its Wishbone master.
 
 ```text
@@ -534,12 +534,11 @@ AbstractX/
 │   ├── linux/                        # Linux Host / SITL / Radxa Cubie A5E (POSIX epoll reactor)
 │   ├── allwinner_e906/               # XuanTie E906 RISC-V coprocessor BSP & shared SRAM
 │   └── esp32p4/                      # ESP32-P4 dual-core RISC-V BSP
-├── rtl/                              # Synthesizable SystemVerilog FPGA switch fabric
-│   ├── asp_top.sv                    # Top-level switch fabric wrapper
-│   ├── asp_router.sv                 # AXI-Stream packet router
-│   ├── pio/asp_pio_tile.sv           # Quad-SM Autonomous PIO tile (RP2040 ISA)
-│   ├── imu/asp_imu_auto_dma.sv       # Hardware IMU Auto-DMA core
-│   └── motor/asp_dshot_core.sv       # 4-Channel hardware DShot motor core
+├── rtl/                              # FPGA fabric of the Zynq-7020 (other FPGAs: abstractx-fpga)
+│   ├── asp_router.sv                 # 64-byte packet router
+│   ├── asp_ctrl_plane.sv             # Control packets to AXI4-Lite registers
+│   ├── asp_pio_wrap.sv, pio_tlp/     # PIO tile and its packet data path
+│   └── pio/                          # pio2 submodule: PIO tile (RP2040 ISA)
 ├── tools/                            # Developer tooling, schema compilers & auditors
 │   ├── spectrace.py                  # SpecTrace master CLI (round-tripping & review)
 │   ├── audit_specs.py                # Specification-to-code traceability auditor

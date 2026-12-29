@@ -119,10 +119,8 @@ stayed hidden until 2026-10-14).
 | `check-rtl-lint` | rtl-lint | check | Verilator `-Wall` | to add |
 | `check-rtl-synth` | rtl-synth-check | check | Yosys `check` (multi-drivers) | to add |
 | `check-rtl-sim` | cocotb-regression | check | all cocotb targets | `tools/run_cocotb.py` |
-| `check-fpga-build` | fpga-build | check | bitstream builds | to add |
 | `check-traceability` | spec-change-review (part) | check | no untraced change (`--strict`) | `tools/spectrace_matrix.py` |
 | `check-board` | board-bringup | check | on-silicon behaviour (manual steps, recorded) | manual + `record-evidence` |
-| `measure-fpga-fit` | fpga-fit | measure | LUT, FF, Fmax per board | to add (parse nextpnr) |
 | `measure-memory` | memory-footprint | measure | ELF sections per target vs budget | `tools/track_memory_footprint.py` |
 | `measure-tests` | (new) | measure | test count, pass count, runtime per suite | to add |
 | `measure-coverage` | (new) | measure | matrix: VERIFIED / total | `spectrace_matrix --matrix --json` |
@@ -144,10 +142,10 @@ One JSON object per line in `docs/verification/evidence/<YYYY-MM>/<host>.jsonl`
 by skill runners, committed with the change it proves:
 
 ```json
-{"time": "2026-10-15T04:30:00Z", "commit": "d376d22", "skill": "measure-fpga-fit",
- "requirements": ["SPEC-TN20K-03"], "result": "pass",
- "metrics": {"board": "tang_nano20k", "lut_pct": 22, "dff_pct": 30, "fmax_mhz": 121.85},
- "host": "pc-1", "tool_versions": {"nextpnr": "himbaechel 0.x"}, "notes": ""}
+{"time": "2026-10-15T04:30:00Z", "commit": "d376d22", "skill": "measure-memory",
+ "requirements": ["SPEC-E906-MEM-01"], "result": "pass",
+ "metrics": {"image": "e906_repl_app", "sram_fast_bytes": 145305},
+ "host": "pc-1", "tool_versions": {"gcc": "15.2.0"}, "notes": "format example, not a measurement"}
 ```
 
 - Append-only; never edited (a correction is a new record).
@@ -302,7 +300,7 @@ Details: [`TOOLING.md`](TOOLING.md) §4.
 3. **Verdicts with evidence**: `STALE` and `FAILING` from the ledger + git history.
 4. **Runners** for the prose-only skills (`check-host-tests`, `check-asan-ubsan`,
    `check-tsan`, `check-rtl-lint`, `check-rtl-synth`, `check-e906-disasm`,
-   `measure-fpga-fit`, `measure-tests`).
+   `measure-tests`).
 5. **Trends**: `measure-trends` reads the ledger, thresholds per metric, worsening
    = Detect event.
 6. **Feedback tooling**: `record-lesson` drafts the log entry with its category

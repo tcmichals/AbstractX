@@ -1,6 +1,6 @@
 # AbstractX Zynq-7000 platform
 
-Shared platform integration for Zynq-7000 boards. This directory is a peer of `hw/tang9k` and `hw/primer20k`.
+Shared platform integration for Zynq-7000 boards.
 
 ```text
 hw/zynq7000/

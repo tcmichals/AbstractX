@@ -6,13 +6,11 @@
 > **Scope (owner decision 2026-11-11, flight `[SPEC-FLIGHT-08]`)**: this all-PIO fabric (pio2) is for the
 > QMTech Zynq-7020 only. The Tang Nano 9K / 20K and every other non-Zynq FPGA use the Wishbone framework in
 > [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga), because pio2 does not fit the small parts.
-> `asp_top.sv`, `spi/` and the non-Zynq board tops in `hw/` are superseded by abstractx-fpga and kept until
-> the owner approves their removal.
 
 ## 1. Structure (all-PIO, `[SPEC-TLP-07]`)
 
-The FPGA carries no protocol-specific cores. A host link (Dual-SPI frontend, or the Zynq PS through
-`asp_axi_lite_bridge`) delivers 64-byte TLPs to `asp_router`: channel `0x01` (CONTROL) goes to the
+The FPGA carries no protocol-specific cores. The Zynq PS, through
+`asp_axi_lite_bridge`, delivers 64-byte TLPs to `asp_router`: channel `0x01` (CONTROL) goes to the
 register master, every other channel to the PIO tile (pio2, `rtl/pio/`), whose programs drive every
 peripheral pin through the fixed pin map in `asp_pio_pins`.
 
@@ -20,25 +18,21 @@ peripheral pin through the fixed pin map in `asp_pio_pins`.
 | :--- | :--- |
 | `0x400000xx` | `asp_sys_regs`: ID, scratch, LEDs, 64-bit timestamp |
 | `0x400007xx`-`0x400008xx` | PIO tile (`asp_pio_wrap`), TLP data path registers in the wrapper |
-| anything else | no slave: the access completes with data 0 |
+| anything else | no slave: the access completes with DECERR |
 
 ## 2. Modules in this directory
 
 | File | Module | Purpose (first comment line) |
 | :--- | :--- | :--- |
 | [`asp_axi_lite_bridge.sv`](asp_axi_lite_bridge.sv) | `asp_axi_lite_bridge` | AbstractX AXI4-Lite to 64-Byte TLP Bridge |
-| [`asp_axis_fifo.sv`](asp_axis_fifo.sv) | `asp_axis_fifo` | Ingress (Slave) Port |
 | [`asp_ctrl_plane.sv`](asp_ctrl_plane.sv) | `asp_ctrl_plane` | Control plane shared by every top ([SPEC-TLP-07], [SPEC-TLP-04]): CONTROL TLPs -> asp_tlp_axil_master |
 | [`asp_pio_pins.sv`](asp_pio_pins.sv) | `asp_pio_pins` | Fixed PIO GPIO <-> board port map shared by every top ([SPEC-TLP-07] pin table). |
 | [`asp_pio_wrap.sv`](asp_pio_wrap.sv) | `asp_pio_wrap` | PIO tile (pio2 submodule, AXI4-Lite register port, AXI-Stream FIFO ports) as an AXI4-Lite slave of |
 | [`asp_router.sv`](asp_router.sv) | `asp_router` | AbstractX 64-byte TLP router, all-PIO fabric ([SPEC-TLP-07]). |
 | [`asp_sys_regs.sv`](asp_sys_regs.sv) | `asp_sys_regs` | AbstractX System, ID & Master Timestamp Registers (AXI4-Lite slave through Forencich axil_reg_if) |
 | [`asp_tlp_axil_master.sv`](asp_tlp_axil_master.sv) | `asp_tlp_axil_master` | Control TLPs -> AXI4-Lite ([SPEC-TLP-04]). MemWrite: N posted writes; MemRead: N reads, one CplD. |
-| [`asp_top.sv`](asp_top.sv) | `asp_top` | AbstractX Top-Level Fabric Integrator (64-Byte TLP Profile) |
 | [`pio_tlp/asp_pio_tlp_ingress.sv`](pio_tlp/asp_pio_tlp_ingress.sv) | `asp_pio_tlp_ingress` | PIO tile TLP ingress: queue of TLPs in block RAM, dealt to the SM TX FIFOs in groups. |
 | [`pio_tlp/asp_pio_tlp_shim.sv`](pio_tlp/asp_pio_tlp_shim.sv) | `asp_pio_tlp_shim` | PIO tile TLP egress: rounds of RX words from the masked SMs framed into 64-byte TLPs, plus |
-| [`spi/asp_spi_frontend.sv`](spi/asp_spi_frontend.sv) | `asp_spi_frontend` | AbstractX Configurable SPI / Dual-SPI 64-Byte TLP Frontend |
-| [`spi/asp_spi_reg_bank.sv`](spi/asp_spi_reg_bank.sv) | `asp_spi_reg_bank` | SPI byte seam: SPI transport shim -> reg-bank |
 
 The PIO tile itself, its programs and its own tests are in the pio2 submodule (`rtl/pio/`, its README
 and `docs/SPECIFICATION.md`).
@@ -47,4 +41,3 @@ and `docs/SPECIFICATION.md`).
 
 * `tools/rtl_lint.sh` (rtl-lint skill), Yosys `check -assert` (rtl-synth-check)
 * `python3 tools/run_cocotb.py` (cocotb-regression; every target under a 60 s limit)
-* `make -f hw/Makefile tang_nano20k_fit` (fpga-fit)

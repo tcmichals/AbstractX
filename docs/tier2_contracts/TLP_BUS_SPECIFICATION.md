@@ -112,13 +112,6 @@ Nano 9K / 20K and other non-Zynq FPGAs use the Wishbone fabric of
 [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga), whose register map (with fixed-function
 cores) is defined there; the TLP framing in section 1 is shared.
 
---- | :--- | :--- |
-| `0x40000000 - 0x40000014` | **System ID & Central Timer** | Device ID (`0xABF10164`), Monotonic 64-bit nanosecond timer. |
-| `0x40000100 - 0x400001FF` | **IMU Auto-DMA Core** | Auto-DMA trigger config, SPI clock divisor, sample buffer. |
-| `0x40000200 - 0x400002FF` | **DShot Motor Core** | 4-channel motor pulse width registers (1000–2000 µs / DShot300). |
-| `0x40000300 - 0x40000310` | **PWM Receiver Decoder** | 4-channel input capture pulse width registers (1000–2000 µs). |
-| `0x40000400 - 0x400004FF` | **NeoPixel Core** | WS2812B RGB dynamic animation & color registers. |
-
 ---
 
 ## 3. Physical transport: the dual SPI link to the FPGA
@@ -137,7 +130,8 @@ The 50 MHz stated here before was never possible with that FPGA design; the link
 * An egress read with no TLP pending returns 64 zero bytes (no CRC), as before.
 * **Refines**: `[SPEC-TLP-01]`
 * **Method**: `Test`
-* **Verified by**: `cocotb-regression` (`test_asp_spi_frontend_cocotb`, `test_asp_top_pio_cocotb`: CRC checked against `zlib.crc32`, little-endian), `fpga-fit` (Fmax)
+* **Verified by**: `host-tests` (`sim/test_e902_fpga_cosim.cpp`; skipped where abstractx-fpga has no `tang_nano20k_link`)
+* **Implementation Target**: `targets/allwinner_e902/include/hal/fpga_link.hpp` (host side). The FPGA side is in abstractx-fpga (removed here 2026-12-29).
 
 ```mermaid
 flowchart LR

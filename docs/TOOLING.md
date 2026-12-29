@@ -82,7 +82,6 @@ Status: **exists** = in the repo and in use; **planned** = described in
 | Tool | What it does | Status |
 | :--- | :--- | :--- |
 | `tools/e906_rpmsg_bridge.py` | `/dev/rpmsgN` ↔ UDP for the E906 `abstractx-trace` / `abstractx-tlp` endpoints | exists (host-tested) |
-| `hw/tang_nano20k/gen_fitonly_cst.py` | fit-only pin file from the package pin list | exists |
 
 ---
 

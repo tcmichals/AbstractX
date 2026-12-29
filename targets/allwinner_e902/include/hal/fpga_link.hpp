@@ -31,6 +31,7 @@ inline constexpr size_t  kTlp = 64, kCrcAt = 60;
 // @rule TURN-1 (the host drops it)
 inline constexpr size_t  kDummy = 1;            // turnaround byte before read data
 
+// @impl [SPEC-TLP-CRC-01] docs/tier2_contracts/TLP_BUS_SPECIFICATION.md
 // IEEE 802.3 (zlib.crc32), a byte at a time: with a table of 1 KB.
 inline constexpr std::array<uint32_t, 256> kCrcTable = [] {
     std::array<uint32_t, 256> t{};

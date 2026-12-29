@@ -71,8 +71,6 @@ SKILL_MAP = {
     "check-e906-disasm": {"disasm:e906"},
     "memory-footprint": {"elf:e906", "elf:pico2w", "elf:esp32p4"},
     "measure-memory": {"elf:e906", "elf:pico2w", "elf:esp32p4"},
-    "fpga-fit": {"fpga-fit:tang_nano20k", "fpga-fit:primer20k"},
-    "measure-fpga-fit": {"fpga-fit:tang_nano20k", "fpga-fit:primer20k"},
     "spectrace-matrix": {"spectrace:matrix"},
 }
 

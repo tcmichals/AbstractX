@@ -690,7 +690,7 @@ sequenceDiagram
 * **Channel Routing**:
   - `Channel::Telemetry` (`0x02`): CTF Stream 1 (`ImuSamplePayload` 23B, `GpsFixPayload` 35B).
   - `Channel::FlightLog` / `Channel::Debug` (`0x03` / `0x04`): CTF Stream 0 (`CoroEventPayload` 17B), CTF Stream 2 (`HalIoPayload` 16B / `TlpTracePayload` 19B).
-* **Verified by**: `host-tests` (`sim/test_tlp_msg.cpp`: payload words and offsets), `cocotb-regression` (`sim/cocotb/test_asp_top_pio_cocotb.py`: TLPs built with `"<BBBBIHHQ"` through Dual-SPI) (was `sim/cocotb/test_asp_tlp_64b_cocotb.py`), `hw-sw-register-parity` (`tools/check_register_parity.py`: TLP layout in the package, C header and Python)
+* **Verified by**: `host-tests` (`sim/test_tlp_msg.cpp`: payload words and offsets), `cocotb-regression` (`sim/cocotb/test_asp_tlp_axil_master_cocotb.py`: TLPs built with `"<BBBBIHHQ"`), `hw-sw-register-parity` (`tools/check_register_parity.py`: TLP layout in the package, C header and Python)
 * **Implementation Target**: `include/asp_tlp64.hpp`, `include/asp_tlp64.h`
 
 ### `[SPEC-TLP-02]` Memory-Mapped Virtual Addressing & Routing
@@ -744,13 +744,12 @@ sequenceDiagram
   `asp_pio_wrap` serves their register offsets itself (`OUT_CFG 0x0C`, `OUT_TIMEOUT 0x90`,
   `IN_CFG 0x94`, `IN_STATUS 0x98`, software trigger `SMx + 0x1C`); every other access goes to the tile.
   In the tile those offsets read 0 and writes do nothing.
-* **Requirement**: every board top and the cocotb `asp_top` build read the wrapper, `rtl/pio_tlp/`, the
+* **Requirement**: the Zynq top and the cocotb builds read the wrapper, `rtl/pio_tlp/`, the
   Forencich AXI blocks (pio2 `third_party/verilog-axi`, unmodified) and the submodule RTL from one list per build; `git submodule update --init --recursive`
   fetches the submodule. The submodule pin is a commit on pio2's `origin/main`, so a clone resolves it.
-* **Verified by**: `cocotb-regression` (`sim-test-tlp64-top`: TLP over Dual-SPI into `asp_top`, through
-  the wrapper; `sim/cocotb/test_asp_pio_wrap_cocotb.py`: AXI4-Lite writes and reads to local and tile
-  registers with random backpressure), `rtl-lint`, `fpga-build`
-* **Implementation Target**: `rtl/asp_pio_wrap.sv`, `rtl/asp_top.sv`
+* **Verified by**: `cocotb-regression` (`sim/cocotb/test_asp_pio_wrap_cocotb.py`: AXI4-Lite writes and reads to local and tile
+  registers with random backpressure), `rtl-lint`
+* **Implementation Target**: `rtl/asp_pio_wrap.sv`
 
 ### `[SPEC-TLP-06]` PIO Tile TLP Data Path (from pio2 `[SPEC-PIO-04]`, `[SPEC-PIO-10]`)
 * **Goal**: a PIO program gets its data from TLPs and returns its results as TLPs without the CPU
@@ -769,7 +768,7 @@ sequenceDiagram
     combinational loop. This link is internal to `asp_pio_wrap`; no AXI checker is attached to it.
 * **Requirement (ingress queue, why)**: the tile copies each accepted TLP into a queue of 32 slots in
   block RAM, one word per clock (ingress is held at most 11 clocks per TLP), and deals from the queue.
-  `asp_spi_frontend` holds one TLP and the router has one ingress for every channel, so a tile that
+  The host link holds one TLP and the router has one ingress for every channel, so a tile that
   held ingress until a slow program (ESC serial: 0.5 ms per byte) drained would make control TLPs
   drop. Ingress waits only when the queue is full; the host tracks space through `IN_STATUS`.
 * **Requirement (egress)**: a *round* takes one RX word from every SM in the `OUT_CFG` mask in the same
@@ -798,21 +797,18 @@ sequenceDiagram
   `0x90 OUT_TIMEOUT` = idle timeout in clocks `[23:0]` (0 = only `burst_words` sends); `0x94 IN_CFG` =
   `EN[0]`, `CHANNEL[15:8]`; `0x98 IN_STATUS` (read) = queued TLPs `[5:0]`, `BUSY[8]`.
 * **Verified by**: `cocotb-regression` (`sim/cocotb/test_asp_pio_tlp_path_cocotb.py`, moved from pio2:
-  ingress groups, backpressure, egress rounds, burst and idle timeout, through `asp_pio_wrap`;
-  `sim-test-tlp64-top`), `rtl-lint`, `rtl-synth-check`
+  ingress groups, backpressure, egress rounds, burst and idle timeout, through `asp_pio_wrap`), `rtl-lint`, `rtl-synth-check`
 * **Implementation Target**: `rtl/pio_tlp/asp_pio_tlp_ingress.sv`, `rtl/pio_tlp/asp_pio_tlp_shim.sv`,
   `rtl/asp_pio_wrap.sv`
 
-### `[SPEC-TLP-07]` `asp_top` Is All-PIO: Link, Router, Control, System Registers, PIO Tile
+### `[SPEC-TLP-07]` The Fabric Is All-PIO: Router, Control, System Registers, PIO Tile
 * **Scope (project owner, 2026-11-11, flight `[SPEC-FLIGHT-08]`)**: all-PIO is the Zynq-7020 design
   (`top_qmtech_zynq7020.sv` shares `asp_router`, `asp_ctrl_plane`, `asp_pio_wrap` and `asp_pio_pins`).
   pio2 does not fit the small FPGAs, so the Tang Nano 9K / 20K, Tang Primer 20K, CYC1000 and any other
   non-Zynq part use the Wishbone framework in
   [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) (DShot, IMU auto-DMA, PWM decode, UART,
-  NeoPixel and system blocks behind its own TLP router and SPI front end; simulation only so far). The
-  SPI-link `asp_top`, `rtl/spi/` and the non-Zynq board tops in `hw/` are superseded by abstractx-fpga and
-  are kept, with their tests, until the owner approves their removal. The removal of the dedicated cores
-  below is final for this repository only; abstractx-fpga carries its own versions.
+  NeoPixel and system blocks behind its own TLP router and SPI front end). The SPI-link top (`asp_top`), its SPI
+  front end and the non-Zynq board tops were removed here on 2026-12-29 (owner); abstractx-fpga has them.
 * **Decision (project owner, 2026-11-05)**: the dedicated cores are removed from every top:
   `asp_dshot_core`, `asp_pwm_decoder`, `asp_neopixel_core`, `asp_uart_core`, `asp_imu_auto_dma`, and the
   unused `asp_axi_dma` and `asp_ila_trace`. pio2 `[SPEC-PIO-*]` migration rule asks for a PIO program with
@@ -825,7 +821,7 @@ sequenceDiagram
   | IMU SPI burst (auto read) | `imu_spi_burst.pio` | pio2 core test |
   | WS2812 NeoPixel, RC PWM capture, general UART | none | **not available** until a program exists |
 
-* **Requirement (blocks)**: `asp_top` = `asp_spi_frontend` (link) -> `asp_router` -> `asp_ctrl_plane`
+* **Requirement (blocks)**: host link (`asp_axi_lite_bridge` on the Zynq) -> `asp_router` -> `asp_ctrl_plane`
   (`asp_tlp_axil_master` -> Forencich `axil_crossbar` -> `asp_sys_regs` at `0x40000000`/256 B and the PIO
   tile `asp_pio_wrap` at `0x40000700`/512 B). An access elsewhere gets `DECERR`, which the master
   reports in the completion ([SPEC-TLP-04]); nothing hangs. No Wishbone (2026-11-05).
@@ -839,7 +835,7 @@ sequenceDiagram
   it is accepted, taking no new request meanwhile (2026-11-05: the former Wishbone master's emit state
   set `tvalid` on every clock, so a completion accepted there was sent again and the next read
   overwrote it).
-* **Requirement (pins)**: the board-facing ports of `asp_top` keep their names (board tops and constraint
+* **Requirement (pins)**: the board-facing ports keep their names (constraint
   files do not change) and are wired to fixed PIO GPIO numbers:
 
   | GPIO | Port | Dir | Level when the PIO does not drive it (`pindir` = 0) |
@@ -858,10 +854,11 @@ sequenceDiagram
   An output port is `o_gpio_out[k]` while `o_gpio_pindir[k]` is 1, else the idle level above. Inputs not
   in the table read 0. Motor pins are output-only at the board ports; bidirectional DShot receive needs
   `inout` pads (EL-1027-20, open). The motor outputs pass the failsafe gate of `[SPEC-TLP-08]` once it exists.
-* **Verified by**: `cocotb-regression` (`sim-test-tlp64-top`: control TLPs through `asp_top`;
-  `sim/cocotb/test_asp_top_pio_cocotb.py`: a TLP on a PIO channel reaches the tile, a PIO program drives a
-  motor pin, idle levels, an unmapped address completes with DECERR), `rtl-lint`, `rtl-synth-check`, `fpga-fit`
-* **Implementation Target**: `rtl/asp_top.sv`, `rtl/asp_router.sv`, `rtl/asp_ctrl_plane.sv`, `rtl/asp_pio_pins.sv`
+* **Verified by**: `cocotb-regression` (`sim/cocotb/test_asp_router_cocotb.py`: routing and held egress;
+  `sim/cocotb/test_asp_tlp_axil_master_cocotb.py`: control plane, DECERR), `rtl-lint`, `rtl-synth-check`
+* **Not implemented yet**: a test of the pin map (`asp_pio_pins`) and of router, control plane and PIO tile together. The
+  only one ran on the removed `asp_top` (2026-12-29); the Zynq top has no simulation.
+* **Implementation Target**: `rtl/asp_router.sv`, `rtl/asp_ctrl_plane.sv`, `rtl/asp_pio_pins.sv`
 
 ## 3. Hardware Abstraction Layer Specifications (`SPEC-HAL`)
 
@@ -1014,7 +1011,7 @@ sequenceDiagram
   `await_suspend` (AGENTS §10.4c).
 * **Worked examples** (all host-tested against one fake bus driver):
   * FPGA Dual-SPI TLP link (abstractx-fpga `docs/tier2_contracts/TLP_BUS_SPECIFICATION.md` chapter 3,
-    `rtl/spi/asp_spi_frontend.sv`): write = `{0xA1}` on 1 lane, then 64 TLP bytes on 2 lanes;
+    its `rtl/spi/asp_spi_frontend.sv`): write = `{0xA1}` on 1 lane, then 64 TLP bytes on 2 lanes;
     read = `{0xA2}` on 1 lane, then 64 bytes in on 2 lanes; 8 + 256 SCLK cycles per TLP.
   * SPI NOR fast read: dual output `{0x3B, A23..A0, dummy}` on 1 lane, then N bytes on 2 lanes;
     quad output `0x6B` with 4 lanes.
@@ -1572,14 +1569,6 @@ said no target implemented anything; that was out of date.
   FPGA trace source now.
 * **Verified by**: `rtl-lint`, `rtl-synth-check`
 * **Implementation Target**: `rtl/asp_ila_trace.sv` (removed)
-
----
-
-## 6. Target Silicon Platform Specifications (`SPEC-TARGET`)
-
-### `[SPEC-TARGET-01]` Trenz CYC1000 Intel Cyclone 10 LP Target Platform
-* **Requirement**: AbstractX must support the Trenz Electronic CYC1000 board featuring the Intel/Altera Cyclone 10 LP (`10CL025YU256C8G`, 25K LEs, 66 M9K BRAMs). The top-level fabric must support the onboard 12.0 MHz oscillator, an Arduino MKR-compatible SPI slave header for host communication, a dedicated SPI master for an ICM-42688-P IMU, and 4 DShot/PWM motor pins with total fabric utilization $< 2,000$ LEs ($< 8\%$ of device capacity).
-* **Implementation Target**: `docs/tier3_targets/hardware/CYC1000_PINOUT.md`
 
 ---
 

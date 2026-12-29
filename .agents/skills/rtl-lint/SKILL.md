@@ -13,7 +13,7 @@ description: "Check skill. RTL is free of multi-driven signals, width errors and
 
 ```bash
 tools/rtl_lint.sh                    # every rtl/*.sv, rtl/*/*.sv and hw/**/rtl/*.sv as its own top
-tools/rtl_lint.sh rtl/asp_top.sv     # chosen files
+tools/rtl_lint.sh rtl/asp_router.sv  # chosen files
 ```
 
 One include list and the waiver files (`rtl/pio/src/rtl/third_party.vlt`,

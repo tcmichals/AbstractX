@@ -32,8 +32,7 @@ wins over everything else. Old designs are deleted, not kept here: git has them 
 | ESP32-P4 (stub) | [`targets/esp32p4`](../targets/esp32p4/SPECIFICATION.md) | [board and errata](tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md) |
 | Zynq-7000 | [shared](../hw/zynq7000/SPECIFICATION.md), [QMTech](../hw/zynq7000/qmtech_zynq7020/SPECIFICATION.md), [ALINX](../hw/zynq7000/alinx_ac7020c/SPECIFICATION.md) | [overview](../hw/zynq7000/README.md), [device tree](../hw/zynq7000/DEVICE_TREE_CONFIGURATION.md), [QMTech board](../hw/zynq7000/qmtech_zynq7020/README.md) and [its RTL](../hw/zynq7000/qmtech_zynq7020/rtl/README.md), [ALINX board](../hw/zynq7000/alinx_ac7020c/README.md) and [its RTL](../hw/zynq7000/alinx_ac7020c/rtl/README.md) |
 | Zynq IMU test | [specification](../hw/zynq7000/testApps/imu_backend_validation_poc/SPECIFICATION.md) | [readme](../hw/zynq7000/testApps/imu_backend_validation_poc/README.md) |
-| Tang Nano 20K | [`hw/tang_nano20k`](../hw/tang_nano20k/SPECIFICATION.md) | [Tang 9K pins](tier3_targets/hardware/TANG9K_PINOUT.md), [Primer 20K pins](tier3_targets/hardware/PRIMER20K_PINOUT.md); new work is in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) |
-| CYC1000 | `[SPEC-TARGET-01]` in the core specification | [pins](tier3_targets/hardware/CYC1000_PINOUT.md), [with the Cubie A5E](tier3_targets/hardware/CUBIE_A5E_CYC1000_INTEGRATION.md) |
+| Other FPGAs (Tang, Primer, CYC1000) | in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) | |
 
 **Packets and links**: [64-byte packets](tier2_contracts/TLP_BUS_SPECIFICATION.md), [packets over RPMsg](tier2_contracts/TLP_OVER_RPMSG_ROUTING.md),
 [open and close](tier2_contracts/LIFECYCLE_OPEN_CLOSE_CONTRACT.md), [FPGA fabric](../rtl/README.md).
@@ -61,8 +60,8 @@ wins over everything else. Old designs are deleted, not kept here: git has them 
 * Rules for people and AI tools: [`AGENTS.md`](../AGENTS.md), used by [`CLAUDE.md`](../CLAUDE.md) and [`GEMINI.md`](../GEMINI.md).
 * Requirements and checks: [guide](SPECTRACE_GUIDE.md), [requirements of the tools](SPECTRACE.md), [matrix](verification/TRACEABILITY_MATRIX.md) (generated),
   [template for a new specification](SPEC_TEMPLATE.md), [tools](TOOLING.md).
-* Build and test: [build](verification/BUILD.md), [end to end](verification/E2E_VERIFICATION.md), [cocotb](../sim/cocotb/README.md),
-  [AXI-Stream tests](verification/AXIS_TESTING_FRAMEWORK.md), [adversarial review](verification/SASHIKO_ADVERSARIAL_REVIEW_AND_CPPUTEST_GUIDE.md),
+* Build and test: [build](verification/BUILD.md), [cocotb](../sim/cocotb/README.md),
+  [adversarial review](verification/SASHIKO_ADVERSARIAL_REVIEW_AND_CPPUTEST_GUIDE.md),
   [evidence](verification/evidence/validation/README.md).
 * What went wrong and what is open: [engineering log](../engineering_log.md), [to do](../TODO.md).
 * [Third-party code](THIRD_PARTY.md).

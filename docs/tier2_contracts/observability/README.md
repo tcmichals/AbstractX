@@ -138,13 +138,7 @@ cmake --build build-host --target gps_imu_app
 python3 tools/visualizer/abstractx_studio.py --port 9870
 ```
 
-### Option C: Hardware Co-Simulation (Cocotb + Verilator)
-Stream FPGA RTL Auto-DMA directly into the visualizer:
-```bash
-python3 tools/run_sitl_gui_demo.py --mode cocotb-live
-```
-
-### Option D: Embedded Hardware Target (Pico 2 W / ESP32-P4)
+### Option C: Embedded Hardware Target (Pico 2 W / ESP32-P4)
 Flash the target and point the visualizer to the UDP telemetry port:
 ```bash
 python3 tools/visualizer/abstractx_studio.py --port 9870

@@ -12,7 +12,7 @@ description: "Check skill. Behaviour on real hardware that no simulation can sho
 ## How to run
 
 ```bash
-Follow the bring-up steps in the requirement (e.g. [SPEC-TN20K-04]).
+Follow the bring-up steps in the requirement (e.g. [SPEC-PICO-NET-01]).
 ```
 
 ## Pass criteria

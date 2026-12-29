@@ -1,20 +1,20 @@
 ---
 name: cocotb-regression
 runs_on: rtl-sim
-verifies: "RTL behaviour per module and end to end (TLP over Dual-SPI into `asp_top`)."
-description: "Check skill. RTL behaviour per module and end to end (TLP over Dual-SPI into `asp_top`). Run when a requirement names this skill in its Verified by line or a change touches what it checks."
+verifies: "RTL behaviour per module."
+description: "Check skill. RTL behaviour per module. Run when a requirement names this skill in its Verified by line or a change touches what it checks."
 ---
 
 # Skill: cocotb-regression
 
-**What it verifies**: RTL behaviour per module and end to end (TLP over Dual-SPI into `asp_top`).
+**What it verifies**: RTL behaviour per module.
 
 ## How to run
 
 ```bash
 source ~/.tools/oss-cad-suite/environment
 python3 tools/run_cocotb.py              # every add_cocotb_test target in sim/CMakeLists.txt
-python3 tools/run_cocotb.py --only dshot # a subset
+python3 tools/run_cocotb.py --only router # a subset
 ```
 
 Runs in a temporary copy (no `sim_build/` in the repo). Every target has a wall-clock limit

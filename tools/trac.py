@@ -7,8 +7,8 @@ trac: run the testTrac / sizeTrac / perfTrac checks and record evidence.
 
   python3 tools/trac.py size --elf e906=build_e906/apps/gps_imu_app/gps_imu_app [--record]
   python3 tools/trac.py size --elf e906/debug=build_e906_debug/... --elf e906/lto=build_e906_lto/...
-  python3 tools/trac.py size --fpga tang_nano20k=build_hw/nextpnr.log [--record]
-  python3 tools/trac.py perf --fpga tang_nano20k=build_hw/nextpnr.log [--record]
+  python3 tools/trac.py size --fpga board=build_hw/nextpnr.log [--record]
+  python3 tools/trac.py perf --fpga board=build_hw/nextpnr.log [--record]
   python3 tools/trac.py report            # latest result and change per check
   python3 tools/trac.py export-benchmark  # github-action-benchmark JSON
 
@@ -96,7 +96,7 @@ def run_size(args, records) -> list[dict]:
                                           if k in ("LUT4", "DFF", "ALU"))
         prev = ledger.previous(records, f"fpga-fit:{board}")
         rec = ledger.make_record(ROOT, "size", f"fpga-fit:{board}", "pass" if ok else "fail", metrics,
-                                 [f"SPEC-TN20K-03"] if board.startswith("tang_nano20k") else [],
+                                 [],
                                  tool="nextpnr", notes="" if ok else f"utilisation > {args.max_util}% or no report")
         results.append(ledger.with_delta(rec, prev))
     return results
@@ -144,7 +144,7 @@ def run_perf(args, records) -> list[dict]:
             prev = ledger.previous(records, check)
             rec = ledger.make_record(ROOT, "perf", check, "pass" if f["pass"] else "fail",
                                      {"fmax_mhz": f["fmax_mhz"], "target_mhz": f["target_mhz"]},
-                                     ["SPEC-TLP-CRC-01"], tool="nextpnr")
+                                     [], tool="nextpnr")
             results.append(ledger.with_delta(rec, prev))
     return results
 

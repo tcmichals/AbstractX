@@ -8,8 +8,8 @@ TOPLEVEL_LANG ?= verilog
 RTL_DIR = $(PWD)/../../rtl
 
 # Default overridable variables for multi-target CMake integration
-TOPLEVEL ?= asp_top
-MODULE ?= test_asp_tlp_64b_cocotb
+TOPLEVEL ?= asp_router
+MODULE ?= test_asp_router_cocotb
 
 # One list per block, no file twice ([SPEC-TLP-04] package first; Forencich AXI blocks from pio2's
 # third_party, unmodified; verilog-axis provides arbiter / priority_encoder for verilog-axi as in pio2).
@@ -30,9 +30,7 @@ PIO_WRAP_ONLY = $(RTL_DIR)/pio/src/rtl/asp_pio_sm.sv \
 PIO_WRAP_SOURCES = $(TLP_PKG) $(AXIL_IF) $(PIO_WRAP_ONLY)
 CTRL_ONLY = $(RTL_DIR)/asp_tlp_axil_master.sv $(RTL_DIR)/asp_sys_regs.sv $(RTL_DIR)/asp_ctrl_plane.sv
 
-ifeq ($(TOPLEVEL), asp_spi_frontend)
-    VERILOG_SOURCES = $(TLP_PKG) $(RTL_DIR)/spi/asp_spi_frontend.sv
-else ifeq ($(TOPLEVEL), asp_router)
+ifeq ($(TOPLEVEL), asp_router)
     VERILOG_SOURCES = $(TLP_PKG) $(RTL_DIR)/asp_router.sv
 else ifeq ($(TOPLEVEL), asp_sys_regs)
     VERILOG_SOURCES = $(AXIL_IF) $(RTL_DIR)/asp_sys_regs.sv
@@ -40,10 +38,6 @@ else ifeq ($(TOPLEVEL), asp_tlp_axil_master)
     VERILOG_SOURCES = $(TLP_PKG) $(RTL_DIR)/asp_tlp_axil_master.sv
 else ifeq ($(TOPLEVEL), asp_ctrl_plane)
     VERILOG_SOURCES = $(TLP_PKG) $(AXIL_IF) $(AXIL_XBAR) $(CTRL_ONLY)
-else ifeq ($(TOPLEVEL), asp_axis_fifo)
-    VERILOG_SOURCES = $(RTL_DIR)/asp_axis_fifo.sv
-else ifeq ($(TOPLEVEL), asp_spi_reg_bank)
-    VERILOG_SOURCES = $(RTL_DIR)/spi/asp_spi_reg_bank.sv
 else ifeq ($(TOPLEVEL), asp_axi_lite_bridge)
     VERILOG_SOURCES = $(RTL_DIR)/asp_axi_lite_bridge.sv
 else ifeq ($(TOPLEVEL), asp_pio_tile)
@@ -51,16 +45,9 @@ else ifeq ($(TOPLEVEL), asp_pio_tile)
                       $(RTL_DIR)/pio/src/rtl/asp_pio_tile.sv
 else ifeq ($(TOPLEVEL), asp_pio_wrap)
     VERILOG_SOURCES = $(PIO_WRAP_SOURCES)
-else ifeq ($(TOPLEVEL), asp_top)
-    VERILOG_SOURCES = $(TLP_PKG) $(AXIL_IF) $(AXIL_XBAR) $(CTRL_ONLY) $(PIO_WRAP_ONLY) \
-                      $(RTL_DIR)/asp_top.sv \
-                      $(RTL_DIR)/asp_axis_fifo.sv \
-                      $(RTL_DIR)/asp_router.sv \
-                      $(RTL_DIR)/spi/asp_spi_frontend.sv \
-                      $(RTL_DIR)/asp_pio_pins.sv
 endif
 
-# Module parameter overrides for a test variant, e.g. SIM_PARAMS=-GDUAL_SPI_ENABLE=0
+# Module parameter overrides for a test variant, e.g. SIM_PARAMS=-GNAME=0
 SIM_PARAMS ?=
 # Waveform tracing needs lz4 headers; set TRACE= to build without it.
 TRACE ?= --trace-fst --trace-structs

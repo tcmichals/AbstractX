@@ -38,7 +38,7 @@ and other non-Zynq FPGAs use Wishbone in abstractx-fpga (see "FPGA I/O split" be
   (`<` instead of `>`), `zynq_diagnostics.py`, C++ `make_mem_write` / completion payload byte order,
   `abstractx_studio.py` (drop the "try both orders" decode), `[SPEC-TLP-01]` states the byte order;
   `check_register_parity.py` gets a TLP layout check (EL-1027-21). Write B's new modules LE from the start.
-- [ ] **D. Motor failsafe** (P0-01..03): fixed gate on GPIO 0..3 in `asp_top`: ARM bit + heartbeat
+- [ ] **D. Motor failsafe** (P0-01..03): fixed gate on GPIO 0..3 in the Zynq top: ARM bit + heartbeat
   watchdog in `asp_sys_regs`; disarmed or heartbeat lost -> motor pins forced low; cocotb test.
 - [ ] **E0. Shrink the PIO SM (owner: do 1 and 3, 2026-11-05; paused, nothing changed yet)**: one `asp_pio_sm`
   alone, `yosys synth_gowin -nowidelut`: **4,701 LUT4**, 291 ALU, 623 DFF, 0 BSRAM, so 4 SMs ~18,800 LUT4 =
@@ -51,8 +51,6 @@ and other non-Zynq FPGAs use Wishbone in abstractx-fpga (see "FPGA I/O split" be
   registered-read BRAM without a head register). Measure one SM again (< 1 min) before a full fit.
   Note: new pio2 commits stay local (no push), so an AbstractX pin to them does not resolve on a clone until
   pio2 is pushed first.
-- [ ] **E. Tang Nano 20K fit** (`[SPEC-TN20K-03]`; 2026-11-11: superseded for the Tang, which moves to abstractx-fpga, see "FPGA I/O split"): was LUT4 95 %, no placement, with the old cores in;
-  re-measure after A-D (`make tang_nano20k_fit`, minutes: owner OK given); Tang 9K / Primer 20K too.
 - [ ] **F. Later (owner decision)**: `pio2_core` with its SPI link / Zynq adapter replaces the TLP path on
   the FPGA (pio2 `[SPEC-ICN-11]`); changes the C++ host side.
 
@@ -193,7 +191,7 @@ Goal: the same ICM-42688-P work (1 kHz, DRDY-triggered read, gyro + accel) on ea
 - [x] (fixed 2026-11-14, [SPEC-ARCH-13] 4, 7, 8; `engineering_log.md`) `sim_test_io_processor` is timing-dependent (2026-11-14): step 10 sleeps a fixed 10 ms for the Linux worker thread, then asserts the completion arrived (`sim/test_io_processor.cpp:152`). It aborted once in the plain stage under `ctest -j4`; 20/20 alone, and passed under ASan and TSan in the same run. Wait with a bounded loop instead.
 - [ ] Skills that already run (host tests, firmware builds) write evidence-ledger records, so `VERIFIED` is reachable without a hand step ([SPEC-AUDIT-09]); today almost every requirement stays `STALE` / `PARTIAL`.
 - [x] (2026-11-14, [SPEC-PICO-CFG-01]; Wi-Fi off still has no trace or telemetry path, and no board run yet) Pico 2 / RP2350 target configurable as a framework target: Wi-Fi on or off (today `abstractx_target_pico2w` always links `pico_cyw43_arch_lwip_poll` and runs Wi-Fi on Core 0, [SPEC-PICO-CORE-01]), and builds for `pico2` as well as `pico2_w` (today `hal_platform.cpp` needs `pico/cyw43_arch.h`).
-- [ ] Scripted pass/fail for board-bringup, e906-disassembly-check (FP-reachability walk used on 2026-10-30 could become a tool), rtl-synth-check, fpga-fit, quality-trends.
+- [ ] Scripted pass/fail for board-bringup, e906-disassembly-check (FP-reachability walk used on 2026-10-30 could become a tool), rtl-synth-check, quality-trends.
 - [ ] Stale facts: fixed 2026-11-06: atlas trace0 / Space 0/1, AGENTS §6 ("SPI0, TWI0, UART2" -> SPI1, TWI1, UART3; "sub-16 KB" promise removed), AGENTS §9.5 (`tools/gate.sh`); atlas base addresses now checked by `check_register_parity.py`. Open: zero-heap Stage 1 header list incomplete.
 - [ ] Context load: CLAUDE.md imports AGENTS.md + six rules (~540 lines); move atlas / memory-tracking / toolchain rules to skills or on-demand docs.
 - [ ] CI: run `python3 tools/render_diagrams.py --check` ([SPEC-AUDIT-16]; passes locally since 2026-10-30, 32 SVGs, 0 ASCII box diagrams left).
@@ -360,10 +358,7 @@ Remaining:
   - [x] **Interactive Mermaid Traceability DAG Export (`--graph [TAG]`) (`[SPEC-AUDIT-07]`)**: Outputs visual dependency graphs connecting requirements to code locations, tests, and evidence verdicts.
   - [x] **OMG ReqIF XML Interchange (`--export-reqif <file.reqif>`) (`[SPEC-AUDIT-10]`)**: Exports requirements, hierarchy, methods, and implementation anchors into standard OMG ReqIF 1.0/1.2 XML for corporate ALM tools (DOORS, Polarion, Capra, StrictDoc).
   - [x] **Multi-Format Code Scanner Support**: Added `.s`, `.S`, and `.ld` comment scanning across audit engines.
-- [ ] **Tang Nano 20K real pins**: assign link, IMU, 4 DShot, 6 PWM, NeoPixel, reset in `hw/tang_nano20k/tang_nano20k.cst` (the real bitstream needs every pin). Fit on the real part is already measured with the fit-only pins (22% LUT, 121.85 MHz routed).
 - [ ] **Resync `targets/allwinner_e906/include/shm_ping_protocol.h`** after the cubie-a5e protocol change lands (2026-10-15: A55->E906 doorbell write removed because it never reached the E906 FIFO under UIO; SRAM sequence number only; E906->A55 doorbell coalesced). AbstractX keeps a verbatim copy for interoperability with cubie-a5e's Linux tools.
-- [ ] **Tang Nano 20K A5E test target** (`hw/tang_nano20k/SPECIFICATION.md`): board top, `.cst` from the Sipeed schematic, `hw/Makefile` target, fit check, bench bring-up. Open: A5E header SPI controller and FPGA header pins.
-- [ ] FPGA FIFOs map to LUT/FF, not block RAM (BSRAM 0 used on GW2A-18): check inference for `asp_axis_fifo` if area grows.
 - [ ] Studio GUI shows hardcoded demo metrics (e.g. `coro_pool_used_bytes = 23040`, a fixed "23.4 µs overrun") next to live data; label simulated values.
 
 ## 🔍 Code Review Findings (2026-10-28)
@@ -475,7 +470,9 @@ Target execution follows a 3-stage validation progression:
 
 - [ ] **FPGA I/O split (owner decision 2026-11-11, flight `[SPEC-FLIGHT-08]`):** pio2 only on the Zynq-7020 (AXI4-Lite, pio2 DMA over HP0, [SPEC-ZYNQ-07]); every other FPGA (Tang Nano 9K / 20K, Primer 20K, CYC1000) uses the Wishbone framework in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) (TLP router, `asp_wishbone_master`, DShot / IMU auto-DMA / PWM decode / UART / NeoPixel / sys blocks, SPI front end; simulation only) because pio2's logic size does not fit.
   - [x] Docs and specs aligned (2026-11-11, no file deleted): README; `AGENTS.md` section 11 (scope of "No Wishbone", which FPGA uses what) and section 6 item 4; `.agents/rules/silicon-api-atlas.md` section 5; `[SPEC-TLP-04]`, `[SPEC-TLP-07]` scope notes, the `[SPEC-ARCH-14]` platform table and the ICM-42688-P note in `docs/DESIGN_SPECIFICATION.md`; `[SPEC-ZYNQ-07]` scope ("the FPGA" = Zynq PL); `hw/tang_nano20k/SPECIFICATION.md` superseded banner and `[SPEC-TN20K-03]`; `TLP_BUS_SPECIFICATION.md` section 2; the 2026-11-05 "superseded in part" notes in `FCPROTOCOL_SPECIFICATION.md`, `ASP_SPI_TRANSPORT.md`, `ASP_PROTOCOL.md`, `ABSTRACTX_SWITCH_FABRIC_ARCHITECTURE.md`; `IMU_AUTO_DMA_IP_SPEC.md`; `AbstractX.md`; `docs/README.md`; `docs/articles/README.md`; `rtl/README.md` (generator `tools/spec_to_doc.py`); the accelerator-split SVG regenerated from its `.diagram.yaml` (Tang Nano box = Wishbone cores, abstractx-fpga; Zynq box = pio2).
-  - [ ] **Owner decision**: delete the superseded non-Zynq RTL here (`rtl/asp_top.sv`, `rtl/spi/`, `hw/tang9k`, `hw/tang_nano20k`, `hw/primer20k`, `hw/cyc1000`, `hw/common/gowin_synth.tcl`, the Gowin targets in `hw/Makefile`, their cocotb tests such as `test_asp_top_pio_cocotb.py`, and the Tang spec) once abstractx-fpga replaces them. Until then they are kept, marked superseded, and not extended. Items 0.E0 (GPIO width 24 on Tang) and 0.E (Tang Nano 20K fit) no longer apply to the Tang under this decision; Tang fit / timing is tracked in abstractx-fpga.
+  - [x] Superseded non-Zynq RTL deleted (owner, 2026-12-29): the SPI-link top, its SPI front end, the AXI-Stream FIFO, the Tang / Primer / CYC1000 tops, their tests, skills and documents.
+  - [ ] **Merge abstractx-fpga `rc-decoder` into its `main`**: the branch (`9fdd750`) is little-endian and has `tang_nano20k_link` and `[SPEC-TLP-LINK-01]`, which `apps/fpga_link_app` and `TLP_BUS_SPECIFICATION.md` chapter 3 name. `main` (`ef10493`) is still big-endian and has neither, so it does not work with this repository.
+  - [ ] **Test lost with it**: no test covers `rtl/asp_pio_pins.sv` or router, control plane and PIO tile together ([SPEC-TLP-07]). Write one for the Zynq fabric (a small test top without the PS7).
   - [ ] Still stale, not part of this pass: Wishbone mentions for the Zynq in `hw/zynq7000/DEVICE_TREE_CONFIGURATION.md` (line 71) and `hw/zynq7000/qmtech_zynq7020/README.md` (Zynq has no Wishbone since 2026-11-05); `rtl/README.md` says an unmapped access returns data 0 while [SPEC-TLP-07] says DECERR.
 
 - [ ] **Targets, found while writing `targets/SPECIFICATION.md` (2026-12-29)**: (1) `TriggerMode::Timer` is accepted and never starts a transfer: implement it or refuse it in `init_channel()` ([SPEC-TGT-07]); (2) [SPEC-ARCH-14] "never per sample" against [SPEC-ARCH-18], which sends samples to Linux: owner decision.

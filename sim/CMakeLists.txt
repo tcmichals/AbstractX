@@ -322,7 +322,7 @@ find_program(ABX_COCOTB_CONFIG cocotb-config)
 find_program(ABX_MAKE NAMES make gmake)
 set(_cocotb_dir ${CMAKE_CURRENT_SOURCE_DIR}/cocotb)
 set(_pio_rtl ${PROJECT_SOURCE_DIR}/rtl/pio/third_party/verilog-axi/rtl/axil_reg_if.v)  # submodule files the RTL needs
-set(_pio_toplevels asp_top asp_pio_wrap asp_sys_regs asp_ctrl_plane)                 # suites that read rtl/pio
+set(_pio_toplevels asp_pio_wrap asp_sys_regs asp_ctrl_plane)                 # suites that read rtl/pio
 set(_pio_vlt ${PROJECT_SOURCE_DIR}/rtl/pio/src/rtl/third_party.vlt)  # cocotb/Makefile passes it to every suite
 
 macro(add_cocotb_test TARGET_NAME TOPLEVEL_MODULE TEST_FILE)
@@ -356,22 +356,17 @@ macro(add_cocotb_test TARGET_NAME TOPLEVEL_MODULE TEST_FILE)
     endif()
 endmacro()
 
-add_cocotb_test(sim-test-reg-bank     asp_spi_reg_bank       test_abstractx_axis_cocotb)
-add_cocotb_test(sim-test-spi-frontend asp_spi_frontend       test_asp_spi_frontend_cocotb)
-add_cocotb_test(sim-test-spi-frontend-single asp_spi_frontend test_asp_spi_frontend_single_cocotb SIM_PARAMS=-GDUAL_SPI_ENABLE=0)
-add_cocotb_test(sim-test-axis-fifo    asp_axis_fifo          test_asp_axis_fifo_cocotb)
 add_cocotb_test(sim-test-router       asp_router             test_asp_router_cocotb)
 add_cocotb_test(sim-test-sys-regs     asp_sys_regs           test_asp_sys_regs_cocotb)
 # [SPEC-TLP-04] control TLPs -> AXI4-Lite (replaces the Wishbone master, 2026-11-05)
 add_cocotb_test(sim-test-axil-master  asp_ctrl_plane         test_asp_tlp_axil_master_cocotb)
-add_cocotb_test(sim-test-tlp64-top    asp_top                test_asp_top_pio_cocotb)
 add_cocotb_test(sim-test-axi-lite     asp_axi_lite_bridge    test_asp_axi_lite_bridge_cocotb)
 add_cocotb_test(sim-test-pio-wrap     asp_pio_wrap      test_asp_pio_wrap_cocotb)
 # [SPEC-TLP-06] PIO TLP data path through the wrapper (moved from pio2)
 add_cocotb_test(sim-test-pio-tlp-path asp_pio_wrap      test_asp_pio_tlp_path_cocotb)
 # The PIO tile's own regression (tile, conformance, DShot, ESC serial, TLP path) lives in the
-# rtl/pio submodule (pio2): cd rtl/pio/tests/cocotb && uv run make MODULE=<test>. asp_top above
-# still builds the PIO RTL from the submodule.
+# rtl/pio submodule (pio2): cd rtl/pio/tests/cocotb && uv run make MODULE=<test>. The two
+# PIO suites above build the PIO RTL from the submodule.
 
 # Run all defined simulation targets
 add_custom_target(sim-test-all

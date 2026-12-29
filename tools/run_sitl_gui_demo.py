@@ -1,19 +1,14 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Tim Michals
 # SPDX-License-Identifier: GPL-3.0-or-later
+# @impl [SPEC-STUDIO-01] tools/visualizer/SPECIFICATION.md (launcher)
 """
-AbstractX SITL & Cocotb Telemetry Bridge to GUI Visualizer
-==========================================================
-Bridges SITL simulation (C++ CppUTest or Cocotb Verilator RTL) to
-the live Aviation Primary Flight Display (flight_display.py) over UDP port 9870.
-
-Demonstrates that Software C++20 SITL and FPGA RTL Verilator Auto-DMA are
-symmetrical mirrors of each other: both emit identical 64-byte TLPs.
+AbstractX SITL telemetry to the GUI
+===================================
+Runs the host simulation tests, or streams the simulation to flight_display.py over UDP port 9870.
 
 Usage:
   python3 tools/run_sitl_gui_demo.py --mode cpputest    # Run CppUTest SITL unit tests
-  python3 tools/run_sitl_gui_demo.py --mode cocotb      # Run Cocotb Verilator RTL testbench
-  python3 tools/run_sitl_gui_demo.py --mode cocotb-live # Stream FPGA RTL Auto-DMA to GUI
   python3 tools/run_sitl_gui_demo.py --mode sitl-live   # Stream C++ SITL telemetry to GUI
   python3 tools/run_sitl_gui_demo.py --mode display     # Launch GUI flight visualizer
 """
@@ -51,43 +46,6 @@ def run_cpputest():
             all_ok = False
     return 0 if all_ok else 1
 
-def run_cocotb():
-    print("\n=======================================================")
-    print("  Running Cocotb Verilator RTL Co-Simulation Testbench")
-    print("=======================================================\n")
-    sim_dir = REPO_ROOT / "sim" / "cocotb"
-    env = os.environ.copy()
-    env["PATH"] = f"/home/tcmichals/.tools/oss-cad-suite/bin:{env.get('PATH', '')}"
-    cmd = [
-        "make", "-C", str(sim_dir),
-        "SIM=verilator",
-        "TOPLEVEL=asp_top",
-        "MODULE=test_asp_tlp_64b_cocotb"
-    ]
-    res = subprocess.run(cmd, env=env)
-    return res.returncode
-
-def run_cocotb_live():
-    print("\n=======================================================")
-    print("  Streaming FPGA Verilator RTL Auto-DMA to GUI (:9870) ")
-    print("=======================================================\n")
-    print("Streaming FPGA RTL TLPs with live doorbell trace to 127.0.0.1:9870.")
-    print("In another terminal, run: python3 tools/run_sitl_gui_demo.py --mode display\n")
-    sim_dir = REPO_ROOT / "sim" / "cocotb"
-    env = os.environ.copy()
-    env["PATH"] = f"/home/tcmichals/.tools/oss-cad-suite/bin:{env.get('PATH', '')}"
-    env["STREAM_TO_GUI"] = "1"
-    env["STREAM_FRAMES"] = "1000"
-    cmd = [
-        "make", "-C", str(sim_dir),
-        "SIM=verilator",
-        "TOPLEVEL=asp_top",
-        "MODULE=test_asp_tlp_64b_cocotb",
-        "COCOTB_TESTCASE=test_fpga_live_gui_stream"
-    ]
-    res = subprocess.run(cmd, env=env)
-    return res.returncode
-
 def launch_gui():
     py = str(TABBYPY) if TABBYPY.exists() else sys.executable
     print(f"\n[Display] Launching Flight Display GUI ({py})...")
@@ -106,17 +64,13 @@ def run_sitl_live():
     subprocess.run([str(app)])
 
 def main():
-    parser = argparse.ArgumentParser(description="AbstractX SITL / Cocotb & GUI Bridge")
-    parser.add_argument("--mode", choices=["cpputest", "cocotb", "cocotb-live", "sitl-live", "display"],
+    parser = argparse.ArgumentParser(description="AbstractX SITL and GUI")
+    parser.add_argument("--mode", choices=["cpputest", "sitl-live", "display"],
                         default="cpputest", help="Operation mode")
     args = parser.parse_args()
 
     if args.mode == "cpputest":
         sys.exit(run_cpputest())
-    elif args.mode == "cocotb":
-        sys.exit(run_cocotb())
-    elif args.mode == "cocotb-live":
-        sys.exit(run_cocotb_live())
     elif args.mode == "sitl-live":
         sys.exit(run_sitl_live())
     elif args.mode == "display":

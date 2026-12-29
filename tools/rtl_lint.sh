@@ -10,7 +10,7 @@ shopt -s globstar nullglob
 [ -f ~/.tools/oss-cad-suite/environment ] && source ~/.tools/oss-cad-suite/environment
 command -v verilator >/dev/null || { echo "verilator not found: SKIPPED (not a pass)"; exit 2; }
 
-INCS=(-Irtl -Irtl/spi -Irtl/pio_tlp -Irtl/pio/src/rtl -Irtl/pio/third_party/verilog-axi/rtl
+INCS=(-Irtl -Irtl/pio_tlp -Irtl/pio/src/rtl -Irtl/pio/third_party/verilog-axi/rtl
       -Irtl/pio/third_party/verilog-axis/rtl -Ihw/zynq7000/qmtech_zynq7020/rtl)
 PKG=(rtl/asp_tlp_pkg.sv)   # packages are not found through -I: always read first ([SPEC-TLP-04])
 WAIVE=(-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-WIDTHTRUNC -Wno-WIDTHEXPAND)

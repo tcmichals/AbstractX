@@ -9,7 +9,7 @@ Enforces [SPEC-TLP-03] and Architecture Invariants across C++, Python, and Syste
 
 1. Single-Producer Single-Consumer (SPSC):
    - Strictly restricted to 1:1 dedicated point-to-point hardware DMA streams
-     (e.g. UartRxRingBase, SM FIFO, asp_axis_fifo) or isolated single-writer channels.
+     (e.g. UartRxRingBase, SM FIFO) or isolated single-writer channels.
    - NEVER permitted for shared telemetry, I/O dispatch, or multi-task sinks.
 
 2. Multi-Producer Single-Consumer (MPSC):
@@ -134,7 +134,7 @@ def print_usage_guide():
 ======================================================================
 {BOLD}1. Single-Producer Single-Consumer (SPSC){RESET}
    * {GREEN}Valid Usage{RESET}: Dedicated 1:1 hardware DMA streams (e.g. UartRxRingBase,
-     SPI DMA burst ring, asp_axis_fifo, PIO state machine FIFO) where EXACTLY ONE
+     SPI DMA burst ring, PIO state machine FIFO) where EXACTLY ONE
      producer writes and EXACTLY ONE consumer reads.
    * {GREEN}Advantage{RESET}: 100% lock-free, zero atomic RMW loops, zero CAS overhead.
    * {RED}Violation{RESET}: Allowing two coroutines, two threads, or an ISR + main loop
