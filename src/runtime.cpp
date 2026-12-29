@@ -19,6 +19,10 @@
 
 namespace abstractx {
 
+// @impl [SPEC-TRACE-12] docs/DESIGN_SPECIFICATION.md
+static_assert(stats::kStreamId < trace::kFirstAppStream && events::kProfileStream < trace::kFirstAppStream &&
+              events::kTimelineStream < trace::kFirstAppStream, "streams 64 to 255 belong to applications");
+
 namespace {
 
 Config g_config{};

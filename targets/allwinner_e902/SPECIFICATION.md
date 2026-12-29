@@ -150,7 +150,7 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
   every 10 ms: an answer may be waiting with `INT_REQ` already high. A wake-up that does not fit in the queue of coroutines is repeated by `service()`.
 * **Requirement**: applications share it: one link object, `send()` from tasks, or `tx_ring()` for TLPs from Linux.
 * **Verified by**: `host-tests` (`sim/test_fpga_link_wire.cpp`: frame bytes; `sim/test_e902_fpga_cosim.cpp`: this code and `spi.cpp` against the FPGA's RTL at the pins, skipped without `abstractx-fpga`), `e902-build-layout`. On a Cubie A7Z, 2026-12-24: [SPEC-E902-APP-02].
-* **Implementation Target**: `targets/allwinner_e902/include/hal/fpga_link.hpp`
+* **Implementation Target**: `targets/allwinner_e902/include/hal/fpga_link.hpp`, `targets/allwinner_e902/include/hal/fpga_wire.hpp`
 
 ### `[SPEC-E902-HAL-02]` UART4 (GPS)
 * **Requirement**: the E906 UART driver on UART4 `0x02504000`, 8N1, 24 MHz input clock, DMA request port 18

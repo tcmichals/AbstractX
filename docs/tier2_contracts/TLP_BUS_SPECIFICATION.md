@@ -131,7 +131,7 @@ The 50 MHz stated here before was never possible with that FPGA design; the link
 * **Refines**: `[SPEC-TLP-01]`
 * **Method**: `Test`
 * **Verified by**: `host-tests` (`sim/test_e902_fpga_cosim.cpp`; skipped where abstractx-fpga has no `tang_nano20k_link`)
-* **Implementation Target**: `targets/allwinner_e902/include/hal/fpga_link.hpp` (host side). The FPGA side is in abstractx-fpga (removed here 2026-12-29).
+* **Implementation Target**: `targets/allwinner_e902/include/hal/fpga_wire.hpp` (host side). The FPGA side is in abstractx-fpga (removed here 2026-12-29).
 
 ```mermaid
 flowchart LR

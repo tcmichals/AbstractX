@@ -4,10 +4,12 @@
 // Frame bytes of the FPGA link against zlib and the FPGA's register map.
 // @verifies [SPEC-E902-FPGA-01] targets/allwinner_e902/SPECIFICATION.md (crc32 seal intact status)
 #undef NDEBUG
-#include "hal/fpga_link.hpp"
+#include "asp_tlp64.hpp"
+#include "hal/fpga_wire.hpp"
 
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 
 int main() {
     using namespace hal::fpga_wire;
