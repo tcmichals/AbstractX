@@ -584,6 +584,31 @@ python3 tools/run_adversarial_audit.py --all
   on GitHub (not run from here: the workflow is checked only by building the same commands locally)
 * **Implementation Target**: `.github/workflows/ci.yml`, `tools/trac.py`, `tools/trac_lib/size_perf.py`, `tools/membrowse-targets.json`
 
+### `[SPEC-AUDIT-21]` From Code Back to a Requirement (2026-12-29)
+* **Why**: `audit_specs.py` and the matrix start at a requirement and look for its code. Nothing started at the code, so 7 source
+  files in `targets/` named no requirement and every check passed. `[SPEC-ARCH-14]` was defined twice, and the
+  matrix silently kept the second one.
+* **Requirement (files)**: `python3 tools/spectrace_matrix.py --check-untagged` fails for a tracked source file under `targets/` without an
+  `@impl` or `@verifies` line. Not counted: build files, drawing sources, the ESP-IDF package manifest, and C/C++ files with nothing but comments and includes.
+* **Requirement (IDs)**: it fails when two headings define the same requirement ID.
+* **Limit**: one tag anywhere in a file is enough, so it does not show that every function has a requirement, or that the requirement
+  describes the code well. That is `spec-change-review`. Other directories (`TAGGED_DIRS` in the tool) are not checked yet.
+* **Verified by**: `host-tests` (`tests/test_spectrace_matrix.py`), `full-audit`
+* **Implementation Target**: `tools/spectrace_matrix.py`, `tools/full_audit.py`, `.github/workflows/ci.yml`
+
+### `[SPEC-AUDIT-22]` Documents Are Linked, and One of Them Is Right (2026-12-29)
+* **Why**: `README.md` did not link to the index, so 133 of 177 documents could not be reached from it. 88 links were
+  broken, most with a path of another PC. Two documents that called themselves authoritative said the packets are
+  big-endian and listed driver functions that do not exist.
+* **Requirement (links)**: `python3 tools/spectrace_matrix.py --check-links` fails on a relative link to a missing file, on a `file:` link, and on
+  a document that no chain of links from `README.md` reaches. Links into a submodule and links
+  in an `engineering_log.md` (it names files that are gone) are not checked.
+* **Requirement (one source)**: a fact is stated in one specification; other documents link to it. A document that no longer
+  describes the code is deleted (owner, 2026-12-29); git keeps it. It is not marked as old and kept.
+* **Limit**: the tool can not see that two documents disagree. That is a review question (`spec-change-review`).
+* **Verified by**: `host-tests` (`tests/test_spectrace_matrix.py`), `full-audit`
+* **Implementation Target**: `tools/spectrace_matrix.py`, `docs/README.md`
+
 ### `[SPEC-AUDIT-16]` Block Diagrams Are SVG, Generated From a Source File
 * **Requirement**: a block diagram (boxes joined by arrows or nesting: architecture, dataflow,
   topology, memory layout, pipeline) in any tracked Markdown file is an SVG image, not ASCII or

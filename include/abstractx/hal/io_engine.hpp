@@ -95,6 +95,7 @@ public:
 };
 
 // @impl [SPEC-ARCH-13] docs/DESIGN_SPECIFICATION.md
+// @impl [SPEC-TGT-06] targets/SPECIFICATION.md (way 2)
 class IoEngine : public IIoProcessor {
 public:
     static constexpr size_t kMaxChannels    = 4;

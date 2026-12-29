@@ -90,6 +90,7 @@ Each requirement carries a unique **Design ID (`[SPEC-*]`)** that is directly re
   | Zynq-7000 | pio2 in the PL (all-PIO, `[SPEC-ZYNQ-07]`); an RT A9 core polls the IMU ring | Linux over UIO rings |
   | Tang Nano + external host | fixed-function Wishbone cores from [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) (2026-11-11, flight `[SPEC-FLIGHT-08]`: pio2 does not fit), host = Pico or E906 over the SPI link | that host |
 
+* **Per target**: who owns which bus, and how results reach the consumer, is `[SPEC-TGT-07]` in [`targets/SPECIFICATION.md`](../targets/SPECIFICATION.md).
 * **Requirement**: drivers are written for this split: the bus transfer, its DMA and its trigger
   (DRDY edge, timer) run on the I/O side and complete into a ring; the consumer on the other side
   awaits the ring, never a bus. Per-sample work (8 kHz IMU) stays on the I/O side or the core that
@@ -378,7 +379,7 @@ sequenceDiagram
   1. **Window 1: Platform Topology & Interconnect Fabric** (Auto-detected silicon graph and SPSC ring saturations).
   2. **Window 2: Dual-Plane Timeline & Source Code Scanner** (Separation of I/O driver context from C++20 coroutines, with interactive source jumping to `__FILE__`: `__LINE__`).
   3. **Window 3: Per-Processor SPU/CPU & OS Process Utilization** (Tracking host Linux CPU% and external daemons, XuanTie E906 active vs WFI cycles, and FPGA logic LUT / DMA bandwidth).
-* **Implementation Target**: `include/abstractx/platform_topology.hpp`, `docs/tier2_contracts/observability/ABSTRACTX_PLATFORM_TOPOLOGY_AND_METRICS_SPEC.md`, `tools/visualizer/abstractx_studio.py`
+* **Implementation Target**: `include/abstractx/platform_topology.hpp`, `tools/visualizer/abstractx_studio.py`
 * **Source Compatibility**: Legacy `Linux_Host_E907` and `Linux_Host_E907_FPGA` enum names MUST remain deprecated aliases of the corresponding E906 values; topology display strings MUST use the canonical E906 names.
 
 ### `[SPEC-ARCH-08]` Zero-Copy Data Plane (No Memory Copies)
@@ -651,7 +652,9 @@ sequenceDiagram
   `sanitizer-gate`, `thread-sanitizer`, `e906-build-layout`
 * **Implementation Target**: `include/abstractx/hal/io_engine.hpp`, `targets/*/src/io_processor.cpp`
 
-### `[SPEC-ARCH-14]` Split-Core Generic E906 I/O Coprocessor & Linux Python Async Testing
+### `[SPEC-ARCH-18]` Split-Core Generic E906 I/O Coprocessor & Linux Python Async Testing
+* **Renamed 2026-12-29**: was a second `[SPEC-ARCH-14]`; the matrix kept only the last one it read.
+* **Refines**: `[SPEC-ARCH-14]`
 * **Goal**: completely decouple hardware bus drivers from sensor protocols on split-core systems, eliminate MicroPython runtime overhead from flight firmware, and enforce 100% non-blocking coroutine testing over VirtIO RPMsg.
 * **Requirement**:
   1. **Generic Firmware**: On split-core silicon (`Allwinner Cubie A5E`), the XuanTie E906 firmware (`e906_coprocessor.elf`) contains zero sensor-specific drivers (no IMU registers, compass calibration, or GPS parsing) and zero floating-point math. It executes `IoEngine` + `E906IoBackend`, processing 64-byte TLP requests (`SPI_BRIDGE`, `I2C_BRIDGE`, `ESC_SERIAL`, and `DMA_CFG = 0x11`).
@@ -1010,7 +1013,7 @@ sequenceDiagram
   byte, single-byte value, and segment array live in the awaiter and are bound to the request in
   `await_suspend` (AGENTS §10.4c).
 * **Worked examples** (all host-tested against one fake bus driver):
-  * FPGA Dual-SPI TLP link (`docs/tier2_contracts/ASP_SPI_TRANSPORT.md` §3,
+  * FPGA Dual-SPI TLP link (abstractx-fpga `docs/tier2_contracts/TLP_BUS_SPECIFICATION.md` chapter 3,
     `rtl/spi/asp_spi_frontend.sv`): write = `{0xA1}` on 1 lane, then 64 TLP bytes on 2 lanes;
     read = `{0xA2}` on 1 lane, then 64 bytes in on 2 lanes; 8 + 256 SCLK cycles per TLP.
   * SPI NOR fast read: dual output `{0x3B, A23..A0, dummy}` on 1 lane, then N bytes on 2 lanes;

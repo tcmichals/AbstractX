@@ -115,7 +115,7 @@ Compiling in **Debug mode** (`CMAKE_BUILD_TYPE=Debug`) is crucial for C++20 coro
 
 ### 4.1 Quick Build via CMake Presets (Recommended)
 
-AbstractX includes pre-configured CMake presets in [`CMakePresets.json`](file:///home/tcmichals/ssdData/projects/home/AbstractX/CMakePresets.json):
+AbstractX includes pre-configured CMake presets in [`CMakePresets.json`](../../CMakePresets.json):
 
 ```bash
 # 1. Configure the Debug build directory (build_pico2w_debug)
@@ -310,6 +310,6 @@ python3 apps/gps_imu_app/tools/flight_display.py --sim
 
 ## 9. Next Steps & References
 
-* Target Hardware Specification: [`targets/pico2w_rp2350/SPECIFICATION.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/targets/pico2w_rp2350/SPECIFICATION.md)
-* Unified Sensor Benchmark Application: [`apps/gps_imu_app/SPECIFICATION.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/SPECIFICATION.md)
-* Architecture Invariants: [`AGENTS.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/AGENTS.md)
+* Target Hardware Specification: [`targets/pico2w_rp2350/SPECIFICATION.md`](SPECIFICATION.md)
+* Unified Sensor Benchmark Application: [`apps/gps_imu_app/SPECIFICATION.md`](../../apps/gps_imu_app/SPECIFICATION.md)
+* Architecture Invariants: [`AGENTS.md`](../../AGENTS.md)

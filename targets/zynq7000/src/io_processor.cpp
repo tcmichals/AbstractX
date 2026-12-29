@@ -25,6 +25,7 @@
 
 namespace abstractx::target {
 
+// @impl [SPEC-TGT-07] targets/SPECIFICATION.md (this target owns the bus)
 class Zynq7000IoProcessor final : public hal::IIoProcessor {
 public:
     static constexpr uint32_t DEFAULT_RING_CAPACITY = 256;

@@ -1,106 +1,88 @@
-# AbstractX Architecture & Documentation Hub
+# AbstractX Documentation
 
-This is the technical documentation index for AbstractX, an embedded systems
-research project exploring cooperative C++20 applications, asynchronous
-peripheral access, and FPGA-attached I/O. The repository contains host,
-microcontroller, Linux, and FPGA work at different levels of completeness;
-presence of a target guide does not by itself mean that target is production
-ready or hardware-validated.
-
-The documentation is organized as a three-tier navigation model. The relevant
-`SPECIFICATION.md` is authoritative for each subsystem; this index helps locate
-it and should not duplicate its requirements.
-
-## Articles
-
-**[`articles/`](articles/)** contains introductory, explanatory articles. They
-complement—not replace—the normative specifications and target build guides.
-
-- **[`articles/gps-compass-straight-line-async/`](articles/gps-compass-straight-line-async/README.md)**:
-  An introductory Pico 2 W sensor-node design using GPS over UART, a QMC5883L
-  over I²C, an LED, and cooperative C++20 coroutines. Its theme is straight-line
-  async: readable sequential coroutine code over event-driven I/O. It discusses
-  the move from Protothreads and puts AbstractX alongside other embedded
-  frameworks such as Pigweed without framing them as competitors.
-- **[`articles/micropython-on-e906/`](articles/micropython-on-e906/README.md)**:
-  Experiment First, Compile Later: Python on Both Processors of the Allwinner T527.
-  Demonstrates embedding MicroPython as a non-preemptive C++20 coroutine guest
-  isolated in dormant Cadence HiFi4 DSP SRAM on the XuanTie E906 coprocessor,
-  interfacing with Linux host flight stacks via 3-plane RPMsg and AbstractX Studio.
+Every document is listed here once. If two documents disagree, a `[SPEC-*]` requirement in a `SPECIFICATION.md`
+wins over everything else. Old designs are deleted, not kept here: git has them (removed 2026-12-29).
 
 ![Documentation tiers: tier 1 vision and invariants govern tier 2 system contracts, which are implemented by tier 3 target BSPs, hardware and applications](assets/readme-doc-tiers.svg)
 
----
+## 1. How AbstractX Works: Read in This Order
 
-## Tier 1: Abstract Vision & Architectural Invariants ([`tier1_vision/`](tier1_vision/))
+| | Document | Answers |
+| :--- | :--- | :--- |
+| 1 | [`../README.md`](../README.md) | What is it for, what is built and measured |
+| 2 | [`../AbstractX.md`](../AbstractX.md) | The idea: I/O accelerators, 64-byte packets, coroutines |
+| 3 | [`tier1_vision/SYSTEM_INVARIANTS.md`](tier1_vision/SYSTEM_INVARIANTS.md) | The rules that never change |
+| 4 | [`../targets/SPECIFICATION.md`](../targets/SPECIFICATION.md) | How it runs on a chip: start-up, the loop, sleep and wake, who owns the buses, how to add a target |
+| 5 | [`tier2_contracts/HAL_INTERFACES.md`](tier2_contracts/HAL_INTERFACES.md) | What a driver offers to the application |
+| 6 | [`ARCHITECTURE_AND_EXTENSIBILITY.md`](ARCHITECTURE_AND_EXTENSIBILITY.md) | How to add a driver, a sensor or a plugin |
 
-Defines the permanent, non-negotiable laws and execution models of the AbstractX framework:
+## 2. Specifications (What Must Be True)
 
-1. **[`tier1_vision/SYSTEM_INVARIANTS.md`](tier1_vision/SYSTEM_INVARIANTS.md)**  
-   *Why*: **Master Tier 1 Document**. Authoritative definition of what AbstractX is/is not, the 3-layer architecture, zero-heap freestanding invariants, queue safety rules, and the 3 execution environments.
-2. **[`tier1_vision/COROUTINE_FLIGHT_CONTROLLER_ARCHITECTURE.md`](tier1_vision/COROUTINE_FLIGHT_CONTROLLER_ARCHITECTURE.md)**  
-   *Why*: The C++20 stackless coroutine task graph (`abstractx/coro.hpp`), split-transaction dispatchers, and concurrency combinators (`when_all` / `when_any`).
-3. **[`tier1_vision/PORTABLE_FLIGHT_STACK_ARCHITECTURE.md`](tier1_vision/PORTABLE_FLIGHT_STACK_ARCHITECTURE.md)**  
-   *Why*: Silicon offloader architecture detailing hardware offload mechanisms across silicon targets.
-4. **[`tier1_vision/ABSTRACTX_SWITCH_FABRIC_ARCHITECTURE.md`](tier1_vision/ABSTRACTX_SWITCH_FABRIC_ARCHITECTURE.md)**  
-   *Why*: Parallel vector router fabric and AXI4-Lite control plane of the Zynq (pio2) fabric (no Wishbone there since 2026-11-05; the Tang Nano / non-Zynq FPGAs use the Wishbone fabric of [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga), 2026-11-11).
-5. **[`tier1_vision/PROMPT_MARKDOWN_DRIVEN_ARCHITECTURE.md`](tier1_vision/PROMPT_MARKDOWN_DRIVEN_ARCHITECTURE.md)**  
-   *Why*: Principles and rules for specification-driven development.
-6. **[`tier1_vision/historical/`](tier1_vision/historical/)**  
-   *Why*: Preserved historical whitepapers, design goals, and comparative scheduler analyses (`PROTOTHREADS_TO_COROUTINE_WHITEPAPER.md`, `SCHEDULER_VS_COROUTINE_ANALYSIS.md`, `ABSTRACTX_DESIGN_GOALS.md`, `DESIGN_RULES.md`).
+**Core**: [`DESIGN_SPECIFICATION.md`](DESIGN_SPECIFICATION.md) has the requirements of the runtime, drivers, packets and trace.
 
----
+**Targets**
 
-## Tier 2: System Contracts, Protocol & Observability ([`tier2_contracts/`](tier2_contracts/))
+| Target | Specification | Guides |
+| :--- | :--- | :--- |
+| All | [`targets/SPECIFICATION.md`](../targets/SPECIFICATION.md) | |
+| Linux | [`targets/linux`](../targets/linux/SPECIFICATION.md) | |
+| E906 (Cubie A5E) | [`targets/allwinner_e906`](../targets/allwinner_e906/SPECIFICATION.md) | [guide](../targets/allwinner_e906/GUIDE.md), [overview](tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md), [GPS and compass wiring](tier3_targets/hardware/CUBIE_A5E_NEO_M8N_GPS_GUIDE.md), [schematics](tier3_targets/hardware/schematics/README.md) |
+| E902 (Cubie A7Z) | [`targets/allwinner_e902`](../targets/allwinner_e902/SPECIFICATION.md) | [wiring](tier3_targets/hardware/CUBIE_A7Z_E902_WIRING.md) |
+| Pico 2 / 2 W | [`targets/pico2w_rp2350`](../targets/pico2w_rp2350/SPECIFICATION.md) | [how-to](../targets/pico2w_rp2350/HOWTO.md), [hardware debugging](tier3_targets/hardware/HARDWARE_DEBUGGING_PICO2W_ESP32P4.md) |
+| ESP32-P4 (stub) | [`targets/esp32p4`](../targets/esp32p4/SPECIFICATION.md) | [board and errata](tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md) |
+| Zynq-7000 | [shared](../hw/zynq7000/SPECIFICATION.md), [QMTech](../hw/zynq7000/qmtech_zynq7020/SPECIFICATION.md), [ALINX](../hw/zynq7000/alinx_ac7020c/SPECIFICATION.md) | [overview](../hw/zynq7000/README.md), [device tree](../hw/zynq7000/DEVICE_TREE_CONFIGURATION.md), [QMTech board](../hw/zynq7000/qmtech_zynq7020/README.md) and [its RTL](../hw/zynq7000/qmtech_zynq7020/rtl/README.md), [ALINX board](../hw/zynq7000/alinx_ac7020c/README.md) and [its RTL](../hw/zynq7000/alinx_ac7020c/rtl/README.md) |
+| Zynq IMU test | [specification](../hw/zynq7000/testApps/imu_backend_validation_poc/SPECIFICATION.md) | [readme](../hw/zynq7000/testApps/imu_backend_validation_poc/README.md) |
+| Tang Nano 20K | [`hw/tang_nano20k`](../hw/tang_nano20k/SPECIFICATION.md) | [Tang 9K pins](tier3_targets/hardware/TANG9K_PINOUT.md), [Primer 20K pins](tier3_targets/hardware/PRIMER20K_PINOUT.md); new work is in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) |
+| CYC1000 | `[SPEC-TARGET-01]` in the core specification | [pins](tier3_targets/hardware/CYC1000_PINOUT.md), [with the Cubie A5E](tier3_targets/hardware/CUBIE_A5E_CYC1000_INTEGRATION.md) |
 
-Defines universal integration boundaries, binary framing, HAL contracts, and the telemetry ecosystem:
+**Packets and links**: [64-byte packets](tier2_contracts/TLP_BUS_SPECIFICATION.md), [packets over RPMsg](tier2_contracts/TLP_OVER_RPMSG_ROUTING.md),
+[open and close](tier2_contracts/LIFECYCLE_OPEN_CLOSE_CONTRACT.md), [FPGA fabric](../rtl/README.md).
 
-1. **[`tier2_contracts/TLP_BUS_SPECIFICATION.md`](tier2_contracts/TLP_BUS_SPECIFICATION.md)**  
-   *Why*: **Universal Data Plane Specification**. Fixed 64-byte TLP headers, packet operations (`MemRd`, `MemWr`, `CplD`, `DMA_Stream`), and the AXI4-Lite control-plane address map. The dual SPI link to the FPGA, with its timing and interrupt, is specified in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga), `docs/tier2_contracts/TLP_BUS_SPECIFICATION.md`, chapter 3.
-2. **[`tier2_contracts/HAL_INTERFACES.md`](tier2_contracts/HAL_INTERFACES.md)**  
-   *Why*: **Symmetrical HAL Contracts**. Non-blocking awaitable HAL interfaces (`ISpi`, `II2c`, `IUart`, `ITimer`, `IMailbox`) and the zero-blocking driver mandate.
-3. **[`tier2_contracts/OBSERVABILITY_SCHEMA.md`](tier2_contracts/OBSERVABILITY_SCHEMA.md)**  
-   *Why*: **Universal Observability Contracts**. Dynamic CTF 1.8 schema engine, `PlatformTopologyTable`, and the Two-Level AbstractX Studio architecture.
-4. **[`tier2_contracts/observability/README.md`](tier2_contracts/observability/README.md)**  
-   *Why*: Comprehensive Observability & Tooling Guide, MemBrowse continuous tracking, and Python `.venv` setup.
-5. **[`tier2_contracts/FCPROTOCOL_SPECIFICATION.md`](tier2_contracts/FCPROTOCOL_SPECIFICATION.md)**  
-   *Why*: MSP and Mavlink compatible telemetry frame bridging.
+**Applications** ([overview](../apps/README.md))
 
----
+| Application | Specification | Guides |
+| :--- | :--- | :--- |
+| `gps_imu_app` | [specification](../apps/gps_imu_app/SPECIFICATION.md) | [readme](../apps/gps_imu_app/README.md); [E906](../apps/gps_imu_app/platforms/allwinner_e906/HOWTO.md), [Linux](../apps/gps_imu_app/platforms/linux/HOWTO.md), [Pico 2 W](../apps/gps_imu_app/platforms/pico2w/HOWTO.md), [ESP32-P4](../apps/gps_imu_app/platforms/esp32p4/HOWTO.md) |
+| `e906_repl_app` | [specification](../apps/e906_repl_app/SPECIFICATION.md) | [readme](../apps/e906_repl_app/README.md), [guide](../apps/e906_repl_app/GUIDE.md), [tests](../apps/e906_repl_app/README_TESTS.md), [results](../apps/e906_repl_app/TEST_RESULTS.md), [log](../apps/e906_repl_app/engineering_log.md) |
+| `serial_loopback_app` | [specification](../apps/serial_loopback_app/SPECIFICATION.md) | [E906](../apps/serial_loopback_app/platforms/allwinner_e906/HOWTO.md), [Linux](../apps/serial_loopback_app/platforms/linux/HOWTO.md), [Pico 2 W](../apps/serial_loopback_app/platforms/pico2w/HOWTO.md), [ESP32-P4](../apps/serial_loopback_app/platforms/esp32p4/HOWTO.md) |
+| `e906_bench` | [specification](../apps/e906_bench/SPECIFICATION.md) | |
+| `e906_freertos_app` | [specification](../apps/e906_freertos_app/SPECIFICATION.md) | |
+| `e902_bringup_app` | [specification](../apps/e902_bringup_app/SPECIFICATION.md) | |
+| `imu_latency_app` | [specification](../apps/imu_latency_app/SPECIFICATION.md) | |
+| `fpga_link_app` | [specification](../apps/fpga_link_app/SPECIFICATION.md) | |
 
-## Tier 3: Concrete Target BSPs, Peripherals & Applications ([`tier3_targets/`](tier3_targets/))
+**Trace and Studio**: [Studio](../tools/visualizer/SPECIFICATION.md), [user plugins](../tools/visualizer/USER_PLUGIN_SPECIFICATION.md),
+[schema](tier2_contracts/OBSERVABILITY_SCHEMA.md), [tool guide](tier2_contracts/observability/README.md),
+[trace format](tier2_contracts/observability/BARECTF_AND_LIVE_VISUALIZER_ARCHITECTURE.md),
+[ping-pong trace how-to](tier2_contracts/observability/HOW_TO_CTF_PING_PONG_TRACING.md).
 
-Documents specific silicon targets, hardware pinouts, auto-DMA cores, and errata workarounds:
+## 3. How the Project Is Checked
 
-### Target Board Support Packages ([`tier3_targets/bsp/`](tier3_targets/bsp/))
-1. **[`tier3_targets/bsp/PICO2W_DUAL_CORE_ARCHITECTURE.md`](tier3_targets/bsp/PICO2W_DUAL_CORE_ARCHITECTURE.md)**: RP2350 Dual Cortex-M33 AMP topology and CYW43439 Wi-Fi.
-2. **[`tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md`](tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md)**: Allwinner XuanTie E906 RISC-V coprocessor + shared SRAM.
-3. **[`tier3_targets/bsp/LINUX_DEVICE_TREE_GUIDE.md`](tier3_targets/bsp/LINUX_DEVICE_TREE_GUIDE.md)**: Linux Device Tree overlays for Dual-SPI 2x mode.
+* Rules for people and AI tools: [`AGENTS.md`](../AGENTS.md), used by [`CLAUDE.md`](../CLAUDE.md) and [`GEMINI.md`](../GEMINI.md).
+* Requirements and checks: [guide](SPECTRACE_GUIDE.md), [requirements of the tools](SPECTRACE.md), [matrix](verification/TRACEABILITY_MATRIX.md) (generated),
+  [template for a new specification](SPEC_TEMPLATE.md), [tools](TOOLING.md).
+* Build and test: [build](verification/BUILD.md), [end to end](verification/E2E_VERIFICATION.md), [cocotb](../sim/cocotb/README.md),
+  [AXI-Stream tests](verification/AXIS_TESTING_FRAMEWORK.md), [adversarial review](verification/SASHIKO_ADVERSARIAL_REVIEW_AND_CPPUTEST_GUIDE.md),
+  [evidence](verification/evidence/validation/README.md).
+* What went wrong and what is open: [engineering log](../engineering_log.md), [to do](../TODO.md).
+* [Third-party code](THIRD_PARTY.md).
 
-### Hardware Pinouts, IP Cores & Errata ([`tier3_targets/hardware/`](tier3_targets/hardware/))
-1. **[`tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md`](tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md)**: Waveshare ESP32-P4-WiFi6 (SKU 32021) hardware architecture, silicon errata analysis ([DMA-767], [MSPI-750], [APM-560]), and non-blocking Video-to-SDCard DMA pipeline.
-2. **[`tier3_targets/hardware/IMU_AUTO_DMA_IP_SPEC.md`](tier3_targets/hardware/IMU_AUTO_DMA_IP_SPEC.md)**: Hardware IMU SPI Master & Auto-DMA IP core with 64-bit nanosecond timestamp latching.
-3. **[`tier3_targets/hardware/TANG9K_PINOUT.md`](tier3_targets/hardware/TANG9K_PINOUT.md)**: Tang Nano 9K FPGA header map and motor assignments.
-4. **[`tier3_targets/hardware/PRIMER20K_PINOUT.md`](tier3_targets/hardware/PRIMER20K_PINOUT.md)**: Tang Primer 20K FPGA header map.
-5. **[`tier3_targets/hardware/HARDWARE_DEBUGGING_PICO2W_ESP32P4.md`](tier3_targets/hardware/HARDWARE_DEBUGGING_PICO2W_ESP32P4.md)**: Bare-metal debugging and logic analyzer workflows.
+## 4. Articles
 
----
+Explanations, not requirements: [list of all articles](articles/README.md).
 
-## Verification & Quality Gates ([`verification/`](verification/))
+* On the T527: [first sensor](articles/INTRO_ABSTRACTX_HETEROGENEOUS_DEVELOPMENT.md), [Linux, FreeRTOS, AbstractX compared](articles/linux-vs-freertos-vs-abstractx/README.md),
+  [MicroPython](articles/micropython-on-e906/README.md), [where the IMU should be](articles/sensor-placement-t527/README.md)
+* On the A733: [a faster IMU path](articles/A7Z_IMU_LATENCY.md)
+* On the Pico 2 W: [two sensors, two buses](articles/gps-compass-straight-line-async/README.md)
+* FPGA: [lessons from PCIe](articles/PCIE_AXI_STREAMING_ARCHITECTURAL_LESSONS.md), [small to large](articles/SCALABLE_X_FABRIC_4K_TO_BIG.md)
+* Method: [AI and requirements](articles/AGENTIC_AI_AND_RAG_COMPARISON.md), [observability with GitHub](articles/GITHUB_NATIVE_EMBEDDED_OBSERVABILITY.md),
+  [strengths, weaknesses, other RTOSes](PROS_CONS.md), [coroutines and RTOS tasks](tier2_contracts/observability/RTOS_VS_CPP20_COROUTINES_OBSERVABILITY.md)
 
-1. **[`verification/SASHIKO_ADVERSARIAL_REVIEW_AND_CPPUTEST_GUIDE.md`](verification/SASHIKO_ADVERSARIAL_REVIEW_AND_CPPUTEST_GUIDE.md)**: 5-Stage Sashiko adversarial review and CppUTest contracts.
-2. **[`verification/AXIS_TESTING_FRAMEWORK.md`](verification/AXIS_TESTING_FRAMEWORK.md)**: AXI-Stream VIP simulation and Cocotb testbenches.
-3. **[`verification/E2E_VERIFICATION.md`](verification/E2E_VERIFICATION.md)**: End-to-end verification methodology.
-4. **[`verification/ASP_VALIDATION_MATRIX.md`](verification/ASP_VALIDATION_MATRIX.md)**: Timing closure and protocol compliance matrix.
-5. **[`verification/ASP_REQUIREMENTS.md`](verification/ASP_REQUIREMENTS.md)**: Quality gates and definition of done.
-6. **[`verification/ASP_RELEASE_PROCESS.md`](verification/ASP_RELEASE_PROCESS.md)**: Release tagging checklist.
-7. **[`verification/BUILD.md`](verification/BUILD.md)**: Detailed multi-target build manual.
-8. **[`../engineering_log.md`](../engineering_log.md)**: The engineering log: every bug, root cause and lesson, with its category (AGENTS.md §0).
-9. **[`verification/evidence/`](verification/evidence/)**: Empirical test logs, JSON summaries, and waveforms.
+## 5. Design Notes and Reviews
 
----
-
-## Authoritative System Specification (SSOT) & Standard Template
-
-* **[`DESIGN_SPECIFICATION.md`](DESIGN_SPECIFICATION.md)**: Root Single Source of Truth containing all audited `[SPEC-*]` requirements.
-* **[`SPEC_TEMPLATE.md`](SPEC_TEMPLATE.md)**: Standard template for authoring new specifications for drivers, targets, and applications.
+True on their date, not updated since: [bus transactions](design/bus-transaction-model.md), [MicroPython trace](design/micropython-trace-and-debug.md),
+[file audit](design/repo-file-audit.md), [queue names](QUEUE_CONCURRENCY_NAMING_HANDOFF.md).
+Results: [validation of 2026-08-19](verification/evidence/validation/2026-08-19-validation-summary.md), [running profile](verification/RUNNING_PROFILE.md) (written by a tool).
+Reviews: [2026-10-22](reviews/2026-10-22-system-review.md) and [its to-do](reviews/2026-10-22-handoff-todo.md), [2026-11-04](reviews/2026-11-04-core-review.md),
+[2026-11-06](reviews/2026-11-06-full-audit.md), [platforms](reviews/2026-11-06-platforms.md), [2026-11-11](reviews/2026-11-11-full-audit.md).

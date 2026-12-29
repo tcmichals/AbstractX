@@ -274,6 +274,5 @@ add_cocotb_test(sim-test-my-module asp_my_module test_asp_my_module_cocotb)
 ---
 
 ## Related Documentation
-- `docs/tier1_vision/historical/DESIGN_RULES.md` — Engineering invariants (Section 4: AXIS Test Methodology)
 - `docs/verification/E2E_VERIFICATION.md` — VIP architecture and tunneling philosophy
 - `docs/verification/BUILD.md` — Build system walkthrough and target manifest

@@ -2,8 +2,8 @@
 
 This directory contains the official hardware design schematics and component placement maps for the **Radxa Cubie A5E (Allwinner A527 / T527)**:
 
-* [radxa_cubie_a5e_schematic_v1.2.pdf](file:///home/tcmichals/projects/AbstractX/docs/tier3_targets/hardware/schematics/radxa_cubie_a5e_schematic_v1.2.pdf) (Rev 1.2, 2025-01-13)
-* [radxa_cubie_a5e_placement_v1.2.pdf](file:///home/tcmichals/projects/AbstractX/docs/tier3_targets/hardware/schematics/radxa_cubie_a5e_placement_v1.2.pdf) (Component Placement Map)
+* [radxa_cubie_a5e_schematic_v1.2.pdf](radxa_cubie_a5e_schematic_v1.2.pdf) (Rev 1.2, 2025-01-13)
+* [radxa_cubie_a5e_placement_v1.2.pdf](radxa_cubie_a5e_placement_v1.2.pdf) (Component Placement Map)
 
 ---
 

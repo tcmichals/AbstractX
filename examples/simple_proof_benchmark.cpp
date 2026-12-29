@@ -4,7 +4,6 @@
  *
  * AbstractX Multi-Target Architectural Proof: Linux, Pico 2, ESP32 & FPGA
  * ------------------------------------------------------------------------
- * Reference Documentation: docs/SCHEDULER_VS_COROUTINE_ANALYSIS.md
  * Source Comparisons:
  * - Betaflight: external/betaflight/src/main/sensors/barometer.c (barometerState_e)
  * - Betaflight: external/betaflight/src/main/scheduler/scheduler.c (schedulerSetNextStateTime)

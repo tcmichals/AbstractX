@@ -2,7 +2,6 @@
 
 **Document:** `docs/tier2_contracts/TLP_BUS_SPECIFICATION.md`  
 **Status:** Authoritative Foundation (Tier 2 SSOT)  
-**Consolidates:** `ASP_PROTOCOL.md`, `ASP_SPEC_DIRECTION.md`, `ASP_SPI_REGISTER_MAP.md`, `ASP_SPI_TRANSPORT.md`
 
 ---
 

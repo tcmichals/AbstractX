@@ -274,7 +274,7 @@ int main() {
     pump(bus);
     assert(f.done() && ok);
     assert(bus.log.cs == kCsFpga && bus.log.segments == 2 && bus.log.lanes[0] == 1 && bus.log.lanes[1] == 2);
-    assert(bus.log.sclk_cycles == 8 + 256);   // ASP_SPI_TRANSPORT.md: 256 Dual-SPI clocks per TLP
+    assert(bus.log.sclk_cycles == 8 + 256);   // 256 Dual-SPI clocks per TLP
 
     auto fl = flash_reads(bus, 0x012340, ok);
     fl.resume();

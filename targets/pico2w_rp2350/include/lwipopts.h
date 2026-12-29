@@ -1,6 +1,8 @@
 #ifndef _LWIPOPTS_H
 #define _LWIPOPTS_H
 
+// @impl [SPEC-PICO-TRACE-01] targets/pico2w_rp2350/SPECIFICATION.md (pool sizes)
+
 // Common settings used for Pico W / Pico 2 W in NO_SYS mode.
 // Starting point: lwipopts_examples_common.h of raspberrypi/pico-examples (BSD-3-Clause,
 // Raspberry Pi (Trading) Ltd.); pool sizes and windows changed for [SPEC-PICO-NET-*].

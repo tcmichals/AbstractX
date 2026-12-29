@@ -62,6 +62,7 @@ void platform_launch_processing_domain(void (*entry)()) noexcept {
 
 // Convenience loop only: bounded sleep, never a sched_yield() spin (EL-1027-18).
 // @impl [SPEC-ARCH-06] docs/DESIGN_SPECIFICATION.md
+// @impl [SPEC-TGT-05] targets/SPECIFICATION.md
 void platform_idle_wait() noexcept {
     const timespec ts{0, 100'000};  // 100 us, same as the Linux target
     nanosleep(&ts, nullptr);

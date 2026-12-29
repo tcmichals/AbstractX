@@ -22,14 +22,15 @@
 
 Linux is fast at many things, but not at driving sensors: `spidev`, `i2c-dev` and per-sample GPIO
 interrupts add system calls, scheduling delay and jitter to every read. AbstractX takes Linux off
-the sensor buses entirely ([`[SPEC-ARCH-14]`](docs/DESIGN_SPECIFICATION.md)):
+the sensor buses entirely ([`[SPEC-ARCH-14]`](docs/DESIGN_SPECIFICATION.md); chip by chip:
+[how a target works](targets/SPECIFICATION.md)):
 
 * **An I/O accelerator owns every bus.** A processor or fabric dedicated to I/O runs SPI, I2C,
   UART, DShot and PWM with DMA, started by the sensor's own trigger (data-ready edge, timer).
 * **The fast loop runs where the samples land.** An 8 kHz IMU is read and fused on the
   accelerator side; nothing waits on a bus.
 * **Everything else sees results.** Linux (or the other MCU core) gets fused state, telemetry and
-  trace through rings in shared memory (RPMsg, UIO rings, SIO FIFOs), in blocks, never per sample.
+  trace through rings in shared memory (RPMsg, an SRAM ring, UIO rings), in blocks, never per sample.
   The kernel never touches the samples; on the Cubie A7Z a small add-on driver wakes the reader.
 * **FPGA I/O: pio2 on the Zynq, Wishbone cores elsewhere** (decided 2026-11-11). On the Zynq-7020 the
   accelerator is the [pio2](https://github.com/tcmichals/pio2) tile running RP2040/RP2350 PIO programs
@@ -64,7 +65,7 @@ AbstractX replaces both approaches with a unified event-driven coroutine archite
 * **AbstractX Studio GUI** to profile exact sub-microsecond timing and test applications with or without hardware.
 
 > 📖 **Looking for the exhaustive technical deep dives, bus switch design, or Zephyr comparison?**  
-> Read [**AbstractX.md**](AbstractX.md) and [**docs/ARCHITECTURE_AND_EXTENSIBILITY.md**](docs/ARCHITECTURE_AND_EXTENSIBILITY.md).
+> All documents in reading order: [**docs/README.md**](docs/README.md). Read [**AbstractX.md**](AbstractX.md) and [**docs/ARCHITECTURE_AND_EXTENSIBILITY.md**](docs/ARCHITECTURE_AND_EXTENSIBILITY.md).
 
 ---
 
@@ -389,6 +390,7 @@ Explore the comprehensive engineering series detailing silicon bring-up, corouti
 
 ## 📚 Technical Architecture Specifications & Handbooks
 
+* [**docs/README.md**](docs/README.md): **every document in one list, in reading order.** Start here.
 * [**AbstractX.md**](AbstractX.md) — Master architecture specification: bus switch topology, Zephyr Rosetta Stone, AMP memory mapping, sequence diagrams, and directory map.
 * [**docs/ARCHITECTURE_AND_EXTENSIBILITY.md**](docs/ARCHITECTURE_AND_EXTENSIBILITY.md) — Polymorphic driver inheritance, `applib/` boundary contracts, and interface design.
 * [**docs/SPECTRACE_GUIDE.md**](docs/SPECTRACE_GUIDE.md) — Aerospace-grade SpecTrace development loop and closed-loop AI learning gate.

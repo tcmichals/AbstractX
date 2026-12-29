@@ -139,7 +139,7 @@ The application code in `src/main.cpp` and `include/attitude_filter.hpp` satisfi
 
 ## 5. 64-Byte TLP Wire Contract & CTF 1.8 Schema
 
-Fused attitude and motor outputs are packaged into standard 64-byte `Tlp64` messages matching [`apps/gps_imu_app/trace_schema.json`](file:///home/tcmichals/projects/AbstractX/apps/gps_imu_app/trace_schema.json):
+Fused attitude and motor outputs are packaged into standard 64-byte `Tlp64` messages matching [`apps/gps_imu_app/trace_schema.json`](trace_schema.json):
 
 | Byte Offset | Field Name | Type | Scale | Engineering Unit | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |

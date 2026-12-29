@@ -2,7 +2,7 @@
 
 **Document Version:** 2.0.0
 **Classification:** Tier 2 — Architectural Contract & Observability Methodology
-**Target Repository:** AbstractX ([Visualizer Specification](../../tools/visualizer/SPECIFICATION.md))
+**Target Repository:** AbstractX ([Visualizer Specification](../../../tools/visualizer/SPECIFICATION.md))
 
 > [!IMPORTANT]
 > This document does **not** compare AbstractX to third-party commercial products.

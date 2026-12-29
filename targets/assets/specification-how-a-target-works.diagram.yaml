@@ -1,0 +1,18 @@
+title: How an AbstractX Target Works
+desc: The application's coroutines call the core runtime. The core calls the target through the platform hooks in platform.hpp, gets bus drivers from its port functions, and steps its I/O processor. The target's drivers and its I/O back end start the hardware. Interrupts, DMA completions or worker threads store the result, post the waiting coroutine to the Dispatcher or push a 64-byte packet into the ingress ring, and wake the loop. Only step() resumes coroutines.
+grid: {col: 330, row: 120, gap_x: 60, gap_y: 80}
+nodes:
+  - {id: app, label: Application, text: ["coroutines; no `#ifdef`, no register addresses"], at: [0, 0], span: [3, 0.7], kind: accent}
+  - {id: core, label: "Core: `init()`, `step()`, Dispatcher", text: ["the only code that resumes coroutines"], at: [0, 1], span: [3, 0.7], kind: accent}
+  - {id: hooks, label: Platform hooks, text: ["`platform_*()`", "start, sleep, per-pass service, telemetry"], at: [0, 2], kind: mem}
+  - {id: ports, label: Port drivers, text: ["`get_spi_port()`, `get_i2c_port()`, ...", "one `co_await` = one transfer"], at: [1, 2], kind: mem}
+  - {id: engine, label: I/O back end, text: ["`IIoBackend` under the core's `IoEngine`", "packets, reads started by an edge"], at: [2, 2], kind: mem}
+  - {id: hw, label: "Hardware: DMA, interrupts (Linux: worker threads)", text: ["store the result, post or push, wake; never resume"], at: [0, 3], span: [3, 0.7], kind: muted}
+edges:
+  - {from: app, to: core}
+  - {from: core, to: hooks}
+  - {from: core, to: ports}
+  - {from: core, to: engine}
+  - {from: hooks, to: hw}
+  - {from: ports, to: hw}
+  - {from: engine, to: hw}

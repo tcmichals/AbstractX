@@ -48,6 +48,7 @@ void platform_launch_processing_domain(void (*entry)()) noexcept {
     }
 }
 
+// @impl [SPEC-TGT-05] targets/SPECIFICATION.md
 void platform_idle_wait() noexcept {
     stats::idle_begin();
     std::this_thread::sleep_for(std::chrono::microseconds(100));

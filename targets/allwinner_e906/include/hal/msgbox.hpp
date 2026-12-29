@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <optional>
 
+// @impl [SPEC-E906-IRQ-04] [SPEC-E902-IPC-01] targets/allwinner_e906/SPECIFICATION.md targets/allwinner_e902/SPECIFICATION.md
 namespace hal {
 
 /**

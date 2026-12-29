@@ -173,6 +173,7 @@ sequenceDiagram
   to prevent Illegal Instruction exceptions (`mcause = 2`) during cache ops.
 * **Mechanism**: In `startup.S`, set bit 22 (`THEADISAEE = 1`) and bit 15
   (`MM = 1`) in `CSR_MXSTATUS` (0x7C0).
+* **Verified by**: `e906-disassembly-check`
 * **Implementation Target**: `targets/allwinner_e906/bsp/startup.S`
 
 ### `[SPEC-E906-CACHE-02]` L1 Cache Policy: I-Cache On, D-Cache Off (SRAM-Only Firmware)
@@ -207,8 +208,9 @@ sequenceDiagram
   operations (32-byte cache lines) matching the Allwinner Tina SDK.
 * **Operations**:
   * Clean (Write-Back): `.word 0x0297800b` (`dcache.cpa a5`)
-  * Invalidate: `.word 0x02a7800b` (`dcache.iva a5`)
-  * Clean & Invalidate: `.word 0x02b7800b` (`dcache.civa a5`)
+  * Invalidate: `.word 0x02a7800b` (`dcache.ipa a5`)
+  * Clean & Invalidate: `.word 0x02b7800b` (`dcache.cipa a5`)
+* **Verified by**: `e906-disassembly-check`
 * **Implementation Target**: `targets/allwinner_e906/src/pmp.cpp`
 
 ---

@@ -32,9 +32,9 @@ AbstractX is built around a foundational hardware-software co-design principle (
 In high-performance computing, application CPUs do not poll slow physical buses or take per-byte GPIO interrupts; dedicated I/O engines and packet-switched fabrics move data using standardized **Transaction Layer Packets (TLPs)** and lock-free rings.
 
 AbstractX brings this exact model to heterogeneous SoCs, dual-core microcontrollers, and FPGAs:
-* **Dedicated I/O Offload & Auto-DMA**: A dedicated I/O accelerator per platform—the XuanTie E906 RISC-V core on the Allwinner T527, Core 0 + PIO on the RP2350, an HP core + GDMA on the ESP32-P4, the **pio2** Programmable I/O tile in the Zynq-7020 PL, or fixed-function Wishbone cores on a Tang Nano FPGA—owns SPI, I2C, UART, DShot, and PWM. Every transfer is started by hardware triggers (sensor `DRDY` edge, hardware timer) and clocked by autonomous DMA (`IoEngine` auto-channels / PIO DMA) with zero CPU polling.
+* **Dedicated I/O Offload & Auto-DMA**: A dedicated I/O accelerator per platform—the XuanTie E906 RISC-V core on the Allwinner T527, DMA and interrupts beside the coroutines on Core 1 of the RP2350, an HP core (planned) + GDMA on the ESP32-P4, the **pio2** Programmable I/O tile in the Zynq-7020 PL, or fixed-function Wishbone cores on a Tang Nano FPGA—owns SPI, I2C, UART, DShot, and PWM. Every transfer is started by hardware triggers (sensor `DRDY` edge, hardware timer) and clocked by autonomous DMA (`IoEngine` auto-channels / PIO DMA) with zero CPU polling.
 * **FPGA Offloading: pio2 on the Zynq, Wishbone cores elsewhere** (owner decision 2026-11-11, flight `[SPEC-FLIGHT-08]`): on the QMTech Zynq-7020 (`[SPEC-ZYNQ-07]`), instead of maintaining a sprawl of fixed-function peripheral IP cores, the I/O accelerator is the **pio2** tile running RP2040/RP2350 PIO state-machine programs (SPI sensors, bidirectional DShot, high-speed UART, PWM decode, NeoPixel) backed by its own DMA engine writing directly into shared rings. pio2 does not fit the small FPGAs, so the Tang Nano 9K / 20K and other non-Zynq FPGAs use fixed-function cores (DShot, IMU auto-DMA, PWM decode, UART, NeoPixel) behind a TLP router and a Wishbone master, in the separate repository [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga).
-* **The Data Plane (64-Byte TLPs & Zero-Copy Rings)**: Standardized 64-byte TLPs and zero-copy CTF 1.8 streams flow across lock-free rings (in shared SRAM over RPMsg, UIO DDR rings, SIO FIFOs, or Dual-SPI/AXI-Stream fabrics).
+* **The Data Plane (64-Byte TLPs & Zero-Copy Rings)**: Standardized 64-byte TLPs and zero-copy CTF 1.8 streams flow across lock-free rings (in shared SRAM over RPMsg, an SRAM ring, UIO DDR rings, or Dual-SPI/AXI-Stream fabrics).
 * **Split Transactions & Virtual BARs**: Where a host or peer core bridges control transactions through `IoEngine`, requests are non-blocking posted writes (`MemWrite`) or tagged split-transaction completions (`CplD`) decoded against a virtual BAR address map.
 
 ---
@@ -82,9 +82,10 @@ In contrast, the AbstractX **64-byte TLP (Transaction Layer Packet)** is a **uni
 
 ## 5. Asymmetric Multiprocessing (AMP), Auto-DMA Offloading & The I/O Switch Architecture
 
-AbstractX takes Linux and general-purpose application cores off the physical sensor buses (`[SPEC-ARCH-14]`):
-* **The I/O Accelerator (XuanTie E906 / RP2350 Core 0 / FPGA `pio2`)**: Owns the physical buses (SPI, I2C, UART, DShot, PWM) and runs **Auto-DMA** (`IoEngine` auto-channels or FPGA PIO DMA). Hardware triggers (such as an IMU's `DRDY` rising edge) kick off DMA bursts directly (~5.9 µs from `DRDY` edge to SPI1 DMA start on the E906), and the fast estimation loop runs where the samples land.
-* **The Application / Host Processor (Linux on Cortex-A55 / Core 1)**: Receives fused state, batched sensor streams, and CTF 1.8 telemetry over shared-memory rings (VirtIO RPMsg, UIO DDR rings, or SIO FIFOs). When the host needs to configure an auto-DMA channel or bridge a control transfer, it pushes a 64-byte TLP into the egress ring (`IoEngine` decodes `DMA_CFG`, SPI/I2C/GPIO bridge, and virtual BAR requests and returns a tagged completion `CplD`).
+AbstractX takes Linux and general-purpose application cores off the physical sensor buses (`[SPEC-ARCH-14]`). How this works on each chip, and who owns which bus, is in
+[`targets/SPECIFICATION.md`](targets/SPECIFICATION.md) (`[SPEC-TGT-07]`):
+* **The I/O Accelerator (XuanTie E906 or E902 / RP2350 DMA and interrupts on Core 1 / FPGA `pio2`)**: Owns the physical buses (SPI, I2C, UART, DShot, PWM) and runs **Auto-DMA** (`IoEngine` auto-channels or FPGA PIO DMA). Hardware triggers (such as an IMU's `DRDY` rising edge) kick off DMA bursts directly (~5.9 µs from `DRDY` edge to SPI1 DMA start on the E906), and the fast estimation loop runs where the samples land.
+* **The Application / Host Processor (Linux on Cortex-A55; on the RP2350 the same Core 1)**: Receives fused state, batched sensor streams, and CTF 1.8 telemetry over shared-memory rings (VirtIO RPMsg, a ring in SRAM, or UIO DDR rings). When the host needs to configure an auto-DMA channel or bridge a control transfer, it pushes a 64-byte TLP into the egress ring (`IoEngine` decodes `DMA_CFG`, SPI/I2C/GPIO bridge, and virtual BAR requests and returns a tagged completion `CplD`).
 
 ![AMP I/O switch: the application processor pushes 64-byte TLPs into a lock-free SPSC ring; the I/O processor (E906 / asp_router.sv) decodes channel and BAR address and routes to the UART/ESC, SPI/DMA and GPIO/LED IP](assets/abstractx-io-switch.svg)
 
@@ -358,18 +359,18 @@ Task<void> stream_processor_task(hal::ITimer& timer, StateEstimator& estimator) 
 
 ## 11. Cross-Platform Silicon Scaling & Execution Matrix
 
+Design in detail: [`targets/SPECIFICATION.md`](targets/SPECIFICATION.md). Measured times and sizes: `README.md`.
+
 AbstractX applications are written against the universal `abstractx::` API and compile identically with **zero application-level `#ifdef` directives** across multiple silicon topologies:
 
-| Metric | [Raspberry Pi Pico 2 W](docs/tier3_targets/bsp/PICO2W_DUAL_CORE_ARCHITECTURE.md) | [Espressif ESP32-P4](docs/tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md) | [Radxa Cubie A5E (Pure Silicon)](docs/tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md) | [Radxa Cubie A5E + FPGA](docs/tier3_targets/hardware/TANG9K_PINOUT.md) | [AMD Zynq / Gowin Tang](docs/tier3_targets/hardware/TANG9K_PINOUT.md) |
+| Metric | [Raspberry Pi Pico 2 W](targets/pico2w_rp2350/SPECIFICATION.md) | [Espressif ESP32-P4](docs/tier3_targets/hardware/ESP32P4_WAVESHARE_WIFI6_AND_ERRATA_SPEC.md) | [Radxa Cubie A5E (Pure Silicon)](docs/tier3_targets/bsp/E906_COPROCESSOR_ARCHITECTURE.md) | [Radxa Cubie A5E + FPGA](docs/tier3_targets/hardware/TANG9K_PINOUT.md) | [AMD Zynq / Gowin Tang](docs/tier3_targets/hardware/TANG9K_PINOUT.md) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Silicon Architecture** | Dual ARM Cortex-M33 @ 150 MHz | Dual RISC-V @ 400 MHz | Quad AArch64 A55 + RISC-V E906 (No FPGA) | Quad AArch64 A55 + E906 + FPGA Fabric | Dual ARM Cortex-A9 + FPGA Fabric |
 | **Floating-Point Engine** | Hardware single-precision FPU | Hardware single/double FPU | Hardware ARM NEON FPU | Hardware ARM NEON FPU + FPGA DSPs | Hardware VFPv3 FPU + FPGA DSPs |
-| **Tier 1 I/O Engine** | Core 0 (PIO DMA + CYW43) | Core 0 (GDMA + Wi-Fi 6) | XuanTie E906 (On-Chip SPI1, TWI1, UART3 DMA) | FPGA Logic (`asp_imu_auto_dma.sv` + AXI) | FPGA Logic (`asp_imu_auto_dma.sv`) |
+| **Tier 1 I/O Engine** | Core 1 with DMA and interrupts (Core 0: Wi-Fi only) | planned: Core 0 (GDMA + Wi-Fi 6) | XuanTie E906 (On-Chip SPI1, TWI1, UART3 DMA) | FPGA Logic (`asp_imu_auto_dma.sv` + AXI) | FPGA Logic (`asp_imu_auto_dma.sv`) |
 | **Tier 2 Coroutine Engine** | Core 1 (Coroutine Dispatcher) | Core 1 (Coroutine Dispatcher) | Core 0 (Linux PREEMPT_RT Thread) | Core 0 (Linux Userspace / E906) | Core 0 (Linux Userspace / RTOS) |
-| **Inter-Domain Bridge** | Hardware SIO FIFO Doorbell | Hardware IPC Mailbox | Shared SRAM A3/C + `sun6i-msgbox` | AXI-Stream TLP Descriptors & DMA | AXI-Stream DMA Descriptor Rings |
+| **Inter-Domain Bridge** | Rings in RAM and `__sev()`, only for Wi-Fi | Hardware IPC Mailbox | Shared SRAM A3/C + `sun6i-msgbox` | AXI-Stream TLP Descriptors & DMA | AXI-Stream DMA Descriptor Rings |
 | **FPGA Requirement** | None (0 LUTs) | None (0 LUTs) | **None (Pure SoC Silicon, 0 LUTs)** | **Gowin / AMD FPGA (~9k–85k LUTs)** | Gowin / AMD FPGA (~9k–85k LUTs) |
-| **Static Memory Footprint** | `< 1 KB` SRAM (Estimator + Rings) | `< 1 KB` SRAM (Estimator + Rings) | `< 1 KB` SRAM (Estimator + Rings) | `< 1 KB` SRAM (Estimator + Rings) | `< 1 KB` SRAM (Estimator + Rings) |
-| **Loop Step Latency** | **4.2 µs** | **1.8 µs** | **0.8 µs** | **0.4 µs** (Hardware Offloaded) | **0.4 µs** (Hardware Offloaded) |
 
 > 📖 **Radxa Cubie A5E & XuanTie E906 Technical Deep-Dives**:
 > * **Companion Hardware & Linux Driver Repository**: [`https://github.com/tcmichals/cubie-a5e`](https://github.com/tcmichals/cubie-a5e) — Kernel buildroot setup, device tree overlays (`cubie-a5e-flight-stack-e906.dtso`), and Linux driver bring-up.
@@ -529,7 +530,7 @@ AbstractX/
 │   ├── hal/                          # Universal split-transaction asynchronous HAL interfaces
 │   └── trace/                        # CTF 1.8 binary telemetry & Barectf logging
 ├── targets/                          # Concrete silicon target BSPs and I/O processors
-│   ├── pico2w_rp2350/                # Raspberry Pi Pico 2 W (Dual Cortex-M33 / Core 0 PIO DMA)
+│   ├── pico2w_rp2350/                # Raspberry Pi Pico 2 W (Dual Cortex-M33; Core 1 AbstractX, Core 0 Wi-Fi)
 │   ├── linux/                        # Linux Host / SITL / Radxa Cubie A5E (POSIX epoll reactor)
 │   ├── allwinner_e906/               # XuanTie E906 RISC-V coprocessor BSP & shared SRAM
 │   └── esp32p4/                      # ESP32-P4 dual-core RISC-V BSP

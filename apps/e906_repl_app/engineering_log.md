@@ -121,12 +121,12 @@ This log chronicles all architectural decisions, hardware facts, bugs identified
 * **Subsystem**: Tooling, ELF Memory Analysis (`tools/analyze_elf_size.sh`, `tools/analyze_map.py`)
 * **Actions Taken**:
   1. Ported `analyze_elf_size.sh` and `analyze_map.py` from `cubie-a5e/firmware/riscv-firmware/tools/` into `AbstractX/tools/`.
-  2. Established AI Rule [`.agents/rules/e906-memory-tracking.md`](file:///home/tcmichals/projects/AbstractX/.agents/rules/e906-memory-tracking.md) mandating continuous verification of memory breakdowns and top symbol contributors on every build.
+  2. Established AI Rule [`.agents/rules/e906-memory-tracking.md`](../../.agents/rules/e906-memory-tracking.md) mandating continuous verification of memory breakdowns and top symbol contributors on every build.
 
 ### 13. Architecture: Leveraging AbstractX Coroutine Channels (`AsyncQueue`)
 * **Category**: `architectural-decision`
 * **Subsystem**: Inter-Task Communication, Multi-Rate Sensor Ingestion, REPL Handoff
-* **Mandated Pattern**: Use AbstractX `AsyncQueue<T, N>` cooperative lock-free SPSC channels ([`include/asp_coro.hpp`](file:///home/tcmichals/projects/AbstractX/include/asp_coro.hpp#L560)):
+* **Mandated Pattern**: Use AbstractX `AsyncQueue<T, N>` cooperative lock-free SPSC channels ([`include/asp_coro.hpp`](../../include/asp_coro.hpp#L560)):
   1. **Primary-Paced Sensor Pipelines**: Dedicated producer tasks stream GPS fixes into `AsyncQueue<GpsFix, 8> g_gps_channel` and compass samples into `AsyncQueue<MagSample, 16> g_mag_channel`.
   2. **Zero Polling & Zero Prescalers**: Eliminates fragmented `if (++counter % 80 == 0)` state machines; control flow is 100% linear and awaitable (`co_await channel.pop()` or `while (channel.try_pop(sample))`).
   3. **MicroPython Bridge**: MicroPython scripts can ingest sensor streams non-blockingly via native bindings rather than directly polling MMIO registers.

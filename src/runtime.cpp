@@ -236,6 +236,7 @@ uint64_t status_deadline_us() noexcept {
 }
 
 // @impl [SPEC-ARCH-06] [SPEC-TRACE-04] docs/DESIGN_SPECIFICATION.md#spec-arch-06
+// @impl [SPEC-TGT-03] targets/SPECIFICATION.md (order in which the target is called)
 bool init(const Config& config) noexcept {
     g_config = config;
 
@@ -367,6 +368,7 @@ uint32_t longest_ready_run(bool reset) noexcept {
 }
 
 // @impl [SPEC-ARCH-06] [SPEC-ARCH-15] docs/DESIGN_SPECIFICATION.md#spec-arch-06
+// @impl [SPEC-TGT-04] targets/SPECIFICATION.md (order of one pass)
 uint64_t step() noexcept {
     // @impl [SPEC-E906-BENCH-09] apps/e906_bench/SPECIFICATION.md (compile to nothing unless ABX_STEP_PROFILE)
     stats::step_begin();

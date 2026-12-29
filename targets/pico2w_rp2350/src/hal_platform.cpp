@@ -177,6 +177,7 @@ void platform_launch_processing_domain(void (*entry)()) noexcept {
 #endif
 }
 
+// @impl [SPEC-TGT-05] targets/SPECIFICATION.md
 void platform_idle_wait() noexcept {
 #ifdef PICO_ON_DEVICE
     __asm__ volatile("wfe");

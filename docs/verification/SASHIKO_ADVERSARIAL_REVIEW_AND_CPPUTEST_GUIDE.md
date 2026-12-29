@@ -1,8 +1,7 @@
 # AbstractX Quality Engineering Guide: Sashiko-Grade Adversarial Review & CppUTest Harness
 
 **Version:** 1.0  
-**Status:** Authoritative Engineering Guide  
-**Cross-References:** [ABSTRACTX_DESIGN_GOALS.md](ABSTRACTX_DESIGN_GOALS.md) • [DESIGN_RULES.md](DESIGN_RULES.md) • [PROMPT_MARKDOWN_DRIVEN_ARCHITECTURE.md](PROMPT_MARKDOWN_DRIVEN_ARCHITECTURE.md)
+**Status:** guide. The rules are in [SYSTEM_INVARIANTS.md](../tier1_vision/SYSTEM_INVARIANTS.md) and [AGENTS.md](../../AGENTS.md).
 
 ---
 
@@ -21,10 +20,10 @@ AbstractX is built on a pure, symmetrical hardware-software co-design:
 
 ### The AI Development Bottleneck
 Despite comprehensive specifications in `docs/`, large language models (LLMs) repeatedly fail when asked in a single monolithic prompt to implement or refactor firmware drivers:
-1. **Implicit Heap Allocations:** The AI introduces `std::vector`, heap `malloc`, or `<mutex>`, violating `-fno-exceptions`, `-fno-rtti`, and freestanding constraints ([Rule 4.1](ABSTRACTX_DESIGN_GOALS.md#41-freestanding-c-headers)).
-2. **Synchronous Bus Fallbacks:** The AI generates blocking `_sync` methods, spin-loops, or busy-waits during device initialization, stalling the single-threaded cooperative event loop ([Rule 12](DESIGN_RULES.md#12-zero-synchronous-peripheral-io--awaitable-lifecycle-invariant)).
-3. **ISR Concurrency & Lifetime Violations:** The AI calls `.resume()` directly inside an interrupt service routine ([Rule 4.2](ABSTRACTX_DESIGN_GOALS.md#42-no-resume-from-isr-or-worker-thread)), causing stack blowouts and race conditions, or fails to use `etl::queue_spsc_isr` with `InterruptLock` ([Rule 7](DESIGN_RULES.md#7-execution-domain-and-queue-safety-rules)).
-4. **Wire Endianness & Slicing:** The AI forgets that ASP on the wire is strictly Big-Endian while host structs are native endian ([Rule 8](DESIGN_RULES.md#8-endianness-convention)).
+1. **Implicit Heap Allocations:** The AI introduces `std::vector`, heap `malloc`, or `<mutex>`, violating `-fno-exceptions`, `-fno-rtti`, and freestanding constraints.
+2. **Synchronous Bus Fallbacks:** The AI generates blocking `_sync` methods, spin-loops, or busy-waits during device initialization, stalling the single-threaded cooperative event loop.
+3. **ISR Concurrency & Lifetime Violations:** The AI calls `.resume()` directly inside an interrupt service routine, causing stack blowouts and race conditions, or fails to use `etl::queue_spsc_isr` with `InterruptLock`.
+4. **Wire Endianness & Slicing:** The AI forgets that packets are little-endian (`[SPEC-TLP-01]`) while sensor data keeps the byte order of the sensor.
 
 This forced the maintainer to manually code-review every single line of code.
 

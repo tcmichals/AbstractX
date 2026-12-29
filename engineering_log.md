@@ -111,7 +111,7 @@ This log chronicles the development, technical decisions, and architecture miles
 *   **TLP Operations Defined**: Established normative definitions for `MemRd` (0x01), `MemWr` (0x02), `CplD` (0x03), `Cpl` (0x04), and `DMA_Stream` (0x10) operations targeting Wishbone registers and streaming channels.
 *   **Dual-SPI Physical Layer**: Standardized on Dual-SPI SDR mode (256 SCLK cycles per 64-byte TLP) as the primary external link layer.
 *   **UART ESC DMA Engine Optimization**: Formally specified the dual-trigger flush policy (40-byte full buffer trigger OR 2-character idle timeout trigger).
-*   **IMU SPI Master & Auto-DMA Core Specification**: Created [`docs/IMU_AUTO_DMA_IP_SPEC.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/docs/IMU_AUTO_DMA_IP_SPEC.md) detailing the hardware SPI master, `IMU_INT` hardware interrupt trigger, 64-bit hardware timestamp latching, and 64B TLP packetization.
+*   **IMU SPI Master & Auto-DMA Core Specification**: Created [`docs/IMU_AUTO_DMA_IP_SPEC.md`](docs/tier3_targets/hardware/IMU_AUTO_DMA_IP_SPEC.md) detailing the hardware SPI master, `IMU_INT` hardware interrupt trigger, 64-bit hardware timestamp latching, and 64B TLP packetization.
 *   **Documentation Suite Updated**: Updated all canonical spec docs (`ASP_SPEC_DIRECTION.md`, `ASP_PROTOCOL.md`, `ASP_SPI_TRANSPORT.md`, `ASP_SPI_REGISTER_MAP.md`, `ABSTRACTX_SWITCH_FABRIC_ARCHITECTURE.md`, `README.md`).
 
 ### Why it was done
@@ -123,10 +123,10 @@ This log chronicles the development, technical decisions, and architecture miles
 ## [2026-08-11] - InvenSense ICM-42688-P iNav Driver Alignment & Pure Python Cocotb VIP
 
 ### What was done
-*   **iNav Driver Cross-Reference**: Analyzed the official iNav flight controller driver ([`accgyro_icm42605.c`](file:///home/tcmichals/ssdData/projects/home/flightcode/inav/src/main/drivers/accgyro/accgyro_icm42605.c)) from `/home/tcmichals/ssdData/projects/home/flightcode/inav`.
+*   **iNav Driver Cross-Reference**: Analyzed the official iNav flight controller driver (`accgyro_icm42605.c`) from `/home/tcmichals/ssdData/projects/home/flightcode/inav`.
 *   **Python Cocotb VIP (`sim/cocotb/icm42688p_cocotb_vip.py`)**: Implemented a pure Python hardware emulator for the InvenSense / TDK ICM-42688-P IMU matching iNav register configurations (`WHO_AM_I = 0x47`, `PWR_MGMT0 = 0x0F`, `GYRO_CONFIG0 = 0x06`, `ACCEL_CONFIG0 = 0x06`, `INT_CONFIG = 0x03`, `INT_SOURCE0 = 0x08`, 14-byte continuous read starting at `TEMP_DATA1 0x1D`).
 *   **Cocotb Verification Testbench (`sim/cocotb/test_asp_tlp_64b_cocotb.py`)**: Implemented a test sequence executing the iNav driver initialization, DRDY interrupt generation, 14-byte hardware SPI burst read, and `o_int_req` doorbell IRQ assertion. Passed 100%.
-*   **Documentation Suite Updated**: Added Section 5 ("iNav Flight Controller Driver Integration & Alignment Review") to [`docs/IMU_AUTO_DMA_IP_SPEC.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/docs/IMU_AUTO_DMA_IP_SPEC.md) and updated [`walkthrough.md`](file:///home/tcmichals/.gemini/antigravity-ide/brain/99f37398-c760-4741-a219-52c473d36ea7/walkthrough.md).
+*   **Documentation Suite Updated**: Added Section 5 ("iNav Flight Controller Driver Integration & Alignment Review") to [`docs/IMU_AUTO_DMA_IP_SPEC.md`](docs/tier3_targets/hardware/IMU_AUTO_DMA_IP_SPEC.md) and updated `walkthrough.md`.
 
 ### Why it was done
 *   **Synthesizable RTL Isolation**: Using pure Python Cocotb coroutines for external device pin driving eliminates the need for testbench Verilog files, keeping the RTL codebase 100% synthesizable.
@@ -139,7 +139,7 @@ This log chronicles the development, technical decisions, and architecture miles
 *   **SITL Simulator Benchmark (`sim/sitl_coro_sim.cpp`)**: Created a Software-in-the-Loop simulator modeling background hardware coprocessor/bus latencies (8 kHz IMU stream, 50 Hz I2C Barometer @ 1.5 ms latency, 100 Hz I2C Magnetometer @ 800 µs latency).
 *   **Multi-Rate Interleaving Verified**: Proved that a single-threaded flight loop executing C++20 coroutines seamlessly runs ~12 IMU rate loop iterations while a 1.5 ms I2C Barometer read is pending in hardware, with zero CPU blocking, zero OS context switches, and zero mutex locks.
 *   **Combinator Verification (`sim/test_coro_combinators.cpp`)**: Verified concurrent `when_all` joins and `when_any` timeout/race mechanisms.
-*   **Architecture Guide**: Published [`docs/COROUTINE_FLIGHT_CONTROLLER_ARCHITECTURE.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/docs/COROUTINE_FLIGHT_CONTROLLER_ARCHITECTURE.md).
+*   **Architecture Guide**: Published [`docs/COROUTINE_FLIGHT_CONTROLLER_ARCHITECTURE.md`](docs/tier1_vision/COROUTINE_FLIGHT_CONTROLLER_ARCHITECTURE.md).
 
 ### Why it was done
 *   **Decouples Flight Code from I/O Latencies**: Solves the historical flight controller dilemma between bare-metal state machine spaghetti (iNav/Betaflight) and high-overhead multi-threaded mutex contention (ArduPilot Linux).
@@ -148,7 +148,7 @@ This log chronicles the development, technical decisions, and architecture miles
 ## [2026-08-19] - General Framework Shift & The 3 Software Execution Environments
 
 ### What was done
-*   **3 Execution Environments Specified**: Formally published [`docs/ABSTRACTX_SOFTWARE_ENVIRONMENTS.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/docs/ABSTRACTX_SOFTWARE_ENVIRONMENTS.md) detailing:
+*   **3 Execution Environments Specified**: Formally published [`docs/ABSTRACTX_SOFTWARE_ENVIRONMENTS.md`](docs/tier1_vision/historical/ABSTRACTX_SOFTWARE_ENVIRONMENTS.md) detailing:
     1. **Environment 1 (Linux Host / SITL)**: Single C++20 coroutine thread + dedicated POSIX I/O worker threads per blocking bus (`/dev/spidev`, `/dev/i2c-dev`).
     2. **Environment 2 (Multi-Core MCU / AMP)**: Core 1 application coroutines + Core 0 interrupt/DMA/PIO coprocessor (RP2350 Pico 2W, ESP32-P4, STM32).
     3. **Environment 3 (FPGA Hardware Offloader)**: Host CPU coroutines + synthesizable RTL state machines & 512-bit vector router (Gowin Tang 9K/20K, Zynq-7020).
@@ -166,7 +166,7 @@ This log chronicles the development, technical decisions, and architecture miles
 *   **Single-Core ISR Safety Verified (`sim/test_baremetal_isr_spsc.cpp`)**: Proved that SPSC queues are 100% lock-free, wait-free, and re-entrant between a hardware ISR (Producer) and the main flight loop coroutine (Consumer) with zero critical sections (`__disable_irq`).
 *   **Dual-Core AMP Shared SRAM** (2026-11-06 note, P0-07: not verified on RP2350 or ESP32-P4 hardware; no test runs on either, only host tests): Verified lock-free atomic release/acquire memory barriers (`DMB` / `FENCE`) across Core 0 (I/O coprocessor) and Core 1 (Coroutine engine) on RP2350 Pico 2W and ESP32-P4.
 *   **Dedicated Lock-Free SPSC Channel Array (`sim/test_spsc_channel_array.cpp`)**: Implemented `SpscChannelArray<T, NumChannels>` with zero mutexes and zero runtime heap allocations.
-*   **Documentation Suite Updated**: Added Section 10 to [`docs/ABSTRACTX_SOFTWARE_ENVIRONMENTS.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/docs/ABSTRACTX_SOFTWARE_ENVIRONMENTS.md) and updated [`README.md`](file:///home/tcmichals/ssdData/projects/home/AbstractX/README.md).
+*   **Documentation Suite Updated**: Added Section 10 to [`docs/ABSTRACTX_SOFTWARE_ENVIRONMENTS.md`](docs/tier1_vision/historical/ABSTRACTX_SOFTWARE_ENVIRONMENTS.md) and updated [`README.md`](README.md).
 
 ### Why it was done
 *   **Zero OS Footprint**: Microcontrollers in avionics, robotics, and industrial DAQ do not run an OS. Core data structures must execute safely in raw silicon with zero runtime heap dependencies.
@@ -178,7 +178,7 @@ This log chronicles the development, technical decisions, and architecture miles
 *   **CTF-in-TLP Standardization (`include/asp_tlp64.hpp`, `include/asp_tlp64.h`)**: Standardized binary Common Trace Format (CTF 1.8 / barectf) event structures inside the 40-byte payload of 64-byte TLPs.
 *   **Driver & Tracer Integration**: Updated ICM-42688-P IMU, U-Blox GPS drivers, and `include/abstractx/trace/tracer.hpp` to pack native binary trace payloads with sub-microsecond timestamps.
 *   **Visualizer Studio (`tools/visualizer/abstractx_studio.py`)**: Designed real-time Dear ImGui dashboard for live 8 kHz IMU oscilloscope, GPS navigation tracking, and coroutine Gantt timelines.
-*   **Documentation Suite Updated**: Added [`docs/BARECTF_AND_LIVE_VISUALIZER_ARCHITECTURE.md`](file:///home/tcmichals/projects/AbstractX/docs/BARECTF_AND_LIVE_VISUALIZER_ARCHITECTURE.md) and [`docs/ABSTRACTX_VISUALIZER_SPECIFICATION.md`](file:///home/tcmichals/projects/AbstractX/docs/ABSTRACTX_VISUALIZER_SPECIFICATION.md).
+*   **Documentation Suite Updated**: Added [`docs/BARECTF_AND_LIVE_VISUALIZER_ARCHITECTURE.md`](docs/tier2_contracts/observability/BARECTF_AND_LIVE_VISUALIZER_ARCHITECTURE.md) and [`docs/ABSTRACTX_VISUALIZER_SPECIFICATION.md`](docs/tier2_contracts/observability/ABSTRACTX_VISUALIZER_SPECIFICATION.md).
 
 ### Why it was done
 *   **Zero CPU String Overhead**: Text-based logging (printf, NMEA) imposes heavy serialization penalties. Binary CTF frames eliminate formatting cost in embedded interrupt paths while providing 100% compatibility with Trace Compass and Babeltrace 2.
@@ -220,7 +220,7 @@ This log chronicles the development, technical decisions, and architecture miles
     *   Producer coroutines/ISRs fill active Buffer A while the background dispatcher transmits completed Buffer B with zero producer wait states.
     *   1 KB payload fits unfragmented in a single standard 1,500 B Ethernet/Wi-Fi frame (~1,084 B total with headers) and batches ~35–45 events, cutting network/doorbell overhead by >80%.
     *   Added `enum class BufferProfile` (`PingPong_1K_x2`, `Ring_1K_x4`, `Compact_512B_x2`, `Large_2K_x4`) to `TraceConfig`.
-    *   Authored comprehensive how-to guide: [`docs/HOW_TO_CTF_PING_PONG_TRACING.md`](docs/HOW_TO_CTF_PING_PONG_TRACING.md).
+    *   Authored comprehensive how-to guide: [`docs/HOW_TO_CTF_PING_PONG_TRACING.md`](docs/tier2_contracts/observability/HOW_TO_CTF_PING_PONG_TRACING.md).
 *   **Verification**:
     *   All 23 CTest unit tests passing (100% pass rate).
     *   Expanded `sim/test_abstractx_runtime.cpp` and `sim/test_io_processor.cpp` to verify `init()`, `run_coroutine()`, `FileTraceSink`, `UdpTraceSink`, `trace_dispatcher_task`, and atomic 1 KB ping-pong buffer index swapping.
@@ -5164,3 +5164,27 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * `sim/test_linux_durable_file.cpp` (replaced, a name without a folder, four failures that name their step and leave the old file), `sim/test_linux_output_process.cpp` (8 MB with nobody reading, order of stdout and stderr, a reader that goes away, started again with the same helper), `sim/test_linux_realtime.cpp` cases 4 to 6.
 * **Same day, after the push** (`product-bug`, missed by the gate): `output_process.hpp` did not compile in the program that uses it: `#include <initializer_list>` was missing. The test included `<chrono>` and `<string>` first, which bring it along. Which check should have caught it: the header's own test. The three new tests now include the header under test first, before anything else; with the header as pushed, the test does not compile (2 errors).
 * **Not checked**: no board. `replace_file()` against a power cut (only its steps and its errors). Text lost in a full pipe is not counted.
+
+## [2026-12-29] - No specification said how a target works, and no check noticed
+
+### 1. Mistake / Bug Observed
+* **Target / Subsystem**: `targets/`, `docs/DESIGN_SPECIFICATION.md`, `tools/spectrace_matrix.py`
+* **Symptoms** (all found by the project owner's question, none by a check):
+  1. `process-gap`: `targets/SPECIFICATION.md` had 810 lines and no requirement. It contradicted settled requirements and the code: big-endian headers, I/O on the Pico's Core 0, blocking I2C, a `TargetPlatform` class that does not exist, bridge packets on channel `0x01`.
+  2. `process-gap`: the offload rule `[SPEC-ARCH-14]` was not linked to the targets. That Linux must not bind a driver to the E906's buses was written only in a comment of a device tree overlay.
+  3. `process-gap`: 7 source files in `targets/` named no requirement.
+  4. `tool-bug`: `[SPEC-ARCH-14]` was defined twice; the matrix kept the second and said nothing.
+  5. `process-gap`: `README.md` did not link to the documentation index: 133 of 177 documents could not be reached. 88 links were broken. `SYSTEM_INVARIANTS.md` and `HAL_INTERFACES.md` called themselves authoritative and were wrong (byte order, driver functions). Earlier document scans did not report it: they read documents one by one. Now `[SPEC-AUDIT-22]`, `--check-links`; old designs and prompts were deleted (owner: git keeps the history).
+
+### 2. Root Cause & Lesson Learned
+* Every check starts at a requirement and looks for code. A document without requirements, and code without a tag, are invisible to all of them.
+* The same mistake was made again during this fix: the new requirements were first numbered from `[SPEC-TARGET-01]`, which the CYC1000 board has. The new check found it.
+
+### 3. Specification Update (SSOT Defense)
+* `targets/SPECIFICATION.md`: rewritten from the code, `[SPEC-TGT-01]` to `[SPEC-TGT-07]`. The second `[SPEC-ARCH-14]` is `[SPEC-ARCH-18]`. `docs/SPECTRACE.md`: `[SPEC-AUDIT-21]`.
+
+### 4. Implementation & Regression Test
+* `tools/spectrace_matrix.py --check-untagged` (files without a requirement, IDs defined twice), in `full_audit.py` and CI; `tests/test_spectrace_matrix.py`.
+* `tests/test_target_contract.py`: the function table against `platform.hpp`, the weak defaults and every target; the order in `init()` and `step()`.
+* Found on the way: `[SPEC-E906-CACHE-01]` and `[SPEC-E906-CACHE-03]` had no `Verified by`, and CACHE-03 named the wrong instructions (`iva`, `civa`) for its machine codes; the code was right.
+* **Open**: `TriggerMode::Timer` is accepted by every target and nothing starts the transfer (`gps_imu_app` on the E906 sets it for channel 1). `[SPEC-ARCH-14]` says Linux never gets single samples; `[SPEC-ARCH-18]` sends them to Linux, up to 7 in a message. The owner decides which is right.

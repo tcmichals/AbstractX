@@ -10,6 +10,7 @@
 #include "abstractx_pico.hpp"
 #include <array>
 
+// @impl [SPEC-PICO-HAL-02] targets/pico2w_rp2350/SPECIFICATION.md
 namespace abstractx::hal {
 
 namespace {

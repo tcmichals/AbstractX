@@ -23,6 +23,7 @@
 namespace abstractx::target {
 
 // @impl [SPEC-ARCH-13] docs/DESIGN_SPECIFICATION.md
+// @impl [SPEC-TGT-07] targets/SPECIFICATION.md (this target owns the bus)
 class E906IoBackend final : public hal::IIoBackend {
 public:
     void attach(hal::IoEngine& engine) noexcept { engine_ = &engine; }

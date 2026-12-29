@@ -1,45 +1,21 @@
-# AbstractX Symmetrical HAL Interface Contracts
+# AbstractX Driver Interfaces
 
-**Document:** `docs/tier2_contracts/HAL_INTERFACES.md`  
-**Status:** Authoritative Foundation (Tier 2 SSOT)  
-**Location in Code:** `include/abstractx/hal/`
+What a driver offers to the application. The headers in `include/abstractx/hal/` are the full list; the requirements are
+`[SPEC-HAL-*]` in [`DESIGN_SPECIFICATION.md`](../DESIGN_SPECIFICATION.md). How a transfer runs inside a target is `[SPEC-TGT-06]` in
+[`targets/SPECIFICATION.md`](../../targets/SPECIFICATION.md).
 
----
+Every transfer is a `co_await`. The coroutine waits, the processor does not. `init()` of a bus is a direct call at start-up.
 
-## 1. Zero Blocking Public HAL Mandate
+| Interface | Header | Transfers | Get it with |
+| :--- | :--- | :--- | :--- |
+| `ISpi` | [`spi.hpp`](../../include/abstractx/hal/spi.hpp) | `transfer_async(tx, rx)`, `write_then_read_async(dev, ...)`, `read_regs_async(dev, reg, out)`, `write_regs_async(...)` | `get_spi_port(n)` |
+| `II2c` | [`i2c.hpp`](../../include/abstractx/hal/i2c.hpp) | `transfer_async(address, ...)`, `read_regs_async(...)`, `write_regs_async(...)`, `probe_async(...)`, `recover_bus_async()` | `get_i2c_port(n)` |
+| `IUart` | [`uart.hpp`](../../include/abstractx/hal/uart.hpp) | `read_async(min_bytes, timeout_us)`, `write_async(buffer)`, `send_break_async(us)` | `get_uart_port(n)` |
+| `ITimer` | [`timer.hpp`](../../include/abstractx/hal/timer.hpp) | `sleep_us_async(us)`, `sleep_ms_async(ms)`; time with `get_time_us()` | `get_timer_driver()` |
+| `IGpio` | [`gpio.hpp`](../../include/abstractx/hal/gpio.hpp) | direct calls; an edge calls a handler in interrupt context | `get_gpio_driver()` |
+| `AsyncMailboxDriver` | [`mailbox.hpp`](../../include/abstractx/hal/mailbox.hpp) | `notify_async(channel, message)` | no common function |
 
-Public HAL interfaces in AbstractX **strictly prohibit synchronous blocking methods** (`transfer_sync()`, `read_sync()`, `write_sync()`) in application code.
-
-All driver transactions are asynchronous C++20 coroutines returning awaitables:
-```cpp
-// Mandatory Asynchronous Driver API Pattern:
-co_await dev.init_async();
-co_await dev.read_reg_async(reg);
-co_await dev.write_reg_async(reg, value);
-co_await dev.next_sample_async();
-```
-
----
-
-## 2. The Core Hardware Abstraction Interfaces
-
-### 2.1 Asynchronous SPI Interface (`ISpi` / `include/abstractx/hal/spi.hpp`)
-* **`async_transfer(tx_span, rx_span)`**: Initiates non-blocking DMA burst and returns awaitable task.
-* **`async_write_read_reg(reg, val)`**: Writes register address and clocks incoming response.
-* **Hardware Doorbell Integration**: Wakes coroutines cooperatively when DMA interrupt fires.
-
-### 2.2 Asynchronous I2C Interface (`II2c` / `include/abstractx/hal/i2c.hpp`)
-* **`async_write_read(addr, tx_data, rx_data)`**: Dispatches repeated-start I2C transaction.
-* **`async_write(addr, tx_data)`**: Dispatches non-blocking write burst.
-
-### 2.3 Asynchronous UART Interface (`IUart` / `include/abstractx/hal/uart.hpp`)
-* **`async_read_packet(rx_buffer)`**: Awaits next framed binary packet (e.g. U-Blox UBX).
-* **`async_write(tx_data)`**: Dispatches DMA transmit burst without stalling the caller.
-
-### 2.4 Monotonic Hardware Timer (`ITimer` / `include/abstractx/hal/timer.hpp`)
-* **`sleep_async(duration)`**: Yields execution cooperatively; awakens via hardware alarm timer interrupt.
-* **`now_ns()`**: Monotonic 64-bit nanosecond timestamp counter.
-
-### 2.5 Inter-Core Mailbox & Doorbell (`IMailbox` / `include/abstractx/hal/mailbox.hpp`)
-* **`signal_doorbell(core_id)`**: Rises hardware inter-core interrupt (SIO FIFO on RP2350, IPC Mailbox on ESP32-P4, msgbox on Allwinner A5E).
-* **`is_pending()`**: Lock-free status check.
+* A multi-step transaction holds the bus with `lock_async()`.
+* The I2C calls `write_read_sync()`, `write_sync()` and `read_sync()` still exist and are deprecated (`[SPEC-HAL-11]`). Do not call them from a coroutine.
+* What each target supports is in the table after `[SPEC-HAL-11]`.
+* Memory addresses are in each target's specification.

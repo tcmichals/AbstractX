@@ -1,349 +1,309 @@
-# AbstractX Target Architecture, HAL & TLP Wire Specification
+# AbstractX Targets: How They Work, What They Must Provide, and the I/O Packet Formats
 
-This document is the **authoritative specification** for the `targets/` directory in AbstractX. It defines:
-1. What a Target is and how execution domains are partitioned.
-2. The concrete C++ **Hardware Abstraction Layer (HAL)** interfaces (`hal_pio`, `hal_spi`, `hal_i2c`, `hal_uart`, `hal_timer`, `hal_mailbox`).
-3. The normative **TLP Wire Protocol & API** for each HAL peripheral (mapping split-transaction PCIe-like 64-byte TLPs to physical hardware operations).
+This document says how a target works, for every target. The facts of one chip (pins, clocks,
+interrupt numbers, memory) are in that target's own specification:
 
----
-
-## 1. Architectural Role of a Target
-
-In AbstractX, an **Application** (`apps/<app_name>/`) contains high-level logic (coroutines and application I/O loops) and is **100% hardware-agnostic**.
-
-A **Target** (`targets/<target_name>/`) represents a concrete hardware silicon platform (or simulation environment). The Target is responsible for:
-1. **Board Support Package (BSP)**: Initializing silicon clocks, power domains, pin multiplexing, interrupt controllers, and bus peripherals.
-2. **HAL Driver Implementations**: Providing concrete implementations of the abstract HAL interfaces (`hal_pio`, `hal_spi`, `hal_i2c`, `hal_uart`, `hal_timer`).
-3. **Execution Domain Bootstrap**: Launching the dedicated Coroutine Domain (Core 1 / Flight Thread) and the dedicated I/O Domain (Core 0 / ISRs / Background Workers).
-4. **Inter-Domain Bridge**: Providing the physical doorbell and memory barrier mechanisms to coordinate lock-free SPSC rings across cores or threads.
-
-```mermaid
-graph TD
-    subgraph APP["Application Layer (apps/gps_imu_app)"]
-        CORO["<b>C++20 Coroutine Domain</b><br/>imu_task, gps_task, rate loop"]
-        IOPROC["<b>App I/O Processing Loop</b><br/>Configures SPI1, DRDY Pin 3, auto-sampling"]
-    end
-
-    subgraph TLP_LAYER["Universal 64-Byte TLP Message Layer"]
-        TLP_REQ["Request TLPs (MemRd, MemWr)"]
-        TLP_CPL["Completion TLPs (CplD, Cpl)"]
-        TLP_STREAM["Autonomous Stream TLPs (DMA_Stream)"]
-    end
-
-    subgraph HAL_IF["Abstract HAL Interfaces (include/abstractx/hal/)"]
-        PIO_IF["hal_pio / IGpio<br/>Output / Input / Pin ISR"]
-        SPI_IF["hal_spi / ISpi<br/>Full-Duplex RX/TX Packets"]
-        I2C_IF["hal_i2c / II2c<br/>Repeated-Start & Bursts"]
-        UART_IF["hal_uart / IUart<br/>Streaming DMA & Timeouts"]
-        TIMER_IF["hal_timer / ITimer<br/>64b Monotonic Timestamps"]
-    end
-
-    subgraph TARGET["Concrete Target (targets/pico2w_rp2350, esp32p4, etc.)"]
-        BSP["<b>Target BSP</b><br/>Clocks, GPIO Mux, Power, IRQ Router"]
-        DRV_PIO["Concrete PIO Driver (GPIO IRQ)"]
-        DRV_SPI["Concrete SPI Driver (DMA)"]
-        DRV_I2C["Concrete I2C Driver"]
-        DRV_UART["Concrete UART Driver"]
-        DOORBELL["Hardware Doorbell (SIO / IPC / eventfd)"]
-    end
-
-    CORO <-->|SPSC TLP Rings| TLP_LAYER
-    TLP_LAYER <--> IOPROC
-    IOPROC -->|Drives| HAL_IF
-    HAL_IF -.->|Implemented By| TARGET
-    BSP --> DRV_PIO
-    BSP --> DRV_SPI
-    BSP --> DRV_I2C
-    BSP --> DRV_UART
-    BSP --> DOORBELL
-
-    classDef appStyle fill:#1e3a8a,stroke:#3b82f6,stroke-width:2px,color:#ffffff;
-    classDef tlpStyle fill:#0f172a,stroke:#10b981,stroke-width:2px,color:#ffffff;
-    classDef halStyle fill:#14532d,stroke:#22c55e,stroke-width:2px,color:#ffffff;
-    classDef tgtStyle fill:#4c1d95,stroke:#8b5cf6,stroke-width:2px,color:#ffffff;
-
-    class CORO,IOPROC appStyle;
-    class TLP_REQ,TLP_CPL,TLP_STREAM tlpStyle;
-    class PIO_IF,SPI_IF,I2C_IF,UART_IF,TIMER_IF halStyle;
-    class BSP,DRV_PIO,DRV_SPI,DRV_I2C,DRV_UART,DOORBELL tgtStyle;
-```
-
----
-
-## 2. Execution Domain Partitioning
-
-Every target must enforce strict **Execution Domain Separation**:
-
-| Domain | Typical Location | Execution Characteristics | Safety Invariants |
+| Target | `ABSTRACTX_TARGET` | Directory | Its specification |
 | :--- | :--- | :--- | :--- |
-| **Coroutine Domain** | Core 1 (Dual-Core MCU) or Real-Time Host Thread (Linux) | Cooperative C++20 coroutines, attitude filters, rate loops, state machines. | **Sole context that calls `.resume()`.** Never executes blocking I/O calls or physical bus polling loops. |
-| **I/O Domain** | Core 0 (Dual-Core MCU), Hardware ISRs, or POSIX Worker Threads (Linux) | Hardware DMA interrupts, peripheral register clocking, Wi-Fi/network servicing. | **NEVER calls `.resume()`.** Communicates strictly by pushing completions/packets into SPSC rings and triggering doorbells. |
+| Linux (boards, PC, SITL) | `host` | `targets/linux` | [`linux/SPECIFICATION.md`](linux/SPECIFICATION.md) |
+| Allwinner T527 co-processor (E906) | `e906` | `targets/allwinner_e906` | [`allwinner_e906/SPECIFICATION.md`](allwinner_e906/SPECIFICATION.md) |
+| Allwinner A733 co-processor (E902) | `e902` | `targets/allwinner_e902` | [`allwinner_e902/SPECIFICATION.md`](allwinner_e902/SPECIFICATION.md) |
+| Pico 2 / Pico 2 W (RP2350) | `pico2w` | `targets/pico2w_rp2350` | [`pico2w_rp2350/SPECIFICATION.md`](pico2w_rp2350/SPECIFICATION.md) |
+| Zynq-7020 (Linux and FPGA) | `zynq7000` | `targets/zynq7000` | [`[SPEC-ZYNQ-06]`](../hw/zynq7000/qmtech_zynq7020/SPECIFICATION.md) |
+| ESP32-P4 | `esp32p4` | `targets/esp32p4` | [`esp32p4/SPECIFICATION.md`](esp32p4/SPECIFICATION.md): **a stub**, no program links for it |
 
-> [!IMPORTANT]
-> **Rule 4.2 Violation Rejection**: Any code in `targets/` where an ISR or background worker invokes `coroutine_handle::resume()` directly is strictly prohibited. Doing so causes cross-core race conditions, memory corruption, and cache thrashing.
+Sections 1 and 2 are the design and its requirements. Section 3 describes the packets. A rule that already
+has a requirement elsewhere is named here, not repeated: the runtime and its hosts are `[SPEC-ARCH-06]`,
+`[SPEC-ARCH-15]` and `[SPEC-ARCH-16]`, the I/O engine is `[SPEC-ARCH-13]`, the bus drivers are `[SPEC-HAL-*]`,
+all in [`docs/DESIGN_SPECIFICATION.md`](../docs/DESIGN_SPECIFICATION.md). If this text and one of those
+disagree, the requirement is right.
 
-### 2.1 Replacing `isr_dispatcher`: The Unified `ioProcessor` IP Core (Linux, E906, Pico 2)
+---
 
-A foundational architectural principle of AbstractX is that **all target platforms—Linux Host/SBC, Allwinner XuanTie E906, and Raspberry Pi Pico 2 W (RP2350)—execute the EXACT SAME I/O Processor (`ioProcessor`) IP block**.
+## 1. How a Target Works
 
-#### 2.1.1 Why the Unified `ioProcessor` Replaces `isr_dispatcher`
-In legacy embedded designs, an `isr_dispatcher` pattern was frequently attempted: hardware ISRs attempted to resume coroutine handles directly (`handle.resume()`) or maintain ad-hoc priority queues of coroutine continuation pointers inside interrupt contexts. This legacy model suffers from fatal flaws:
-1. **Stack & Memory Corruption**: Top-half ISRs executing on an interrupt stack cannot safely resume C++20 coroutine frames allocated in user or thread space without triggering stack overflow, priority inversion, or re-entrancy deadlocks.
-2. **Cross-Core Race Conditions**: On dual-core microcontrollers (RP2350 Core 0 / Core 1) or asymmetric multiprocessing (Linux ARM A55 + E906 RISC-V), having ISRs resume coroutines across cores causes severe cache thrashing, pipeline stalls, and data races.
-3. **Loss of Portability**: Each silicon target would require its own custom interrupt dispatcher semantics, breaking the portability of flight applications.
+A target is the part of AbstractX that knows one chip. The application and the core contain no register
+address, interrupt number or operating system call; they reach the chip only through the target.
 
-In AbstractX, the legacy `isr_dispatcher` is **completely eliminated and replaced** by the unified **`ioProcessor` IP Core**:
+![How an AbstractX target works](assets/specification-how-a-target-works.svg)
 
-| Dimension | Legacy `isr_dispatcher` (Obsolete) | Unified `ioProcessor` IP Core (Mandatory) |
-| :--- | :--- | :--- |
-| **Component Name** | Silicon-specific ISR dispatcher | Uniform `ioProcessor` (`targets/<target>/src/io_processor.cpp`) |
-| **C++ Interface** | Ad-hoc per platform | Universal `abstractx::hal::IIoProcessor` (`include/abstractx/hal/io_processor.hpp`) |
-| **Universal Factory** | None | `abstractx::hal::get_target_io_processor()` |
-| **Domain Decoupling** | ISRs touch coroutine pointers | Decoupled 64-byte TLP lock-free SPSC rings + hardware doorbells |
-| **Top-Half Action** | Attempts to resume coroutines directly (Rule 4.2 violation) | Strictly pushes 64-byte TLP into ingress ring & fires hardware doorbell |
-| **Sensor HW Fusion** | CPU wakes on every byte/ISR | Autonomous Auto-DMA Engine: hardware trigger directly clocks bus via DMA |
-| **Bus Contention** | Undefined / Coroutines clash on bus | Hardware Bus Lockout: `ASP_STATUS_BUS_LOCKED` (0x05) error response |
+A target has three parts:
 
-#### 2.1.2 Platform Instantiation of the Unified IP
-The message loop itself is one core class, `abstractx::hal::IoEngine`
-(`include/abstractx/hal/io_engine.hpp`, [SPEC-ARCH-13]). Each target's `src/io_processor.cpp`
-only provides an `IIoBackend` (bus transfers, triggers, GPIO / virtual BAR, doorbell, idle wait)
-and returns the engine from `get_target_io_processor()`:
+1. **Platform hooks**: plain functions named `platform_*()` that the core calls to start the chip, sleep, do
+   per-pass work and send telemetry.
+2. **Port drivers**: one object per bus controller, reached with `get_spi_port()`, `get_i2c_port()`,
+   `get_uart_port()`, `get_timer_driver()` and `get_gpio_driver()`.
+3. **The I/O processor**: a small back end (`IIoBackend`) that the core's `IoEngine` uses to run transfers
+   that arrive as 64-byte packets or are started by an edge on a pin.
 
-| Target Silicon | Back end (`src/io_processor.cpp`) | Transfers | Trigger | Hardware Doorbell | Idle Power State | Known gaps |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Linux Target** | `LinuxIoBackend` | spidev / i2c-dev worker threads | gpiod events in an `epoll` reactor | `eventfd` | `epoll_wait` | none |
-| **Allwinner E906** | `E906IoBackend` | SPI1 DMA (async, also below `DMA_THRESHOLD`); TWI blocking | `hal::gpio_irq` edge on the channel's pin (PI8 = 264, CLIC line 100, [SPEC-E906-IRQ-07]) | `MSGBOX` channel 0 | `wfi` | I2C bridge blocks; only GPIO bank I is routed |
-| **Pico 2 W (RP2350)** | `PicoIoBackend` | `PicoSpi` DMA request queue (async); I2C blocking | GPIO edge IRQ | SIO FIFO (skipped when full) | `wfe` | I2C bridge blocks |
-| **Zynq-7000 / FPGA** | `Zynq7000IoProcessor` (no engine) | FPGA X-fabric | FPGA | UIO interrupt | `poll` | the engine runs in RTL; this target is a ring-to-BRAM pass-through |
+They are joined to the core at link time: the build compiles one target, and its functions are the
+definitions of what `include/abstractx/hal/platform.hpp` declares. There is no registration and no table of targets.
 
-#### 2.1.3 The Message Processing Loop & Driver Message Posting
-The dedicated I/O core (Linux worker thread, E906 RISC-V core, or RP2350 Core 0) executes the **Message Processing Loop** (`ioProcessor::run()` or non-blocking `ioProcessor::step()`). All physical hardware drivers hook directly into this message pipeline:
+### `[SPEC-TGT-01]` What Every Target Provides
+* **Requirement (one target per build)**: `ABSTRACTX_TARGET` selects one directory in `targets/CMakeLists.txt`.
+* **Requirement (specification)**: every target has a `SPECIFICATION.md` with its own requirements. The Zynq target's
+  is in `hw/zynq7000/qmtech_zynq7020/`, because it is one design with the FPGA.
+* **Requirement (shared code is compiled, not copied)**: a target that uses another target's source lists that file in its
+  `CMakeLists.txt` (E902: the E906's, `[SPEC-E902-ARCH-01]`; Zynq: the Linux bus drivers).
+* **Requirement (tags)**: every source file under `targets/` names the requirement it implements (`[SPEC-AUDIT-21]`).
+* **Verified by**: `host-tests` (`tests/test_target_contract.py`)
+* **Implementation Target**: `targets/CMakeLists.txt`
+
+### `[SPEC-TGT-02]` The Functions a Target Defines
+* **Requirement**: a target defines every function marked *required*. A missing one is a link error.
+  One marked *optional* has a weak default in `src/`; a target defines it only when it has something better.
+
+  | Function | | Called | What the target does |
+  | :--- | :--- | :--- | :--- |
+  | `platform_init()` | required | once, first thing in `init()` | clocks, console, cycle clock, link to the host |
+  | `platform_idle_wait()` | required | by `run()` when nothing is ready | sleeps (`[SPEC-TGT-05]`) |
+  | `platform_poll_network()` | required | once in every `step()` | short service work: driver deadlines, link to the host. Never waits |
+  | `platform_launch_processing_domain()` | required | by the application, if at all | runs a function on the second core or a thread. With one core it calls the function directly |
+  | `platform_send_telemetry()` | required | by the application and the trace sinks | sends bytes to the host, or drops them |
+  | `platform_trace_transport()` | required | once in `init()` | gives buffers the tracer fills in place, or `nullptr` for none |
+  | `get_spi_driver()`, `get_i2c_driver()`, `get_uart_driver()`, `get_timer_driver()`, `get_gpio_driver()` | required | any time | the default driver of each kind |
+  | `get_target_io_processor()` | required | `init()` and every `step()` | the I/O processor (`[SPEC-TGT-06]`) |
+  | `get_spi_port()`, `get_i2c_port()`, `get_uart_port()` | optional | any time | the controller with that number, `nullptr` if there is none. Default: only number 0 |
+  | `platform_bind_io_rings()` | optional | once in `init()` | connects the packet rings to the link to the host |
+  | `platform_default_imu_drdy_pin()` | optional | by the application | pin number of the IMU's data-ready line. Default: 20 |
+  | `platform_runtime_stats()` | optional | status report | interrupt and error counters. Default: none |
+  | `platform_event_buffers()` | optional | once in `init()` | memory for profiler and timeline. Default: a small timeline, no profiler |
+  | `platform_profile_start()` | optional | once in `init()` | starts the sample timer. Default: no sampler |
+  | `platform_trace_listening()` | optional | before trace is sent | false while no host reads. Default: true |
+  | `platform_trace_writer()`, `platform_trace_writer_drain()` | optional | `init()`, `trace_finish()` | trace written by a second thread. Default: none (`[SPEC-TRACE-11]`) |
+
+* **Requirement (this table is complete)**: it names every function `platform.hpp` declares; the test fails otherwise.
+* **Not implemented yet**: the ESP32-P4 defines none of these functions except parts of its drivers.
+* **Verified by**: `host-tests` (`tests/test_target_contract.py`: the table against the header, the weak defaults and every
+  target's sources)
+* **Implementation Target**: `include/abstractx/hal/platform.hpp`
+
+### `[SPEC-TGT-03]` From Reset to the First Coroutine
+* **Requirement (who calls `main()`)**: the application has an ordinary `main()` on every target. What runs before it:
+
+  | Target | Before `main()` | `main()` runs on |
+  | :--- | :--- | :--- |
+  | Linux, Zynq | the operating system | the process's first thread |
+  | E906, E902 | Linux remoteproc loads the image; `bsp/startup.S` sets the trap entry and caches, clears `.bss` | the co-processor |
+  | Pico 2 W, Wi-Fi on | the Pico SDK calls the target's `__wrap_main()` on Core 0, which starts Core 1 and keeps Core 0 for Wi-Fi (`[SPEC-PICO-CORE-01]`) | Core 1 |
+  | Pico, Wi-Fi off | the Pico SDK | Core 0 |
+
+* **Requirement (order in `init()`)**: `abstractx::init()` calls the target in this order, and a target may rely on it:
+  1. `platform_init()`;
+  2. the trace output: `platform_trace_writer()` if the application asked for a thread, else `platform_trace_transport()`;
+  3. `platform_event_buffers()`, then `platform_profile_start()`;
+  4. `platform_bind_io_rings()`;
+  5. the I/O processor: `init()` with the application's channels, or `start()` when it gave none.
+* **Requirement**: interrupts of a driver are enabled on the core that calls its `init`. So `abstractx::init()`, every driver's
+  `init` and `step()` run on the same core.
+* **Verified by**: `host-tests` (`tests/test_target_contract.py`: the order in `src/runtime.cpp`)
+* **Implementation Target**: `src/runtime.cpp`
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant Coro as Coroutine Flight Domain (Core 1 / RT Thread)
-    participant ReqQ as Egress Request Ring (g_tx_ring: 64B TLPs)
-    participant IoProc as ioProcessor Message Processing Loop (Core 0 / E906 / Linux)
-    participant Drivers as Target HAL Drivers (hal_spi, hal_uart, hal_timer)
-    participant HW as Hardware Silicon & DMA Controllers
-    participant CplQ as Ingress Completion Ring (g_rx_ring: 64B TLPs)
-
-    Note over Coro,ReqQ: 1. Coroutine Enqueues Request & Rings Doorbell
-    Coro->>ReqQ: push(TLP 1: SPI IMU Burst Read / UART Serial TX)
-    Coro->>IoProc: Fire Hardware Doorbell (SIO FIFO / MSGBOX / eventfd)
-    Coro->>Coro: Suspends coroutine handle (co_await) & enters low-power idle
-
-    Note over IoProc,Drivers: 2. ioProcessor Loop Drains Request & Feeds Drivers
-    IoProc->>ReqQ: pop(tlp)
-    alt SPI Request
-        IoProc->>Drivers: hal_spi::start_dma_transfer(req)
-        Drivers->>HW: Arms Hardware SPI DMA (Sunxi DRQ 22 / RP2350 DREQ)
-    else UART Request
-        IoProc->>Drivers: hal_uart::write(buffer)
-        Drivers->>HW: Non-blocking TX FIFO / Circular DMA
-    end
-
-    Note over HW,CplQ: 3. Drivers Post Messages Back from DMA / ISR Completion
-    HW-->>Drivers: DMA Transfer Complete IRQ / UART RX Timeout IRQ
-    Note over Drivers: Top-Half ISR constructs 64-byte TLP (CplD or DMA_Stream)
-    Drivers->>CplQ: push(64B Completion / Stream TLP)
-    Drivers->>Coro: Ring Hardware Return Doorbell (SIO FIFO / MSGBOX / eventfd)
-
-    Note over Coro: 4. Coroutine Flight Domain Awakens
-    Coro->>Coro: Wakes up from wfi / wfe / eventfd
-    Coro->>CplQ: pop(tlp)
-    Coro->>Coro: Matches Tag/Channel & Resumes Awaiting Coroutine!
+    participant B as Boot code or OS
+    participant M as main()
+    participant C as Core (src/runtime.cpp)
+    participant T as Target
+    B->>M: call
+    M->>C: init(config)
+    C->>T: platform_init()
+    C->>T: platform_trace_writer() or platform_trace_transport()
+    C->>T: platform_event_buffers(), platform_profile_start()
+    C->>T: platform_bind_io_rings()
+    C->>T: get_target_io_processor().init(channels) or start()
+    M->>C: spawn(task) or run(task)
+    Note over C: the task runs at once, up to its first co_await that has to wait
 ```
 
-#### 2.1.4 Core Invariants of the Unified `ioProcessor`:
-1. **Identical Name, Interface, and Factory**:
-   - Every target keeps the same filename: `src/io_processor.cpp`, and software targets put no TLP decoding in it ([SPEC-ARCH-13]).
-   - Every target implements `abstractx::hal::IIoProcessor`.
-   - Every target provides the global factory `abstractx::hal::get_target_io_processor()`.
-2. **Unified Driver Message Routing**:
-   - Drivers NEVER interact with coroutine state directly.
-   - All drivers post transaction completions, received streaming data, and hardware errors back as 64-byte TLPs into `ingress_rx_ring`.
-3. **Autonomous Sensor HW Fusion (Auto-DMA Engine)**:
-   - When configured with `AutoChannelConfig`, a physical pin interrupt (e.g. Pin 3 / GP20 DRDY) causes the `ioProcessor` to trigger a hardware DMA burst read immediately without software polling.
-   - On completion, it autonomously formats a `DMA_Stream` TLP with a 64-bit nanosecond timestamp, pushes it into `ingress_rx_ring`, and rings the doorbell.
-4. **Deterministic Bus Lockout**:
-   - While an Auto-DMA channel is active on a bus, any manual coroutine request attempting to touch that bus is rejected immediately with `ASP_STATUS_BUS_LOCKED` (0x05) to prevent bus collisions and latency spikes.
-5. **Zero Polling / Zero Busy-Wait**:
-   - 100% ISR and DMA driven. The `ioProcessor` loop enters `wfi` (E906), `__wfe()` (RP2350), or `epoll_wait()` (Linux) when idle.
+### `[SPEC-TGT-04]` One Pass of the Loop
+* **Requirement**: `step()` does these things in this order, and returns when to call it again (`[SPEC-ARCH-15]`):
 
-### 2.2 Industrial IIO Paradigm & Relocatable I/O Processing (Linux / Coprocessor / FPGA)
+  | | Work | Target code that runs |
+  | :--- | :--- | :--- |
+  | 1 | sleeps that are due are posted | timer driver, `service_due_us()` |
+  | 2 | ready coroutines are resumed | none |
+  | 3 | the I/O processor takes new packets, retries reads that had to wait | `get_target_io_processor().step(0)` |
+  | 4 | service work | `platform_poll_network()` |
+  | 5 | trace and status report are sent, if there is something | trace transport |
+  | 6 | finished tasks are removed | none |
+  | 7 | the next deadline is worked out | timer driver, `service_due_us()` |
 
-AbstractX is designed around the principles of an **Industrial I/O (IIO)** subsystem—the standard Linux kernel model for high-speed ADCs, DACs, IMUs, accelerometers, gyroscopes, magnetometers, and environmental sensors. In traditional Linux IIO, sensors are partitioned into:
-1. **Triggered Streaming Buffer (`/dev/iio:deviceX`)**: Continuous high-speed acquisition triggered by physical hardware events (such as IMU `DRDY` interrupt pins or hardware timer ticks) and stamped with hardware timestamps.
-2. **Synchronous Control Plane (`sysfs`)**: Discrete attribute configuration (ranges, filter bandwidths, sampling rates, calibrations).
+* **Requirement**: target code called from `step()` never waits for hardware. What is not finished stays pending until an
+  interrupt or a later pass.
+* **Verified by**: `host-tests` (`tests/test_target_contract.py`: the order in `src/runtime.cpp`; `sim/test_host_drive.cpp`: the return value)
+* **Implementation Target**: `src/runtime.cpp`
 
-AbstractX adapts this industrial model into a **split-transaction, 64-byte TLP architecture** with zero dynamic allocations, zero kernel context-switching overhead, and sub-microsecond latency. Crucially, **because the interface between the Application Coroutine Domain and the I/O Processing Domain is a decoupled 64-byte TLP stream (`spsc_tlp_ring`), the entire `ioProcessor` engine can be relocated across three distinct physical architectures without modifying a single line of application code**:
+### `[SPEC-TGT-05]` Sleep and Wake
+* **Requirement (order)**: whoever has a result stores it first, then posts the coroutine (or pushes the packet), then wakes the loop.
+* **Requirement (no lost wake-up)**: work that is posted between the loop's last look and its sleep ends that sleep at once. How:
 
-```mermaid
-graph TD
-    subgraph APP["Application Coroutine Domain (C++20)"]
-        CoroTasks["gps_imu_app Coroutines<br/>(imu_task, gps_task, EKF, Rate Loops)"]
-        RingTx["Egress Request Ring<br/>(g_tx_ring: 64B TLPs)"]
-        RingRx["Ingress Completion Ring<br/>(g_rx_ring: 64B TLPs)"]
-        CoroTasks -->|co_await MemRd / MemWr| RingTx
-        RingRx -->|CplD / DMA_Stream| CoroTasks
-    end
+  | Target | Sleeps with | Why a wake-up is not lost |
+  | :--- | :--- | :--- |
+  | E906, E902 | `wfi`, after arming the core timer for the next status report | looks again with interrupts masked; an interrupt after that look is taken on the `wfi` and returns past it (`[SPEC-E906-IRQ-01]`, `[SPEC-E906-IRQ-04]`) |
+  | Pico 2 / 2 W | `wfe` | an interrupt, and the `__sev()` in the wake hook of every post, set the event that makes the next `wfe` return (`[SPEC-PICO-CORE-01]`) |
+  | Linux, Zynq with `run()` | at most 100 us at a time | the loop looks again after 100 us. For simple programs and tests only |
+  | Linux with a host | `hosts/posix` (`ppoll`) or `hosts/asio`, until `step()`'s deadline | the wake hook writes an eventfd, or posts to Asio |
+  | FreeRTOS | `hosts/freertos`, until `step()`'s deadline | the wake hook notifies the task; the kernel owns the timer (`[SPEC-E906-RTOS-03]`) |
 
-    subgraph TOPOLOGY_A["Topology 1: Native Linux Industrial IIO (User-Space)"]
-        LinuxProc["<b>Linux ioProcessor (User Space)</b><br/>epoll reactor + eventfd"]
-        WorkerSPI["SpiWorker (/dev/spidev)"]
-        WorkerI2C["I2cWorker (/dev/i2c)"]
-        GpiodDRDY["libgpiod v2 (Pin 3 DRDY)"]
-        LinuxProc --> WorkerSPI
-        LinuxProc --> WorkerI2C
-        LinuxProc --> GpiodDRDY
-    end
+* **Refines**: `[SPEC-ARCH-06]`, `[SPEC-ARCH-15]`
+* **Verified by**: `host-tests` (`sim/test_hosted_idle_wait.cpp`, `sim/test_wake_on_enqueue.cpp`), `hal-concurrency-audit`,
+  `e906-disassembly-check`, `board-bringup` (Pico: not measured)
+* **Implementation Target**: `targets/linux/src/hal_platform.cpp`, `targets/allwinner_e906/src/platform.cpp`, `targets/pico2w_rp2350/src/hal_platform.cpp`, `targets/zynq7000/src/hal_platform.cpp`
 
-    subgraph TOPOLOGY_B["Topology 2: Real-Time Coprocessor Offload (AMP)"]
-        Coprocessor["<b>Coprocessor ioProcessor (Bare-Metal / RTOS)</b><br/>(RP2350 Core 0 / E906 RISC-V / STM32 M4 / ESP32-P4)"]
-        SharedSRAM["Shared Banked SRAM / Mailbox Doorbell"]
-        Coprocessor_HW["Hard Real-Time ISRs<br/>(Sub-µs DRDY Edge, SPI DMA, I2C Master)"]
-        Coprocessor --> Coprocessor_HW
-    end
-
-    subgraph TOPOLOGY_C["Topology 3: FPGA Hardware Offload (Zynq / Cyclone V / PCIe)"]
-        FpgaEngine["<b>FPGA Hardware State Machine / Soft-Core</b><br/>(Verilog / VHDL Sensor Engines)"]
-        AxiPcie["AXI DMA / PCIe MSI-X Ring Buffer"]
-        FpgaPins["Direct Silicon Pin Clocks<br/>(&lt;10 ns Nanosecond Latch, Parallel Buses)"]
-        FpgaEngine --> FpgaPins
-    end
-
-    RingTx -.->|POSIX Queues / eventfd| LinuxProc
-    LinuxProc -.->|Completions| RingRx
-
-    RingTx -.->|Shared SRAM Ring| SharedSRAM
-    SharedSRAM <--> Coprocessor
-    SharedSRAM -.->|Completions| RingRx
-
-    RingTx -.->|PCIe BAR / AXI DMA| AxiPcie
-    AxiPcie <--> FpgaEngine
-    AxiPcie -.->|Completions| RingRx
-
-    classDef appStyle fill:#1e3a8a,stroke:#3b82f6,stroke-width:2px,color:#ffffff;
-    classDef topA fill:#0f172a,stroke:#10b981,stroke-width:2px,color:#ffffff;
-    classDef topB fill:#4c1d95,stroke:#8b5cf6,stroke-width:2px,color:#ffffff;
-    classDef topC fill:#7c2d12,stroke:#f97316,stroke-width:2px,color:#ffffff;
-
-    class APP,CoroTasks,RingTx,RingRx appStyle;
-    class TOPOLOGY_A,LinuxProc,WorkerSPI,WorkerI2C,GpiodDRDY topA;
-    class TOPOLOGY_B,Coprocessor,SharedSRAM,Coprocessor_HW topB;
-    class TOPOLOGY_C,FpgaEngine,AxiPcie,FpgaPins topC;
-```
-
-#### Comparison of Deployment Topologies:
-
-| Feature | Topology 1: Native Linux IIO | Topology 2: Coprocessor Offload (AMP) | Topology 3: FPGA Hardware Offload |
-| :--- | :--- | :--- | :--- |
-| **I/O Engine Execution** | Linux User-Space Reactor (`targets/linux/`) | Dedicated Coprocessor (`pico2w_rp2350`, `allwinner_e906`, `esp32p4`) | FPGA Logic Fabric / Soft-Core (Zynq, Cyclone V, PCIe) |
-| **Typical Silicon** | Standard Linux SBC (CM4, BeagleBone, x86_64 SITL) | Heterogeneous SoCs (Cortex-A55 + E906 Pure Silicon on Radxa Cubie A5E, RP2350, ESP32-P4) | FPGA SoC / Offloader (Radxa Cubie A5E + FPGA X-Fabric, Zynq-7000, Gowin Tang) |
-| **Transport Medium** | POSIX `eventfd` + `etl::queue_spsc_isr` | Shared Banked SRAM / Hardware Mailbox FIFO | AXI DMA / PCIe BAR Memory Window (`pcie_bar_map.hpp`) |
-| **DRDY Latency & Jitter** | ~5–25 µs (Kernel TTY / gpiod epoll jitter) | **Deterministic sub-microsecond (&lt; 500 ns)** | **Zero-jitter hardware clock (&lt; 10 ns)** |
-| **Bus Parallelism** | Worker threads (`SpiWorker`, `I2cWorker`) | Hardware DMA channels running independently | Fully parallel FPGA hardware state machines |
-| **Host CPU Utilization** | Low (non-blocking `epoll`) | **Near zero** (Linux only handles processed TLP streams) | **Near zero** (Direct PCIe/AXI bus mastering into RAM) |
-| **Application Code Changes** | **0 lines** (Standard C++20 Coroutine Ring) | **0 lines** (Standard C++20 Coroutine Ring) | **0 lines** (Standard C++20 Coroutine Ring) |
-
----
-
-### 2.3 Sensor HW Fusion API & Auto-DMA Trigger Engine
-
-Like an FPGA hardware state machine, the target `IIoProcessor` (`include/abstractx/hal/io_processor.hpp`) operates an autonomous **Sensor HW Fusion Engine**. It completely decouples the physical hardware trigger and bus polling sequence from application coroutines:
+### `[SPEC-TGT-06]` Two Ways to the Hardware
+* **Way 1, a port driver**: a coroutine does `co_await` on an SPI, I2C or UART driver. This is the normal way.
+  1. The awaiter fills a request that points at buffers in its own frame and gives it to the driver (`submit_request()`).
+  2. If the bus is free the driver starts the hardware, else the request waits in the driver's queue. The coroutine is suspended.
+  3. The interrupt (Linux: the bus's worker thread) calls `push_completion_from_isr()`: the result goes into the request's own
+     slot and the coroutine is posted. Then the driver starts the next request.
+  4. The next `step()` resumes the coroutine, which returns the result.
+* **Way 2, the I/O processor**: a 64-byte packet in the egress ring asks for a transfer, or an edge on a pin starts one that was
+  configured before (`AutoChannelConfig`). The core's `IoEngine` decodes and checks; the target's `IIoBackend` only starts the transfer.
+  The result is a packet in the ingress ring, stamped with the time of the edge. Use it when another processor asks for the
+  transfer, or when the read must start without waiting for a coroutine.
+* **Requirement**: an interrupt handler or worker thread never resumes a coroutine, on either way.
+* **Requirement**: every request completes exactly once, also when it fails or is refused.
+* **Requirement**: while an edge-started channel is on, packets for the same bus are refused with `ASP_STATUS_BUS_LOCKED` (`0x05`).
+* **Requirement (Zynq)**: the FPGA decodes the packets. `Zynq7000IoProcessor` only moves them between the rings and the FPGA (`[SPEC-ARCH-13]` 6).
+* **Refines**: `[SPEC-ARCH-13]`, `[SPEC-HAL-01]`
+* **Verified by**: `host-tests` (`sim/test_io_engine.cpp`, `sim/test_linux_hal_completion.cpp`), `coro-contract-lint`
+* **Implementation Target**: `include/abstractx/hal/async_driver.hpp`, `include/abstractx/hal/io_engine.hpp`
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant App as Application Domain (Coroutines)
-    participant Setup as Target IIoProcessor Setup
-    participant HW_ISR as Physical Hardware Trigger (Pin ISR / Timer)
-    participant Bus as Physical Bus Controller (SPI DMA / I2C)
-    participant RingRx as Completion Ring (g_rx_ring: 64B TLPs)
-
-    Note over App,Setup: 1. Setup Phase: Configure Channels & Rings
-    App->>Setup: configure(setup [AutoChannelConfig, g_tx_ring, g_rx_ring])
-    App->>Setup: start() -> Engine Online (Initial Setup Mode: Auto-DMA Off)
-
-    Note over App,Bus: 2. Setup Mode: Manual Reads & Writes Allowed
-    App->>Setup: make_spi_transfer(Read WHO_AM_I / Set Registers)
-    Setup->>Bus: Clocks SPI Bus
-    Bus-->>Setup: Bus Complete
-    Setup->>RingRx: Cpl [Status=OK, Data=0x47]
-
-    Note over App,Setup: 3. Arm Sensor HW Fusion (Auto-DMA Mode Enabled)
-    App->>Setup: make_hw_fusion_control(ch=0, enable=true)
-    Setup->>Setup: Locks Bus Exclusively for Sensor HW Fusion
-
-    Note over HW_ISR,RingRx: 4. Autonomous Fusion: Read ASAP on Edge & Forward
-    HW_ISR-->>Setup: Hardware Trigger / ISR Fires (Pin Edge or Timer Tick)
-    Setup->>Setup: Latch Hardware Nanosecond Timestamp (T0)
-    Setup->>Bus: Execute Bus Burst ASAP (e.g. SPI DMA Read 15B)
-    Bus-->>Setup: Transfer Complete Interrupt
-    Setup->>RingRx: Push 64B DMA_Stream TLP [Channel, Tag, T0, Payload]
-    Setup->>App: Signal Doorbell (EventFd / SIO FIFO)
-
-    Note over App,Setup: 5. Bus Lockout: Manual R/W Rejected During Auto Mode
-    App->>Setup: make_spi_transfer(Manual Read Attempt)
-    Setup->>RingRx: Cpl [Status=ASP_STATUS_BUS_LOCKED (0x05)]
-
-    Note over App,Setup: 6. Disarm Auto Mode to Unlock Bus for Manual R/W
-    App->>Setup: make_hw_fusion_control(ch=0, enable=false)
-    Setup->>Setup: Unlocks Bus for Manual Configuration
+    participant C as Coroutine
+    participant D as Port driver
+    participant H as DMA, interrupt or worker
+    participant Q as Dispatcher
+    participant S as step()
+    C->>D: co_await transfer: submit_request()
+    D->>H: start, or queue if the bus is busy
+    Note over C: suspended; its buffers stay in its frame
+    H->>D: finished
+    D->>Q: write result slot, post coroutine, wake
+    D->>H: start the next request
+    S->>Q: process()
+    Q->>C: resume with its own result
 ```
 
-#### Core Operational Invariants of the Sensor HW Fusion API:
+```mermaid
+sequenceDiagram
+    participant P as Data-ready pin
+    participant E as IoEngine (core)
+    participant B as IIoBackend (target)
+    participant R as Ingress ring
+    participant C as Consumer
+    P->>E: edge interrupt: on_trigger(pin, time)
+    E->>B: start_transfer()
+    B-->>E: done, from the completion interrupt
+    E->>E: build packet with the edge's time, free the channel
+    E->>R: push packet
+    E->>B: notify_host()
+    C->>R: takes the packet in its next step
+```
 
-1. **Dual Trigger Support (Physical ISR vs. Auto-Trigger)**:
-   - **Physical ISR Trigger (`TriggerMode::GpioEdge`)**:
-     - Configured to fire on hardware pin transitions: positive/rising edge, negative/falling edge, or both.
-     - Ideal for event-driven sensors with physical Data-Ready interrupt lines (e.g. IMU `DRDY`, optical encoder index pulses, external strobe signals).
-     - On Linux: Configured via `libgpiod` v2 edge detection.
-     - On RP2350 (Pico 2 W): Configured via hardware GPIO IRQs or PIO state machine input flags.
-     - On FPGA: Bound directly to physical I/O pads.
-   - **Periodic Auto-Trigger (`TriggerMode::Timer`)**:
-     - Configured with a microsecond interval (`timer_period_us`) to autonomously trigger continuous polling at fixed frequencies (e.g. 100 Hz barometer sampling or 1 kHz ADC sweeps).
-     - Driven by hardware monotonic timers (`timerfd` on Linux, hardware alarm on RP2350, or hardware counter in FPGA).
+### 1.1 How I/O Offload Applies to Each Target
 
-2. **ASAP Autonomous Read & Forward**:
-   - When triggered, the engine **immediately** initiates the configured bus burst transfer (e.g. 15-byte SPI DMA burst) without notifying the application or waiting for a coroutine request.
-   - The hardware latches the exact nanosecond interrupt timestamp $T_0$ at the trigger transition edge.
-   - Upon DMA completion, the acquired payload is packaged directly into a 64-byte `DMA_Stream` TLP stamped with $T_0$ and pushed into `g_rx_ring`.
-   - The inter-core/inter-thread doorbell is signaled, awakening the flight task directly with fresh, timestamped data (zero queue round-trips).
+The rule is `[SPEC-ARCH-14]`: the processor next to the bus runs the transfer, and Linux sees results. This section
+says what that means on each chip. "Offloaded" has two levels, and a target has one or both:
 
-3. **Setup Mode vs. Fusion Active Mode**:
-   - **Setup Mode (`auto_mode == false`)**:
-     - Hardware triggers and DMA channels are disarmed.
-     - Manual reads and writes (`MemRd`, `MemWr`, `make_spi_transfer`) are **fully permitted**.
-     - The application reads `WHO_AM_I`, verifies chip communication, programs full-scale ranges and filter cutoffs, performs zero-rate calibrations, and configures the Sensor HW Fusion parameters via `make_hw_fusion_setup()`.
-   - **Fusion Active Mode (`auto_mode == true`)**:
-     - Armed via TLP control packet `make_hw_fusion_control(ch, enable=true)`.
-     - The physical bus is **LOCKED** exclusively for the autonomous engine.
+* **From the coroutine to hardware** (every target): DMA, an interrupt handler or a worker thread moves the bytes while other
+  coroutines run. This is way 1 of `[SPEC-TGT-06]`.
+* **From Linux to another processor** (Allwinner, Zynq): the co-processor or the FPGA owns the bus. Linux sends packets and
+  receives packets. This is way 2.
 
-4. **Bus Lockout Protection Invariant**:
-   - Once in Auto/DMA mode, **manual reads and rewrites CANNOT happen** on the bound bus.
-   - Any manual transfer request sent over `g_tx_ring` while the bus is locked is **immediately rejected** with completion status `ASP_STATUS_BUS_LOCKED` (`0x05`). This prevents physical bus collisions, CS glitching, and FIFO desynchronization.
-   - To perform manual reads or writes (e.g., dynamic sensitivity adjustment, in-flight diagnostics, or sensor re-calibration), the application **must first turn off auto-mode** via `make_hw_fusion_control(ch, enable=false)`.
-   - Once disarmed, the bus is unlocked for manual transactions. When configuration completes, the application re-enables auto-mode.
+### `[SPEC-TGT-07]` Who Owns the Buses on Each Target
+* **Requirement**: each bus has one owner, and only the owner's code touches its registers:
+
+  | Target | Bus owner | Moves the bytes | Application's coroutines run on | How results reach them |
+  | :--- | :--- | :--- | :--- | :--- |
+  | Pico 2 / 2 W | the core that runs AbstractX | DMA (SPI), interrupts (I2C, UART) | the same core | result slot, or ingress ring in RAM |
+  | E906, application on the co-processor | E906 | DMA (SPI1), interrupts | E906 | result slot, or ingress ring in RAM |
+  | E906, application on Linux | E906 with the generic firmware (`[SPEC-ARCH-18]`) | the same | Linux | RPMsg endpoint 1024, up to 7 packets per message (`[SPEC-E906-IPC-04]`) |
+  | E902, application on the co-processor | E902 | interrupts; no SPI DMA | E902 | result slot, or ingress ring in RAM |
+  | E902, application on Linux | E902 | the same | Linux | shared memory ring (`[SPEC-SHM-01]`) or RPMsg (`[SPEC-E902-IPC-01]`) |
+  | Zynq | FPGA | the FPGA's DMA | Linux on the ARM cores | UIO interrupt, then the ring (`[SPEC-ZYNQ-06]`, `[SPEC-ZYNQ-07]`) |
+  | Linux alone | the Linux kernel | worker threads that call `spidev` and `i2c-dev` | Linux | result slot, or ingress ring |
+  | ESP32-P4 | planned: one core for I/O | planned: GDMA | planned: the other core | not implemented |
+
+* **Requirement**: *Linux alone* offloads nothing from Linux. It is for a PC, SITL and comparison (`[SPEC-ARCH-14]`, exceptions), and for a
+  board without a co-processor.
+* **Requirement (Allwinner)**: no Linux driver is bound to a controller the co-processor owns. On the A5E the overlay
+  `cubie_a5e_e906_overlay.dtso` gives SPI1, I2C1, UART3 and UART4 the compatible string `generic-uio`: Linux sets their pins,
+  clocks and resets at boot and attaches no SPI, I2C or serial driver. On the A7Z the remoteproc node of its overlay holds
+  pins, clocks and resets while the firmware runs (`allwinner_e902/SPECIFICATION.md`).
+* **Requirement (Pico 2 W)**: Core 0 owns only the radio. No bus request or completion crosses the cores (`[SPEC-ARCH-05]`).
+* **Not implemented yet**: the ESP32-P4 row. `TriggerMode::Timer` on every target: the channel is accepted and nothing starts it.
+* **Refines**: `[SPEC-ARCH-14]`
+* **Verified by**: `board-bringup`, `e906-board-selftest`, `host-tests` (`sim/test_io_engine.cpp`)
+* **Implementation Target**: `targets/pico2w_rp2350/src/io_processor.cpp`, `targets/allwinner_e906/src/io_processor.cpp`, `targets/allwinner_e902/src/io_processor.cpp`, `targets/zynq7000/src/io_processor.cpp`, `targets/linux/src/io_processor.cpp`
+
+One sample on an Allwinner board with the application on Linux:
+
+```mermaid
+sequenceDiagram
+    participant I as IMU
+    participant F as Co-processor: IoEngine and back end
+    participant M as RPMsg or shared memory
+    participant L as Linux: step()
+    participant C as Linux coroutine
+    I->>F: data-ready edge
+    F->>I: SPI read
+    I-->>F: bytes; completion interrupt
+    F->>M: 64-byte packet with the edge's time
+    M->>L: interrupt; the host calls step()
+    L->>C: resume with the packet
+    Note over I,F: Linux is not involved up to here
+```
+
+### 1.2 Adding a Target
+1. Write `targets/<name>/SPECIFICATION.md` first: chip, memory, pins, interrupt lines, which core runs what, how it sleeps and wakes.
+2. Put the controller facts in `include/hal/ports.hpp` (`[SPEC-HAL-15]`).
+3. Define the required functions of `[SPEC-TGT-02]`. Start with `platform_init()`, `platform_idle_wait()` and the timer;
+   a program that only sleeps and prints then runs.
+4. Write the bus drivers on `AsyncDriverBase` (`[SPEC-HAL-01]`). A driver that is not written refuses with `NotSupported`; it never reports `Ok`.
+5. Write an `IIoBackend` and return an `IoEngine` on it from `get_target_io_processor()`.
+6. Add the directory to `targets/CMakeLists.txt` and to `tests/test_target_contract.py`.
+7. Tag every file with the requirement it implements.
 
 ---
 
-### 2.4 Strict Hardware Invariant: 100% ISR and DMA Based (Zero Polling / Zero Hard Loops)
+## 2. The I/O Processor
 
-> [!CAUTION]
-> **Zero Polling & Zero Busy-Wait Invariant**:
-> Every hardware peripheral in AbstractX (`hal_spi`, `hal_uart`, `hal_timer`, `hal_pio`, `hal_mailbox`) **MUST be 100% ISR-driven or DMA-based**.
->
-> 1. **SPI**: A transfer larger than the hardware FIFO uses DMA (e.g. Sunxi DMAC DRQ 22 on Allwinner E906, RP2350 DMA with `spi_get_dreq` on Pico 2); one that fits uses the FIFO and one completion interrupt ([SPEC-E906-HAL-01]). Manual byte-by-byte FIFO polling loops (`while (!(SPI_ISR & TC))`) are **strictly prohibited**.
-> 2. **UART**: Serial transmission and reception must be completely non-blocking. Transmit uses TX FIFO empty interrupts or DMA TX; receive uses circular DMA or Receiver Timeout (RTO) interrupts (`IIR == 0x0C`) draining into lock-free SPSC rings. Busy loops (`while (!(UART_LSR & TX_EMPTY))`) are **strictly prohibited**.
-> 3. **Timer & Delays**: Waiting must be asynchronous (`co_await timer.sleep_ms_async(...)`) using hardware timer interrupts (`MTIP` / alarms) to resume coroutines. Spinning loops (`while ((now - start) < delay) { asm("nop"); }`) are **strictly prohibited**.
-> 4. **CPU Idle State**: When no coroutines are ready and no I/O is pending, the CPU core **must execute low-power wait-for-interrupt/event instructions** (`wfi` on RISC-V XuanTie E906, `__wfe()` on ARM Cortex-M33 RP2350), never an active spinning loop.
+### 2.1 The Back End of Each Target
+The message loop is one core class, `IoEngine` (`include/abstractx/hal/io_engine.hpp`, `[SPEC-ARCH-13]`). A target's
+`src/io_processor.cpp` gives it a back end:
+
+| Target | Back end | Transfers | Edge | Tells the consumer by |
+| :--- | :--- | :--- | :--- | :--- |
+| Linux | `LinuxIoBackend` | SPI and I2C worker threads | gpiod event, on the bus's worker thread (`[SPEC-LINUX-GPIO-01]`) | eventfd and `wake()` |
+| E906 | `E906IoBackend` | SPI1 by DMA, I2C by interrupt | PI8 (`[SPEC-E906-IRQ-07]`) | message box channel 0 |
+| E902 | `E902IoBackend` | SPI and I2C by interrupt | PM3 (`[SPEC-E902-IRQ-02]`) | nothing needed: same core |
+| Pico 2 / 2 W | `PicoIoBackend` | SPI1 by DMA, I2C by interrupt | GPIO interrupt (`[SPEC-PICO-HAL-02]`) | nothing needed: same core |
+| Zynq | none (`Zynq7000IoProcessor`) | in the FPGA | in the FPGA | UIO interrupt |
+
+**Known gaps**: `TriggerMode::Timer` exists in the configuration, but no back end starts a transfer from a timer. The GPIO packets of
+section 3.1 are refused on the E906 (`[SPEC-E906-HAL-04]`) and the E902.
+
+### 2.2 Reads Started by an Edge (Auto Channels)
+An auto channel (`AutoChannelConfig`) reads a sensor without a request from the application. It is off after `init()`.
+
+1. **Set up**: with the channel off, the application identifies and configures the sensor with ordinary transfers.
+2. **On**: `Tlp64::make_hw_fusion_control(channel, true)`, or `set_auto_mode()`. The bus now belongs to the channel; other packets for it get
+   `ASP_STATUS_BUS_LOCKED` (`0x05`).
+3. **Each edge**: the interrupt handler stores the time and starts the transfer. The completion becomes one `DMA_Stream` packet
+   that carries the time of the edge. An edge that arrives while a transfer runs is counted, not queued.
+4. **Off**: the same control packet with `false`. The bus is free again.
+
+Requirements: `[SPEC-ARCH-13]`. Edge latency is measured per target, in its own specification; no number is promised here.
+
+### 2.3 No Waiting in a Driver
+A driver never spins on a status bit and never sleeps. A transfer ends with an interrupt, a DMA completion or, on Linux, a worker
+thread; a wait is `co_await timer.sleep_ms_async(...)`. A bounded wait of a few microseconds in bring-up or bus recovery is
+measured against the hardware timer. Requirements: `[SPEC-HAL-01]`, `[SPEC-E906-HAL-01]`; checked by `hal-concurrency-audit`.
 
 ---
-
 
 ## 3. Peripheral TLP Protocol & Wire API
 
@@ -354,7 +314,8 @@ sequenceDiagram
 > 2. **RX Messages**: Ingress data streams delivered from physical hardware to the Application Coroutine Domain (e.g. autonomous 8 kHz IMU `DMA_Stream`, UBX GPS navigation fixes, UART RX stream chunks).
 > 3. **IOCTL Messages**: Input/Output Control commands issued dynamically to configure, control, or query peripheral status at runtime across execution domains (e.g. dynamic baud rate reconfiguration, changing IMU gyro/accel full-scale ranges, arming/disarming auto-DMA, flushing serial buffers). Every IOCTL is split-transaction and correlated via `Tag` with a `Cpl` (Status ACK) or `CplD` (Response Data) return packet.
 
-AbstractX bridges application coroutines to hardware peripherals via **PCIe-like 64-Byte Transaction Layer Packets (`asp_tlp64`)**. All multibyte header fields are **Big-Endian** on the wire.
+AbstractX bridges application coroutines to hardware peripherals via **PCIe-like 64-Byte Transaction Layer Packets (`asp_tlp64`)**. Every header field and register value is
+**little-endian**; sensor data keeps the byte order of the sensor (`[SPEC-TLP-01]`).
 
 ### Universal 64-Byte TLP Container Layout
 ```
@@ -367,9 +328,9 @@ AbstractX bridges application coroutines to hardware peripherals via **PCIe-like
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |       Length (in DW)          |       Sequence Number         | DW2 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                Hardware Timestamp High (32-bit)               | DW3 (Header)
+|                Hardware Timestamp, low 32 bits                | DW3 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                Hardware Timestamp Low (32-bit)                | DW4 (Header)
+|                Hardware Timestamp, high 32 bits               | DW4 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |                                                               | DW5..DW14
 |                  Data Payload (40 Bytes)                      | (Payload)
@@ -384,6 +345,7 @@ AbstractX bridges application coroutines to hardware peripherals via **PCIe-like
 ### 3.1 `hal_pio` (Programmable Pin I/O & Interrupt Engine)
 * **Virtual Address Base**: `0x40000800` (`ASP_ADDR_GPIO_BASE`)
 * **Channel**: `0x08` (`ASP_CHANNEL_GPIO_BRIDGE` / `Channel::GpioBridge`)
+* **Targets**: refused on the E906 and E902 (`[SPEC-E906-HAL-04]`). On the Pico 2 W the radio's pins are refused.
 * **Purpose**: Allows the application/coroutine domain to configure any pin as **Output**, **Input**, or **Hardware Interrupt (ISR)**, and perform atomic **Set**, **Xor** (Toggle), and **Clear** operations over 64-byte TLP messages.
 
 #### 3.1.1 PIO Virtual Register Map:
@@ -431,12 +393,14 @@ When a configured GPIO edge ISR (Positive, Negative, or Both) fires on hardware:
    - `Target Address`: `0x4000081C` (`ASP_GPIO_REG_IRQ_STATUS`)
    - `Timestamp`: Latched 64-bit nanosecond timestamp
    - `Payload`: Populated with `asp_tlp_gpio_cpl_header_t` (`pin`, `level`, `edge_detected=1/2`, `timestamp_ns`).
-3. **Pushes to Ring Buffer & Rings Doorbell**: Pushes directly into `ingress_rx_ring` and fires the hardware doorbell (`sio_hw->fifo_wr` on RP2350, `MSGBOX` channel 0 on E906) to wake up the Flight/Coroutine domain.
+3. **Pushes to Ring Buffer & Rings Doorbell**: Pushes directly into `ingress_rx_ring` and wakes the consumer (`notify_host()`, section 2.1).
 4. **Zero Polling & Zero Coroutine Invocation**: The top-half ISR **never calls `.resume()`** and never executes a busy loop. It halts or exits immediately, allowing idle cores to enter `wfe` or `wfi`.
 
 ---
 
 ### 3.2 `hal_spi` (High-Speed Full-Duplex / Half-Duplex Packet Engine)
+* **Channel**: `0x06` (`ASP_CHANNEL_SPI_BRIDGE`). The engine also takes any packet whose address is in the window below, so the
+  `make_spi_*` helpers, which send on `0x01` (`Channel::Control`), work too; the completion comes back on the channel of the request.
 * **Virtual Address Base**: `0x40000180` (`PCIE_BAR_SPI_BASE`)
 * **Standard Alignment**: Aligned directly with **INAV `spiTransfer()`** and Linux **`struct spi_ioc_transfer`**.
 * **Supported Modes**:
@@ -464,7 +428,7 @@ Many sensors (e.g. ICM-42688-P, MPU6000, Flash memory) must initialize at slow c
  0                   1                   2                   3
  0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|  Type (0x02)  |   Flags (CS)  |      Tag      |Channel (0x01) | DW0 (Header)
+|  Type (0x02)  |   Flags (CS)  |      Tag      |Channel (0x06) | DW0 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |          Target Address = 0x40000188 (REG_SPI_XFER)           | DW1 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
@@ -487,7 +451,7 @@ Many sensors (e.g. ICM-42688-P, MPU6000, Flash memory) must initialize at slow c
  0                   1                   2                   3
  0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|  Type (0x03)  |  Status Error |      Tag      |Channel (0x01) | DW0 (Header)
+|  Type (0x03)  |  Status Error |      Tag      |Channel (0x06) | DW0 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |          Target Address = 0x40000188 (REG_SPI_XFER)           | DW1 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
@@ -510,11 +474,12 @@ Many sensors (e.g. ICM-42688-P, MPU6000, Flash memory) must initialize at slow c
 2. `ioProcessor` constructs `SpiRequest` and sets the unified `callback` delegate.
 3. Concrete HAL executes transfer via hardware DMA (Channel TX + Channel RX).
 4. On DMA interrupt, HAL calls `push_completion_from_isr(req, result)` (`notify_completion(result)`).
-5. The callback builds `Tlp64::make_spi_cpl(...)` with received bytes and duration, pushes to `g_rx_ring`, and triggers the inter-core doorbell!
+5. The callback builds `Tlp64::make_spi_cpl(...)` with received bytes and duration, pushes to `g_rx_ring`, and calls `notify_host()`.
 
 ---
 
 ### 3.3 `hal_i2c` (Repeated-Start & Register Packet Engine)
+* **Channel**: `0x07` (`ASP_CHANNEL_I2C_BRIDGE`), or the address window, as for SPI.
 * **Virtual Address Base**: `0x40000380` (`PCIE_BAR_I2C_BASE`)
 * **Standard Alignment**: Aligned with **INAV `busWriteRegister` / `busReadRegisterBuffer`** and Linux **`i2c_rdwr_ioctl_data`**.
 
@@ -537,7 +502,7 @@ Many sensors (e.g. ICM-42688-P, MPU6000, Flash memory) must initialize at slow c
  0                   1                   2                   3
  0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|  Type (0x01)  |  Flags (R-St) |      Tag      |Channel (0x01) | DW0 (Header)
+|  Type (0x01)  |  Flags (R-St) |      Tag      |Channel (0x07) | DW0 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |          Target Address = 0x40000388 (REG_I2C_XFER)           | DW1 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
@@ -562,7 +527,7 @@ Many sensors (e.g. ICM-42688-P, MPU6000, Flash memory) must initialize at slow c
  0                   1                   2                   3
  0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|  Type (0x03)  |  Status Error |      Tag      |Channel (0x01) | DW0 (Header)
+|  Type (0x03)  |  Status Error |      Tag      |Channel (0x07) | DW0 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |          Target Address = 0x40000388 (REG_I2C_XFER)           | DW1 (Header)
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
@@ -632,7 +597,7 @@ sequenceDiagram
     participant AppCoro as Application Coroutine (Source)
     participant Engine as CoroutineIoEngine (Router)
     participant RingTx as Request Ring (g_tx_ring)
-    participant IoProc as I/O Processor (Target Core 0)
+    participant IoProc as I/O processor (target)
     participant RingRx as Completion Ring (g_rx_ring)
 
     Note over AppCoro,IoProc: 1. Stream TX / Request (Tagged to Source)
@@ -647,7 +612,7 @@ sequenceDiagram
     IoProc->>RingRx: push(CplD[Channel=0x05, Tag=12, Seq=101, Status=OK])
     RingRx->>Engine: pop(CplD)
     Engine->>Engine: O(1) Match: pending_requests_[Tag=12]
-    Engine->>AppCoro: coro.resume() on Main Thread!
+    Engine->>AppCoro: post to the Dispatcher; step() resumes it
 ```
 
 #### A. Source Routing Mechanism (How the TLP Returns to the Originator)
@@ -657,7 +622,7 @@ sequenceDiagram
 2. **Tag Correlation (`Tag` in DW0)**:
    - For any transaction expecting a response, acknowledgement, or returned RX buffer, the source allocates a non-zero tag (`1..255`) via `allocate_tag()`.
    - The I/O Processor **MUST preserve and copy the exact `Tag`, `Channel`, and `Sequence`** into the return packet (`Type = 0x03 CplD` or `Type = 0x04 Cpl`).
-   - When the completion arrives in the ingress ring, the Router looks up `pending_requests_[tag]` in $O(1)$ (direct array lookup in 2–5 ns), writes the result to the awaiter's frame storage, and resumes the exact source coroutine on the main thread.
+   - When the completion arrives in the ingress ring, the Router looks up `pending_requests_[tag]` in $O(1)$ (array lookup), writes the result to the awaiter's frame storage, and posts the source coroutine; `step()` resumes it.
    - **Zero Thread Hopping**: The I/O processor never calls `.resume()`. The return routing is purely lock-free and resolved on the main reactor thread.
 
 #### B. Stream-Like C++ API Usage
@@ -690,121 +655,37 @@ Task<bool> serial_tx_stream_task(CoroutineIoEngine& io, std::span<const uint8_t>
 
 ---
 
-## 4. Generic Hardware Setup & Pin Configuration APIs (Non-TLP Direct Calls)
+## 4. Driver Interfaces
 
-> [!IMPORTANT]
-> **Architectural Separation: Setup APIs vs Runtime TLP Messaging**
-> - **Hardware Setup (Non-TLP)**: Initializing peripheral buses, configuring GPIO pin modes (Input, Output, ISR), setting up pull-up/down resistors, and attaching interrupt callbacks is **NOT performed via TLP packets**. Instead, the application's `io_processor` or target bootstrap invokes **direct, strongly-typed C++ HAL APIs**. This ensures zero packet overhead, compile-time validation, and immediate hardware pin configuration.
-> - **Runtime Data Flow (TLP Packets)**: Once peripherals are configured, active runtime data operations (requesting sensor readings, full-duplex packet bursts, 8 kHz auto-sampling streams, and serial tunneling) operate exclusively via **64-byte TLP messages** across lock-free SPSC rings.
+Pins, clocks and bus speeds are set by direct calls at start-up, not by packets. The declarations are the headers; they are not
+repeated here, because the copy that was here no longer matched them.
 
-Every target implementation under `targets/<target_name>/src/` must implement the following generic C++ setup and runtime interfaces:
-
-### 4.1 Pin Configuration & GPIO Interface (`IGpio` / `hal_pio`)
-* **Header**: [`include/abstractx/hal/gpio.hpp`](file:///home/tcmichals/ssdData/projects/home/AbstractX/include/abstractx/hal/gpio.hpp)
-* **Design**: Direct C++ API to configure any pin as **Output**, **Input**, or **Hardware Interrupt (ISR)**:
-```cpp
-class IGpio {
-public:
-    virtual ~IGpio() = default;
-    virtual void configure_pin(uint32_t pin, PinMode mode, PinPull pull = PinPull::None) = 0;
-    virtual void write_pin(uint32_t pin, bool level) = 0;
-    virtual void toggle_pin(uint32_t pin) = 0;
-    virtual bool read_pin(uint32_t pin) = 0;
-    virtual bool configure_interrupt(uint32_t pin, EdgeTrigger trigger, GpioInterruptHandler handler, void* context) = 0;
-    virtual void enable_interrupt(uint32_t pin, bool enable) = 0;
-};
-```
+### 4.1 Pin Configuration & GPIO Interface (`IGpio`)
+[`include/abstractx/hal/gpio.hpp`](../include/abstractx/hal/gpio.hpp)
 
 ### 4.2 SPI Interface (`ISpi` / `AsyncSpiDriver`)
-* **Header**: [`include/abstractx/hal/spi.hpp`](file:///home/tcmichals/ssdData/projects/home/AbstractX/include/abstractx/hal/spi.hpp)
-```cpp
-class ISpi {
-public:
-    virtual bool init(const SpiConfig& config) = 0;
-    virtual void select(bool active) = 0;
-    virtual AsyncTransferAwaiter transfer_async(std::span<const uint8_t> tx, std::span<uint8_t> rx) noexcept = 0;
-};
-```
+[`include/abstractx/hal/spi.hpp`](../include/abstractx/hal/spi.hpp): `co_await spi.transfer_async(tx, rx)`; there is no synchronous
+transfer (`[SPEC-HAL-02]`).
 
 ### 4.3 I2C Interface (`II2c` / `AsyncI2cDriver`)
-* **Header**: [`include/abstractx/hal/i2c.hpp`](file:///home/tcmichals/ssdData/projects/home/AbstractX/include/abstractx/hal/i2c.hpp)
-```cpp
-class II2c {
-public:
-    virtual bool init(const I2cConfig& config) = 0;
-    virtual bool write_read_sync(uint8_t slave_addr, std::span<const uint8_t> tx, std::span<uint8_t> rx) = 0;
-    virtual bool write_sync(uint8_t slave_addr, std::span<const uint8_t> tx) = 0;
-    virtual bool read_sync(uint8_t slave_addr, std::span<uint8_t> rx) = 0;
-    virtual AsyncI2cAwaiter transfer_async(uint8_t slave_addr, std::span<const uint8_t> tx, std::span<uint8_t> rx) noexcept = 0;
-};
-```
+[`include/abstractx/hal/i2c.hpp`](../include/abstractx/hal/i2c.hpp): the synchronous calls are deprecated (`[SPEC-HAL-11]`).
 
 ### 4.4 UART Interface (`IUart` / `AsyncUartDriver`)
-* **Header**: [`include/abstractx/hal/uart.hpp`](file:///home/tcmichals/ssdData/projects/home/AbstractX/include/abstractx/hal/uart.hpp)
-```cpp
-class IUart {
-public:
-    virtual bool init(uint32_t baud_rate) = 0;
-    virtual void putc(uint8_t c) = 0;
-    virtual void puts(const char* s) = 0;
-    virtual bool read_byte(uint8_t& out_byte) = 0;
-    virtual bool write_bytes(std::span<const uint8_t> data) = 0;
-};
-```
+[`include/abstractx/hal/uart.hpp`](../include/abstractx/hal/uart.hpp)
 
-### 4.5 Monotonic Timer Interface (`ITimer`)
-* **Header**: [`include/abstractx/hal/timer.hpp`](file:///home/tcmichals/ssdData/projects/home/AbstractX/include/abstractx/hal/timer.hpp)
-```cpp
-class ITimer {
-public:
-    virtual uint64_t get_time_ns() = 0;
-    virtual uint32_t get_time_ms() = 0;
-    virtual void delay_us(uint32_t us) = 0;
-    virtual AsyncSleepAwaiter sleep_ms_async(uint32_t ms) = 0;
-};
-```
+### 4.5 Timer Interface (`ITimer`)
+[`include/abstractx/hal/timer.hpp`](../include/abstractx/hal/timer.hpp)
 
 ---
 
-## 5. Target Platform Bootstrap Interface
+## 5. Files of a Target
 
-Every target provides a platform bootstrap singleton:
-
-```cpp
-namespace abstractx::targets {
-
-class TargetPlatform {
-public:
-    static bool init();
-    static hal::ISpi&   get_spi(uint8_t bus_index);
-    static hal::IGpio&  get_gpio();
-    static hal::II2c&   get_i2c(uint8_t bus_index);
-    static hal::IUart&  get_uart(uint8_t uart_index);
-    static hal::ITimer& get_timer();
-
-    using CoroutineEntryFn = void (*)();
-    static bool launch_coroutine_domain(CoroutineEntryFn entry);
-    static void signal_doorbell();
-};
-
-} // namespace abstractx::targets
-```
-
----
-
-## 6. Target Directory Layout Standard
-
-```
-targets/<target_name>/
-├── SPECIFICATION.md             # [REQUIRED] Authoritative target specification (pins, APIs, memory map)
-├── CMakeLists.txt               # Target library build configuration
-├── include/                     # Target-specific headers & BSP definitions
-│   └── target_<name>.hpp
-└── src/
-    ├── target_bsp.cpp           # Clocks, GPIO pin mux, core bootstrap
-    ├── hal_gpio.cpp             # Concrete IGpio implementation (Pin IRQ)
-    ├── hal_spi.cpp              # Concrete ISpi implementation (DMA)
-    ├── hal_i2c.cpp              # Concrete II2c implementation (Repeated Start)
-    ├── hal_uart.cpp             # Concrete IUart implementation
-    └── hal_timer.cpp            # Concrete ITimer & monotonic nanosecond counter
-```
+| File | Holds |
+| :--- | :--- |
+| `SPECIFICATION.md` | what is special about this chip |
+| `CMakeLists.txt` | the library, alias `abstractx_target` |
+| `include/hal/ports.hpp` | the controllers: addresses, pins, interrupt lines (`[SPEC-HAL-15]`) |
+| `src/hal_platform.cpp` or `src/platform.cpp` | the `platform_*()` functions (`[SPEC-TGT-02]`) |
+| `src/io_processor.cpp` | the I/O back end (`[SPEC-TGT-06]`) |
+| `src/hal_*.cpp`, `src/spi.cpp`, `src/i2c.cpp`, ... | the drivers |
+| `bsp/` | start-up code and linker script (E906, E902) |

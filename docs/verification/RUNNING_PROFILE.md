@@ -1,5 +1,7 @@
 # AbstractX Continuous Running Performance & Verification Profile
 
+> **Old design, not how it works today** (marked 2026-12-29): results of August 2026. Today: [measured results with their evidence files](../../README.md).
+
 > **Git as the Single Source of Truth**: This document is an automated, immutable evidence log
 > tracked and version-controlled directly inside Git. It profiles memory footprints, example execution,
 > and specification traceability commit-over-commit without relying on ephemeral third-party dashboards.

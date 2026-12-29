@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @verifies [SPEC-AUDIT-06] [SPEC-AUDIT-07] [SPEC-AUDIT-08] [SPEC-AUDIT-10] [SPEC-AUDIT-11] [SPEC-AUDIT-12] [SPEC-AUDIT-13] docs/SPECTRACE.md
+# @verifies [SPEC-AUDIT-06] [SPEC-AUDIT-07] [SPEC-AUDIT-08] [SPEC-AUDIT-10] [SPEC-AUDIT-11] [SPEC-AUDIT-12] [SPEC-AUDIT-13] [SPEC-AUDIT-21] [SPEC-AUDIT-22] docs/SPECTRACE.md
 # Copyright (C) 2026 Tim Michals
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
@@ -640,6 +640,40 @@ def test_planned_paths_are_not_drift():
         assert sm.check_drift(root, reqs) == {}, sm.check_drift(root, reqs)
 
 
+def test_untagged_target_files_and_duplicate_ids():
+    """[SPEC-AUDIT-21] code -> requirement, and one definition per ID."""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_repo(root)
+        t = root / "targets" / "chip"
+        t.mkdir(parents=True)
+        tag = "// @" "impl [SPEC-FIX-01] docs/FIX_SPECIFICATION.md\n"
+        (t / "good.cpp").write_text(tag + "int f() { return 1; }\n")
+        (t / "bad.cpp").write_text("/* a comment that names [SPEC-FIX-01] is not a tag */\nint g() { return 1; }\n")
+        (t / "opts.h").write_text("#ifndef OPTS_H\n#define OPTS_H\n#define POOL_SIZE 4\n#endif\n")
+        (t / "empty.cpp").write_text('// implementation is in the header\n#include "x.hpp"\n')
+        (root / "src" / "elsewhere.cpp").write_text("int h() { return 1; }\n")
+        run(["git", "add", "-A"], root)
+        assert sm.check_untagged(root) == ["targets/chip/bad.cpp", "targets/chip/opts.h"], sm.check_untagged(root)
+        assert sm.duplicate_requirements(root) == {}
+        (root / "docs" / "TWO_SPECIFICATION.md").write_text("# Two\n\n### `[SPEC-FIX-01]` The same number again\n")
+        run(["git", "add", "-A"], root)
+        assert list(sm.duplicate_requirements(root)) == ["SPEC-FIX-01"]
+
+
+def test_broken_links_and_lost_documents():
+    """[SPEC-AUDIT-22] links resolve; every document is reached from README.md."""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_repo(root)
+        (root / "README.md").write_text("[index](docs/FIX_SPECIFICATION.md#top) [web](https://example.com) [x](docs/gone.md)\n")
+        (root / "docs" / "lost.md").write_text("[other pc](file:///home/a/b.md)\n```\n[in code](nope.md)\n```\n")
+        run(["git", "add", "-A"], root)
+        broken, lost = sm.check_links(root)
+        assert broken == ["README.md: docs/gone.md", "docs/lost.md: file:///home/a/b.md"], broken
+        assert "docs/lost.md" in lost and "docs/FIX_SPECIFICATION.md" not in lost, lost
+
+
 if __name__ == "__main__":
     test_orphan_check_ignores_untracked_files()
     test_matrix_verdicts()
@@ -660,6 +694,8 @@ if __name__ == "__main__":
     test_skills_check_fails_on_broken_requirement()
     test_drift_flags_tags_naming_no_requirement()
     test_planned_paths_are_not_drift()
+    test_untagged_target_files_and_duplicate_ids()
+    test_broken_links_and_lost_documents()
     test_repo_is_honest()
     print("[PASS] spectrace_matrix")
 

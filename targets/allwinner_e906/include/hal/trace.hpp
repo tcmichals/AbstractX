@@ -8,6 +8,7 @@
 
 namespace hal {
 
+// @impl [SPEC-E906-REPL-07] apps/e906_repl_app/SPECIFICATION.md
 class Trace {
 public:
     // Initialize trace buffer in memory and optional serial console mirror

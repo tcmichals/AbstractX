@@ -1,5 +1,7 @@
 # AbstractX Architectural Validation & Performance Report
 
+> **Old design, not how it works today** (marked 2026-12-29): results of 2026-08-19; some of these tests no longer exist. Today: [measured results with their evidence files](../../../../README.md).
+
 - **Date**: 2026-08-19
 - **Branch**: `feature/universal-async-framework`
 - **Scope**: AbstractX Core Engine (Hardware RTL, C++20 Coroutine Runtime, SPSC Channels, PCIe TLP Protocol)
@@ -33,12 +35,12 @@ All SystemVerilog RTL modules compile without warnings or timing faults under Ve
 
 | Testbench | Module Under Test | Status | Architectural Proof |
 |---|---|---|---|
-| [`test_asp_tlp_64b_cocotb`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/cocotb/test_asp_tlp_64b_cocotb.py) | `asp_top` (Full SoC) | **PASS** | Proves autonomous 14-byte ICM-42688-P IMU DMA acquisition in 965 clock cycles, 64-bit timestamp latching, doorbell interrupt assertion, and 64B Dual-SPI TLP telemetry readout. |
-| [`test_asp_wishbone_master_cocotb`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/cocotb/test_asp_wishbone_master_cocotb.py) | `asp_wishbone_master` | **PASS** | Proves 64B `MemRd` $\rightarrow$ `CplD` tag matching, `MemWr` latched payload execution, and full backpressure holding under stalled `m_cpl_tready`. |
-| [`test_asp_router_cocotb`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/cocotb/test_asp_router_cocotb.py) | `asp_router` | **PASS** | Proves 512-bit vector channel routing (`CONTROL`, `TELEMETRY`, `ESC_SERIAL`), unknown channel drop, backpressure propagation, and 3-way egress priority arbitration (`Wishbone CplD` > `IMU Stream` > `ESC Stream`). |
-| [`test_asp_sys_regs_cocotb`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/cocotb/test_asp_sys_regs_cocotb.py) | `asp_sys_regs` | **PASS** | Proves `REG_SYS_ID_REV` (`0xABF10164`), `REG_SYS_VENDOR_ID` (`0x19981ACC`), R/W scratchpad, active-low LED GPIO bits, and atomic 64-bit nanosecond timestamp latching across 32-bit rollover. |
-| [`test_asp_axis_fifo_cocotb`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/cocotb/test_asp_axis_fifo_cocotb.py) | `asp_axis_fifo` | **PASS** | Proves hostile backpressure torture resilience (randomized inter-byte stalls, framing lock). |
-| [`test_asp_spi_frontend_cocotb`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/cocotb/test_asp_spi_frontend_cocotb.py) | `asp_spi_frontend` | **PASS** | Proves Dual-SPI Mode 0 command handling: `0xA0` (32-bit status frame), `0xA1` (64B ingress write burst), `0xA2` (64B egress read burst). |
+| `test_asp_tlp_64b_cocotb` | `asp_top` (Full SoC) | **PASS** | Proves autonomous 14-byte ICM-42688-P IMU DMA acquisition in 965 clock cycles, 64-bit timestamp latching, doorbell interrupt assertion, and 64B Dual-SPI TLP telemetry readout. |
+| `test_asp_wishbone_master_cocotb` | `asp_wishbone_master` | **PASS** | Proves 64B `MemRd` $\rightarrow$ `CplD` tag matching, `MemWr` latched payload execution, and full backpressure holding under stalled `m_cpl_tready`. |
+| [`test_asp_router_cocotb`](../../../../sim/cocotb/test_asp_router_cocotb.py) | `asp_router` | **PASS** | Proves 512-bit vector channel routing (`CONTROL`, `TELEMETRY`, `ESC_SERIAL`), unknown channel drop, backpressure propagation, and 3-way egress priority arbitration (`Wishbone CplD` > `IMU Stream` > `ESC Stream`). |
+| [`test_asp_sys_regs_cocotb`](../../../../sim/cocotb/test_asp_sys_regs_cocotb.py) | `asp_sys_regs` | **PASS** | Proves `REG_SYS_ID_REV` (`0xABF10164`), `REG_SYS_VENDOR_ID` (`0x19981ACC`), R/W scratchpad, active-low LED GPIO bits, and atomic 64-bit nanosecond timestamp latching across 32-bit rollover. |
+| [`test_asp_axis_fifo_cocotb`](../../../../sim/cocotb/test_asp_axis_fifo_cocotb.py) | `asp_axis_fifo` | **PASS** | Proves hostile backpressure torture resilience (randomized inter-byte stalls, framing lock). |
+| [`test_asp_spi_frontend_cocotb`](../../../../sim/cocotb/test_asp_spi_frontend_cocotb.py) | `asp_spi_frontend` | **PASS** | Proves Dual-SPI Mode 0 command handling: `0xA0` (32-bit status frame), `0xA1` (64B ingress write burst), `0xA2` (64B egress read burst). |
 
 ---
 
@@ -46,12 +48,12 @@ All SystemVerilog RTL modules compile without warnings or timing faults under Ve
 
 | Harness | Platform Model | Status | Key Metrics & Invariants Verified |
 |---|---|---|---|
-| [`test_baremetal_isr_spsc`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/test_baremetal_isr_spsc.cpp) | Freestanding MCU (STM32 / RP2350 / ESP32) | **PASS** | **0 OS headers**, **0 mutexes**, **0 heap allocations**. Lock-free SPSC ring buffer for ISR-to-coroutine handoff. Atomic CAS frame pool. |
-| [`test_halo_worker_pool`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/test_halo_worker_pool.cpp) | Linux / RTOS Thread Pool | **PASS** | 4 background worker threads submitting concurrent non-blocking requests. Coroutines resume strictly on the main thread with zero dynamic heap allocation. |
-| [`test_spsc_channel_array`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/test_spsc_channel_array.cpp) | Multi-Plane Routing Array | **PASS** | Lock-free routing array across all 5 channels. Zero thread-hopping race conditions. Zero mutex contention. |
-| [`sitl_coro_sim`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/sitl_coro_sim.cpp) | Full SITL Flight Sim | **PASS** | 8 kHz IMU loop (125 µs) cleanly interleaves with slow 50 Hz Barometer I2C reads (1500 µs latency) on a **single thread** without blocking or OS context switching. |
-| [`test_coro_combinators`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/test_coro_combinators.cpp) | Coroutine Primitives | **PASS** | `when_all` (`&&`) concurrent join and `when_any` (`\|\|`) first-completion symmetric transfer. |
-| [`test_tlp_msg`](file:///home/tcmichals/ssdData/projects/home/AbstractX/sim/test_tlp_msg.cpp) | Multi-Target Layouts | **PASS** | Memory footprints verified: FPGA wire (64B), Universal TLP header (20B), Short TLP (24B), Linux descriptor (48B). |
+| [`test_baremetal_isr_spsc`](../../../../sim/test_baremetal_isr_spsc.cpp) | Freestanding MCU (STM32 / RP2350 / ESP32) | **PASS** | **0 OS headers**, **0 mutexes**, **0 heap allocations**. Lock-free SPSC ring buffer for ISR-to-coroutine handoff. Atomic CAS frame pool. |
+| [`test_halo_worker_pool`](../../../../sim/test_halo_worker_pool.cpp) | Linux / RTOS Thread Pool | **PASS** | 4 background worker threads submitting concurrent non-blocking requests. Coroutines resume strictly on the main thread with zero dynamic heap allocation. |
+| [`test_spsc_channel_array`](../../../../sim/test_spsc_channel_array.cpp) | Multi-Plane Routing Array | **PASS** | Lock-free routing array across all 5 channels. Zero thread-hopping race conditions. Zero mutex contention. |
+| [`sitl_coro_sim`](../../../../sim/sitl_coro_sim.cpp) | Full SITL Flight Sim | **PASS** | 8 kHz IMU loop (125 µs) cleanly interleaves with slow 50 Hz Barometer I2C reads (1500 µs latency) on a **single thread** without blocking or OS context switching. |
+| [`test_coro_combinators`](../../../../sim/test_coro_combinators.cpp) | Coroutine Primitives | **PASS** | `when_all` (`&&`) concurrent join and `when_any` (`\|\|`) first-completion symmetric transfer. |
+| [`test_tlp_msg`](../../../../sim/test_tlp_msg.cpp) | Multi-Target Layouts | **PASS** | Memory footprints verified: FPGA wire (64B), Universal TLP header (20B), Short TLP (24B), Linux descriptor (48B). |
 
 ---
 

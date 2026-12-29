@@ -214,10 +214,10 @@ The exact same `main.cpp` code compiles and executes across three target silicon
 
 | Target Platform | Core Allocation | Hardware Floating-Point Execution | Memory & Timing Budget |
 | :--- | :--- | :--- | :--- |
-| **Raspberry Pi Pico 2 W** | **Dual ARM Cortex-M33 @ 150 MHz**<br/>• Core 1: Coroutine Flight Loop<br/>• Core 0: PIO SPI DMA + CYW43 Wi-Fi | Single-cycle hardware single-precision FPU (`vadd.f32`, `vmul.f32`, fast `vsqrt.f32`). | 520 KB SRAM total.<br/>Filter state + queues = **< 1 KB static SRAM**.<br/>Loop execution: **4.2 µs**. |
-| **Espressif ESP32-P4** | **Dual RISC-V @ 400 MHz**<br/>• Core 1: Coroutine Flight Loop<br/>• Core 0: GDMA SPI + Wi-Fi 6 | Hardware single & double-precision FPU (`fadd.s`, `fmul.s`, `fsqrt.s`). | 768 KB HP SRAM.<br/>Filter state + queues = **< 1 KB static SRAM**.<br/>Loop execution: **1.8 µs**. |
-| **Allwinner Cubie A5E (Pure Silicon)** | **Quad AArch64 @ 1.4 GHz + E906**<br/>• A55: PREEMPT_RT Flight Thread<br/>• E906: On-Chip SPI0/TWI/UART DMA | Hardware ARM NEON vector and scalar floating-point engine. | 1 GB – 4 GB LPDDR4.<br/>Filter state + queues = **< 1 KB static SRAM**.<br/>Loop execution: **0.8 µs**. |
-| **Allwinner Cubie A5E + FPGA (X-Fabric)** | **Quad AArch64 @ 1.4 GHz + E906 + FPGA**<br/>• A55: PREEMPT_RT Flight Thread<br/>• FPGA: Hardware Auto-DMA & Router | Hardware ARM NEON FPU + FPGA DSPs. | 1 GB – 4 GB LPDDR4 + FPGA BRAM.<br/>Filter state + queues = **< 1 KB static SRAM**.<br/>Loop execution: **0.4 µs**. |
+| **Raspberry Pi Pico 2 W** | **Dual ARM Cortex-M33 @ 150 MHz**<br/>• Core 1: coroutines, drivers, DMA<br/>• Core 0: Wi-Fi only | Single-cycle hardware single-precision FPU (`vadd.f32`, `vmul.f32`, fast `vsqrt.f32`). | 520 KB SRAM total.<br/>Filter state + queues = **< 1 KB static SRAM**. |
+| **Espressif ESP32-P4** | **Dual RISC-V @ 400 MHz**<br/>not implemented (stub) | Hardware single & double-precision FPU (`fadd.s`, `fmul.s`, `fsqrt.s`). | 768 KB HP SRAM.<br/>Filter state + queues = **< 1 KB static SRAM**. |
+| **Allwinner Cubie A5E (Pure Silicon)** | **Quad AArch64 @ 1.4 GHz + E906**<br/>• A55: PREEMPT_RT Flight Thread<br/>• E906: on-chip SPI1, TWI1, UART3 | Hardware ARM NEON vector and scalar floating-point engine. | 1 GB – 4 GB LPDDR4.<br/>Filter state + queues = **< 1 KB static SRAM**. |
+| **Allwinner Cubie A5E + FPGA (X-Fabric)** | **Quad AArch64 @ 1.4 GHz + E906 + FPGA**<br/>• A55: PREEMPT_RT Flight Thread<br/>• FPGA: Hardware Auto-DMA & Router | Hardware ARM NEON FPU + FPGA DSPs. | 1 GB – 4 GB LPDDR4 + FPGA BRAM.<br/>Filter state + queues = **< 1 KB static SRAM**. |
 
 ---
 
@@ -282,7 +282,7 @@ flowchart TD
   - **Autonomous Auto-DMA (`ASP_TLP_TYPE_DMA_CFG = 0x11`)**: Configures the hardware trigger engine. When armed, silicon interrupts on PI8 (pin 264, ICM-42688-P DRDY) autonomously execute a 14-byte SPI1 DMA burst at 1 kHz ODR, packing the sensor readings into 64-byte Tag 1 Telemetry TLPs with monotonic nanosecond timestamps and streaming them into the RPMsg ring with zero CPU intervention.
 
 ### 2. Linux C++20 Coroutine Sensor Bridge (`e906_rpmsg_studio_bridge`)
-- **Location**: [`platforms/linux/e906_rpmsg_studio_bridge.cpp`](file:///home/tcmichals/projects/AbstractX/apps/gps_imu_app/platforms/linux/e906_rpmsg_studio_bridge.cpp)
+- **Location**: [`platforms/linux/e906_rpmsg_studio_bridge.cpp`](platforms/linux/e906_rpmsg_studio_bridge.cpp)
 - **Role**: Sits between Linux VirtIO RPMsg `/dev/rpmsg0` and network clients (AbstractX Studio and UDP visualization tools).
 - **Coroutine Sensor Ingestion**: Executes parallel, non-blocking coroutines:
   - Ingests 1 kHz Auto-DMA bursts or dispatches periodic SPI polls.
@@ -292,7 +292,7 @@ flowchart TD
 - **Dynamic Control Server**: Listens on UDP `:9872` for `ASP_TLP_TYPE_DMA_CFG` (0x11) packets sent by AbstractX Studio, allowing the user to dynamically toggle between polled bridge mode and autonomous hardware Auto-DMA directly from the GUI.
 
 ### 3. Asynchronous Linux Python Test Suite (`test_e906_coprocessor_async.py`)
-- **Location**: [`tests/board/test_e906_coprocessor_async.py`](file:///home/tcmichals/projects/AbstractX/tests/board/test_e906_coprocessor_async.py)
+- **Location**: [`tests/board/test_e906_coprocessor_async.py`](../../tests/board/test_e906_coprocessor_async.py)
 - **Zero Blocking Sleeps**: Traditional test scripts rely on blocking `time.sleep()` or MicroPython `abstractx.sleep_ms()`, which freeze execution threads and violate AbstractX's non-blocking coroutine architecture. `test_e906_coprocessor_async.py` implements a 100% event-driven test engine using native Python `asyncio`:
   - `AsyncRpmsgLink`: Registers `/dev/rpmsg0` directly into the asyncio event loop using `loop.add_reader(fd, callback)`.
   - Tag Multiplexing: Every outgoing TLP allocates an 8-bit transaction tag and associates an `asyncio.Future`. When the E906 completion TLP arrives, the future is resolved reactively with zero polling.
@@ -305,20 +305,20 @@ flowchart TD
 
 ### Platform Deployment & Debugging Guides (`platforms/`)
 
-`gps_imu_app` provides dedicated deployment, build, flashing, and debugging HOWTO guides for each supported platform under [`platforms/`](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/):
+`gps_imu_app` provides dedicated deployment, build, flashing, and debugging HOWTO guides for each supported platform under [`platforms/`](platforms):
 
 | Platform Directory | Target Hardware | Guide Link | Focus Topics |
 | :--- | :--- | :--- | :--- |
-| **[`platforms/pico2w/`](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/pico2w/)** | Raspberry Pi Pico 2 W (RP2350) | [**Pico 2 W HOWTO**](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/pico2w/HOWTO.md) | 3-pin SWD wiring, VS Code Cortex-Debug, USB BOOTSEL, UDP Wi-Fi telemetry |
-| **[`platforms/allwinner_e906/`](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/allwinner_e906/)** | Radxa Cubie A5E (Allwinner A5E) | [**Allwinner E906 HOWTO**](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/allwinner_e906/HOWTO.md) | Linux RemoteProc deployment, XuanTie E906 firmware, shared SRAM rings |
-| **[`platforms/linux/`](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/linux/)** | Workstation & CI (SITL Simulation) | [**Linux SITL HOWTO**](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/linux/HOWTO.md) | Native C++20 build, zero-hardware SITL simulation, loopback UDP :9870 |
-| **[`platforms/esp32p4/`](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/esp32p4/)** | Espressif ESP32-P4 (400 MHz RV32) | [**ESP32-P4 HOWTO**](file:///home/tcmichals/ssdData/projects/home/AbstractX/apps/gps_imu_app/platforms/esp32p4/HOWTO.md) | ESP-IDF v5.x build, GDMA SPI2, Wi-Fi 6 streaming, OpenOCD JTAG |
+| **[`platforms/pico2w/`](platforms/pico2w)** | Raspberry Pi Pico 2 W (RP2350) | [**Pico 2 W HOWTO**](platforms/pico2w/HOWTO.md) | 3-pin SWD wiring, VS Code Cortex-Debug, USB BOOTSEL, UDP Wi-Fi telemetry |
+| **[`platforms/allwinner_e906/`](platforms/allwinner_e906)** | Radxa Cubie A5E (Allwinner A5E) | [**Allwinner E906 HOWTO**](platforms/allwinner_e906/HOWTO.md) | Linux RemoteProc deployment, XuanTie E906 firmware, shared SRAM rings |
+| **[`platforms/linux/`](platforms/linux)** | Workstation & CI (SITL Simulation) | [**Linux SITL HOWTO**](platforms/linux/HOWTO.md) | Native C++20 build, zero-hardware SITL simulation, loopback UDP :9870 |
+| **[`platforms/esp32p4/`](platforms/esp32p4)** | Espressif ESP32-P4 (400 MHz RV32) | [**ESP32-P4 HOWTO**](platforms/esp32p4/HOWTO.md) | ESP-IDF v5.x build, GDMA SPI2, Wi-Fi 6 streaming, OpenOCD JTAG |
 
 ---
 
 ## 6. Live Visualization & Dynamic CTF Schema
 
-`gps_imu_app` emits standardized 64-byte CTF 1.8 packets over UDP `:9870`. The telemetry stream is completely self-describing via [`trace_schema.json`](file:///home/tcmichals/projects/AbstractX/apps/gps_imu_app/trace_schema.json) and [`trace/barectf_config.yaml`](file:///home/tcmichals/projects/AbstractX/trace/barectf_config.yaml).
+`gps_imu_app` emits standardized 64-byte CTF 1.8 packets over UDP `:9870`. The telemetry stream is completely self-describing via [`trace_schema.json`](trace_schema.json) and [`trace/barectf_config.yaml`](../../trace/barectf_config.yaml).
 
 ### Tool 1: Dedicated 3D Quadcopter & Primary Flight Display (PFD)
 A standalone Python visualization tool is included in `tools/flight_display.py`:

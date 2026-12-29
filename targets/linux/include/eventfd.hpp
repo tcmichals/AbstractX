@@ -12,6 +12,8 @@
 #include <unistd.h>
 #include <cstdint>
 
+// @impl [SPEC-LINUX-GPIO-01] [SPEC-TGT-05] targets/linux/SPECIFICATION.md targets/SPECIFICATION.md (wake of a bus thread and of the consumer)
+
 namespace abstractx::target {
 
 class EventFd {

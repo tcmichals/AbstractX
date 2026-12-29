@@ -25,6 +25,7 @@ Exit codes: --require-complete fails unless every requirement is VERIFIED;
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -214,6 +215,78 @@ def unknown_tags(root: Path, reqs: dict) -> dict[str, list[str]]:
                 if tag not in reqs:
                     out.setdefault(tag, []).append(f"{rel}:{a.line}")
     return out
+
+
+# Directories in which every source file names its requirement; add one when it is clean.
+TAGGED_DIRS = ("targets/",)
+COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+
+
+def has_code(path: Path) -> bool:
+    """False for a C/C++ file that holds only comments and preprocessor lines."""
+    if path.name == "idf_component.yml":  # ESP-IDF package manifest: name and version only
+        return False
+    if path.suffix not in {".c", ".cc", ".cpp", ".h", ".hpp"}:
+        return True
+    text = COMMENT_RE.sub("", path.read_text(encoding="utf-8", errors="ignore"))
+    if any(re.match(r"\s*#\s*define\s+\w+\S*\s+\S", ln) for ln in text.splitlines()):
+        return True
+    return any(ln.strip() and not ln.lstrip().startswith("#") for ln in text.splitlines())
+
+
+def check_untagged(root: Path) -> list[str]:
+    """Source files under TAGGED_DIRS that name no requirement (@impl or @verifies)."""
+    # @impl [SPEC-AUDIT-21] docs/SPECTRACE.md
+    files = [f for f in tracked_files(root) if f.startswith(TAGGED_DIRS) and is_code(f) and (root / f).is_file()]
+    tagged = scan_anchors(root, files)
+    return sorted(f for f in files if f not in tagged and has_code(root / f))
+
+
+LINK_RE = re.compile(r"\]\(<?([^)\s>]+)")
+
+
+def check_links(root: Path) -> tuple[list[str], list[str]]:
+    """Broken relative links in Markdown, and documents no chain of links from README.md reaches."""
+    # @impl [SPEC-AUDIT-22] docs/SPECTRACE.md
+    modules = [ln.split()[-1] for ln in git(root, "ls-files", "-s").splitlines() if ln.startswith("160000 ")]
+    docs = [f for f in tracked_files(root) if f.endswith(".md") and (root / f).is_file()
+            and not f.startswith((".agents/", ".claude/", ".github/", "third_party/"))]
+    links: dict[str, set[str]] = {}
+    broken = []
+    for rel in docs:
+        text = (root / rel).read_text(encoding="utf-8", errors="ignore")
+        text = re.sub(r"`[^`\n]*`", "x", re.sub(r"```.*?```", "", text, flags=re.S))
+        for link in LINK_RE.findall(text):
+            if re.match(r"(https?:|mailto:|#)", link):
+                continue
+            target = os.path.normpath(os.path.join(os.path.dirname(rel), link.split("#")[0]))
+            if target.startswith(tuple(modules)):  # a submodule may not be checked out
+                continue
+            past = os.path.basename(rel) == "engineering_log.md"  # a log may name what is gone
+            if not past and (link.startswith("file:") or not (root / target).exists()):
+                broken.append(f"{rel}: {link}")
+            links.setdefault(rel, set()).add(target)
+    seen, todo = {"README.md"}, ["README.md"]
+    while todo:
+        for nxt in links.get(todo.pop(), set()) & set(docs) - seen:
+            seen.add(nxt)
+            todo.append(nxt)
+    return sorted(broken), sorted(set(docs) - seen)
+
+
+def duplicate_requirements(root: Path) -> dict[str, list[str]]:
+    """Requirement IDs that more than one heading defines."""
+    # @impl [SPEC-AUDIT-21] docs/SPECTRACE.md
+    where: dict[str, list[str]] = {}
+    for spec in discover_all_specs(root):
+        if not spec.exists():
+            continue
+        rel = str(spec.relative_to(root))
+        for n, raw in enumerate(spec.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            m = SPEC_PATTERN.match(raw.strip())
+            if m and m.group(1) not in IGNORED_TAGS:
+                where.setdefault(m.group(1), []).append(f"{rel}:{n}")
+    return {tag: w for tag, w in where.items() if len(w) > 1}
 
 
 def _cocotb_registered(text: str) -> set[str]:
@@ -1082,6 +1155,10 @@ def main() -> int:
     parser.add_argument("--check-drift", action="store_true",
                         help="requirements naming functions their implementation files lack")
     parser.add_argument("--check-tests", action="store_true", help="test files ctest never runs")
+    parser.add_argument("--check-untagged", action="store_true",
+                        help="target source files that name no requirement, and requirement IDs defined twice")
+    parser.add_argument("--check-links", action="store_true",
+                        help="broken links in Markdown, and documents not reachable from README.md")
     parser.add_argument("--check-verifies", action="store_true",
                         help="tests whose @verifies tag names none of the requirement's @impl sites")
     parser.add_argument("--check-placement", action="store_true",
@@ -1093,6 +1170,23 @@ def main() -> int:
     args = parser.parse_args()
     root = args.root.resolve()
 
+    if args.check_links:
+        broken, lost = check_links(root)
+        for p in broken:
+            print(f"[LINK] {p}: no such file")
+        for p in lost:
+            print(f"[LOST] {p}: nothing links to it; list it in docs/README.md")
+        print(f"Broken links: {len(broken)}   Documents nothing leads to: {len(lost)}")
+        return 1 if broken or lost else 0
+    if args.check_untagged:
+        untagged, dup = check_untagged(root), duplicate_requirements(root)
+        for p in untagged:
+            print(f"[UNTAGGED] {p}: names no requirement; add '@impl [SPEC-...] <spec file>'")
+        for tag, where in sorted(dup.items()):
+            print(f"[DUPLICATE] {tag} is defined at {', '.join(where)}: give each requirement its own number")
+        print(f"Source files without a requirement ({', '.join(TAGGED_DIRS)}): {len(untagged)}   "
+              f"IDs defined twice: {len(dup)}")
+        return 1 if untagged or dup else 0
     if args.check_drift or args.check_tests or args.check_placement:
         reqs, _, _ = build_matrix(root)
         rc = 0

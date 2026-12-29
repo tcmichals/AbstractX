@@ -269,6 +269,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tools/spectrace_matrix.py --check-verifies
 
+      - name: Every target source file names its requirement, no ID defined twice ([SPEC-AUDIT-21])
+        if: ${{ !cancelled() }}
+        run: python3 tools/spectrace_matrix.py --check-untagged
+
+      - name: No broken link, every document reachable from README.md ([SPEC-AUDIT-22])
+        if: ${{ !cancelled() }}
+        run: python3 tools/spectrace_matrix.py --check-links
+
       - name: Block diagrams generated and no ASCII box art ([SPEC-AUDIT-16])
         if: ${{ !cancelled() }}
         run: python3 tools/render_diagrams.py --check

@@ -2,7 +2,6 @@
 
 **Document:** `docs/tier2_contracts/OBSERVABILITY_SCHEMA.md`  
 **Status:** Authoritative Foundation (Tier 2 SSOT)  
-**Consolidates:** `ABSTRACTX_VISUALIZER_SPECIFICATION.md`, `BARECTF_AND_LIVE_VISUALIZER_ARCHITECTURE.md`, `ABSTRACTX_PLATFORM_TOPOLOGY_AND_METRICS_SPEC.md`, `HOW_TO_CTF_PING_PONG_TRACING.md`
 
 ---
 
@@ -31,7 +30,7 @@ At startup, AbstractX emits a dynamic `PlatformTopologyTable` packet describing 
 
 ## 3. AbstractX Studio Two-Level Architecture
 
-The visualizer studio ([`tools/visualizer/abstractx_studio.py`](file:///home/tcmichals/ssdData/projects/home/AbstractX/tools/visualizer/abstractx_studio.py)) is built on `imgui-bundle` (`Dear ImGui` + `ImPlot`):
+The visualizer studio ([`tools/visualizer/abstractx_studio.py`](../../tools/visualizer/abstractx_studio.py)) is built on `imgui-bundle` (`Dear ImGui` + `ImPlot`):
 
 ### Level 1: Core System Platform Observability
 * **Platform Topology**: Visual discovery of cores and SPSC queue depths.

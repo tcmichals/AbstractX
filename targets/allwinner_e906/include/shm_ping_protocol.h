@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+// @impl [SPEC-E906-MEM-01] targets/allwinner_e906/SPECIFICATION.md (shared tail of SRAM Space 0: ping channel)
+
 #define SHM_PING_MAGIC      0x50494E47UL /* "PING" */
 #define SHM_PONG_MAGIC      0x504F4E47UL /* "PONG" */
 

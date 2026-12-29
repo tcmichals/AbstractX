@@ -132,6 +132,7 @@ void platform_launch_processing_domain(void (*entry)()) noexcept {
 // masked (not verified on the E906). Race-free: check with MIE clear, then enable
 // and wfi; an interrupt that arrives in between is taken on the wfi itself and the
 // trap entry (startup.S) returns past it. noinline: the label must be unique.
+// @impl [SPEC-TGT-05] targets/SPECIFICATION.md
 __attribute__((noinline)) void platform_idle_wait() noexcept {
     const interrupt_flags_t flags = disable_interrupts_save_flags();
     // @impl [SPEC-E906-IRQ-04] targets/allwinner_e906/SPECIFICATION.md (kicks on + ring re-check before wfi)

@@ -1,7 +1,7 @@
 # AbstractX System Invariants & Architecture Vision
 
 **Document:** `docs/tier1_vision/SYSTEM_INVARIANTS.md`  
-**Status:** Authoritative Foundation (Tier 1 SSOT) — All specifications and code must strictly comply.
+**Status:** summary of rules. The requirements are in `docs/DESIGN_SPECIFICATION.md` and [`targets/SPECIFICATION.md`](../../targets/SPECIFICATION.md); if they disagree, they win.
 
 ---
 
@@ -48,22 +48,15 @@ All code under `include/`, `apps/`, and `targets/` must compile freestanding wit
 * **Ring Sizing**: Capacity MUST be a power of two with minimum capacity $\ge 8$ slots.
 
 ### 3.4 Wire Protocol & Endianness Convention
-* **Wire Protocol (ASP TLP)**: Big-Endian for all multi-byte header fields.
-* **C/C++ Structures in Memory**: Host native byte order.
-* **Symmetry Mandate**: Serialization to wire or deserialization to memory must use explicit byte-swap functions (`bswap16`, `bswap32`, `bswap64`) or dynamic schema compilation.
+* **Packets**: every header field and register value is little-endian, as in memory on all targets. Nothing is swapped (`[SPEC-TLP-01]`).
+* **Sensor data**: stays in the byte order of the sensor; the sensor's driver converts it.
 
 ---
 
-## 4. The 4 Execution Environments
+## 4. Where It Runs
 
-| Feature | Environment 1: Linux SITL / Host | Environment 2: Dual-Core MCU (Pico 2 W / ESP32-P4) | Environment 3: Heterogeneous Coprocessor (Radxa Cubie A5E Pure Silicon) | Environment 4: FPGA Hardware Offloader (A5E + FPGA / Tang / Zynq) |
-| :--- | :--- | :--- | :--- | :--- |
-| **I/O Engine** | POSIX Worker Threads (`epoll`) | Core 0 (Autonomous DMA / PIO / Wi-Fi) | XuanTie E906 (On-Chip SPI0/TWI/UART DMA) | SystemVerilog Auto-DMA (`asp_imu_auto_dma.sv` + AXI) |
-| **Coroutine Engine** | Main Coroutine Loop | Core 1 (Isolated C++20 Coroutine Dispatcher) | ARM Cortex-A55 (PREEMPT_RT Thread) | Host SBC / MCU Coroutine Application |
-| **Doorbell Bridge** | `eventfd` / Linux pipe | Hardware FIFO / IPC Mailbox Interrupt | Shared SRAM A3/C + `sun6i-msgbox` | Physical DIO Pin / Interrupt Line |
-| **Memory Isolation** | Host RAM | Internal L2 SRAM (Zero PSRAM dependence) | Banked Internal SRAM (No PSRAM) | On-Chip Block RAM / FIFO Buffer |
-| **FPGA Requirement** | None (0 LUTs) | None (0 LUTs) | **None (Pure Silicon, 0 LUTs)** | Gowin / AMD FPGA (~9k–85k LUTs) |
-| **Typical Jitter** | not measured | not measured | not measured (E906 interrupt → coroutine: 2,847 cycles avg, 3,613 max, 2026-10-31) | not measured |
+Which processor owns the buses, where coroutines run and how results arrive is one table per target in
+[`targets/SPECIFICATION.md`](../../targets/SPECIFICATION.md): `[SPEC-TGT-07]`. How each target sleeps and wakes is `[SPEC-TGT-05]`.
 
 ---
 

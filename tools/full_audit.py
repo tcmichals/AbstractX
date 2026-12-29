@@ -81,6 +81,8 @@ TRACE_CHECKS = [
     ["python3", "tools/audit_specs.py"],
     ["python3", "tools/spectrace_matrix.py", "--check-skills"],
     ["python3", "tools/spectrace_matrix.py", "--check-verifies"],
+    ["python3", "tools/spectrace_matrix.py", "--check-untagged"],
+    ["python3", "tools/spectrace_matrix.py", "--check-links"],
     ["python3", "tools/audit_coro_contracts.py"],
     ["python3", "tools/audit_boundaries.py"],
     ["python3", "tools/audit_interfaces.py"],

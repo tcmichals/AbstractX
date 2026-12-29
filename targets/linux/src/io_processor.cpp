@@ -25,6 +25,7 @@
 namespace abstractx::target {
 
 // @impl [SPEC-ARCH-13] [SPEC-LINUX-SPI-01] targets/linux/SPECIFICATION.md#spec-linux-spi-01
+// @impl [SPEC-TGT-07] targets/SPECIFICATION.md (Linux alone: worker threads)
 class LinuxIoBackend final : public hal::IIoBackend {
 public:
     static constexpr size_t MAX_EVENTS = 16;

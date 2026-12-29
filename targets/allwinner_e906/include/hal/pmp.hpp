@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
+// @impl [SPEC-E906-CACHE-03] targets/allwinner_e906/SPECIFICATION.md
 namespace hal {
 
 /*

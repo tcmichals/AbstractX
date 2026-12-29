@@ -59,7 +59,7 @@ Run the automated environment setup script from the repository root:
 
 ### 1. Symmetrical Telemetry Generation
 Hardware and software emit identical binary data planes:
-* **FPGA Hardware (Big-Endian)**: The `asp_imu_auto_dma.sv` hardware core latches sensor DRDY interrupt pins, clocks SPI bursts, prepends the 20-byte TLP header with nanosecond timestamps, and streams 64-byte frames across the crossbar router.
+* **FPGA Hardware (old design, removed 2026-11-05)**: the `asp_imu_auto_dma.sv` core latches sensor DRDY interrupt pins, clocks SPI bursts, prepends the 20-byte TLP header with nanosecond timestamps, and streams 64-byte frames across the crossbar router.
 * **Processor Firmware (Little-Endian)**: C++20 coroutines in `gps_imu_app` emit 64-byte `Tlp64` structures into lock-free `SpscRingBuffer` channels.
 
 ### 2. Runtime Schema Compilation
@@ -107,7 +107,7 @@ Because AbstractX is strictly **Freestanding C++20 with Zero Heap**, memory mana
    Audits ELF sections, verifies zero heap references, and outputs `tools/visualizer/memory_metrics.json`.
 3. **Live Studio Visualization**:
    Tab 3 in `abstractx_studio.py` reads `memory_metrics.json` to display live RAM/Flash utilization gauges.
-4. **CI/CD Integration ([`.github/workflows/membrowse.yml`](../../../.github/workflows/membrowse.yml))**:
+4. **CI/CD Integration ([`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml))**:
    Automatically runs `membrowse/membrowse-action` on every commit and PR to track memory deltas and enforce budget gates.
 
 ---

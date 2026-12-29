@@ -20,6 +20,8 @@ riscv-none-elf-objdump -d build_e906/apps/gps_imu_app/platforms/allwinner_e906/e
 #   idle skip:     lw/sw g_irq_sample_only; la t1, e906_idle_wfi; sample only and (t0 == t1 or t0 == t1+4): t0 = t1; else t0 == t1: addi t0, t0, 4   ([SPEC-E906-IRQ-01], [SPEC-E906-IRQ-06])
 #   fpu restore:   flw f0, 144(sp) ... flw f31, 392(sp)
 #   stack free:    addi sp, sp, 416
+# _start: csrs 0x7c0 with bits 22 and 15 (0x408000, [SPEC-E906-CACHE-01]), before csrw 0x7c1;
+#   cache lines, in the object file pmp.cpp.obj (no image links them: the D-cache is off): 0297800b clean, 02a7800b invalidate, 02b7800b both ([SPEC-E906-CACHE-03])
 # _start: csrw 0x7c1 with 0x1031; mtvec written as (default_trap_entry | 3), base 64-byte aligned
 
 # No double-precision instruction anywhere (they trap on this core, [SPEC-E906-ARCH-01]); must print 0:

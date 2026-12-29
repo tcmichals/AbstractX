@@ -1,3 +1,4 @@
+# @impl [SPEC-TGT-01] targets/SPECIFICATION.md (one target per build)
 # targets/CMakeLists.txt
 # ---------------------
 # Select and build appropriate Target HAL & BSP

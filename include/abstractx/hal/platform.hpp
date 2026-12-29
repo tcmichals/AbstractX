@@ -38,6 +38,7 @@ struct TimelineEvent;
 
 namespace abstractx::hal {
 
+// @impl [SPEC-TGT-02] targets/SPECIFICATION.md (required and optional functions)
 // Initialize silicon clocks, standard I/O console, and board power domains
 void platform_init() noexcept;
 
