@@ -41,7 +41,7 @@ the sensor buses entirely ([`[SPEC-ARCH-14]`](docs/DESIGN_SPECIFICATION.md); chi
 ![AbstractX accelerator split: sensors and actuators are driven only by an I/O accelerator per platform (Pico 2 W core 1, an ESP32-P4 core, the XuanTie E906, pio2 on the Zynq, Wishbone cores on the Tang Nano), which hands results to the coroutines on the same core, the app core, Linux or the SPI-link host; only the E906 DRDY-to-DMA path is measured today](docs/articles/assets/abstractx-accelerator-split.svg)
 
 **Status (2026-12-23)**: the XuanTie E902 on the Cubie A7Z (Allwinner A733) reads the IMU by data-ready
-interrupt and DMA at 4 kHz, with compass and GPS, and the flight stack on Linux takes them through shared memory. With
+interrupt through the SPI FIFO at 4 kHz, with compass and GPS, and the flight stack on Linux takes them through shared memory. With
 7 cores busy, no sample was lost and none was more than 0.25 ms late; over RPMsg the latest was 3.1 ms late
 (3 runs of 39 s each, `engineering_log.md`). `gps_imu_app` on the same core still loses most of its 8 kHz samples (`TODO.md`).
 

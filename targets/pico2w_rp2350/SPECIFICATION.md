@@ -66,137 +66,17 @@ The Pico 2 W HAL assigns hardware peripherals to the following GPIO pins:
 
 ---
 
-## 3. Pico SDK API Recipe for HAL Implementations
+## 3. Where Each Driver Is Specified
 
-When implementing HAL drivers under `targets/pico2w_rp2350/src/`, AI agents must use standard **Pico C/C++ SDK** APIs:
+| Driver | File in `src/` | Requirement |
+| :--- | :--- | :--- |
+| SPI by DMA, I2C by interrupt, timer | `hal_spi.cpp`, `hal_i2c.cpp`, `hal_timer.cpp` | `[SPEC-PICO-HAL-01]` |
+| GPIO edges | `hal_gpio.cpp` | `[SPEC-PICO-HAL-02]` |
+| UART0 receive (GPS) | `hal_uart.cpp` | `[SPEC-PICO-HAL-05]` |
+| UART1 text console | | `[SPEC-PICO-HAL-03]` |
+| Start of core 1, wake with `__sev()` | | `[SPEC-PICO-CORE-01]` |
 
-### 3.1 SPI Master & Full-Duplex DMA Burst (`hal_spi.cpp`)
-* **Headers**: `#include "hardware/spi.h"` and `#include "hardware/dma.h"`
-* **Initialization**:
-  ```c
-  spi_init(spi1, config.frequency_hz);
-  spi_set_format(spi1, 8, SPI_CPOL_1, SPI_CPHA_1, SPI_MSB_FIRST); // Mode 3 for ICM-42688-P
-  gpio_set_function(10, GPIO_FUNC_SPI); // SCK
-  gpio_set_function(11, GPIO_FUNC_SPI); // MOSI
-  gpio_set_function(12, GPIO_FUNC_SPI); // MISO
-  gpio_init(13);                        // CS
-  gpio_set_dir(13, GPIO_OUT);
-  gpio_put(13, 1);
-  ```
-* **Full-Duplex DMA Channel Setup (INAV/Linux Style)**:
-  ```c
-  int rx_chan = dma_claim_unused_channel(true);
-  int tx_chan = dma_claim_unused_channel(true);
-
-  // Configure RX DMA
-  dma_channel_config c_rx = dma_channel_get_default_config(rx_chan);
-  channel_config_set_transfer_data_size(&c_rx, DMA_SIZE_8);
-  channel_config_set_dreq(&c_rx, spi_get_dreq(spi1, false)); // false = RX
-  channel_config_set_read_increment(&c_rx, false);
-  channel_config_set_write_increment(&c_rx, true);
-  dma_channel_configure(rx_chan, &c_rx, rx_buffer, &spi_get_hw(spi1)->dr, len, false);
-
-  // Configure TX DMA
-  dma_channel_config c_tx = dma_channel_get_default_config(tx_chan);
-  channel_config_set_transfer_data_size(&c_tx, DMA_SIZE_8);
-  channel_config_set_dreq(&c_tx, spi_get_dreq(spi1, true)); // true = TX
-  channel_config_set_read_increment(&c_tx, true);
-  channel_config_set_write_increment(&c_tx, false);
-  dma_channel_configure(tx_chan, &c_tx, &spi_get_hw(spi1)->dr, tx_buffer, len, false);
-
-  // Trigger simultaneous transfer
-  dma_start_channel_mask((1u << rx_chan) | (1u << tx_chan));
-  ```
-
-### 3.2 I2C Repeated-Start Master (`hal_i2c.cpp`)
-* **Header**: `#include "hardware/i2c.h"`
-* **Initialization**:
-  ```c
-  i2c_init(i2c0, 400 * 1000); // 400 kHz Fast Mode
-  gpio_set_function(4, GPIO_FUNC_I2C);
-  gpio_set_function(5, GPIO_FUNC_I2C);
-  gpio_pull_up(4);
-  gpio_pull_up(5);
-  ```
-* **Repeated-Start Transfer (`write_read_sync`)**:
-  ```c
-  // Write register offset without issuing STOP, then read data
-  i2c_write_blocking(i2c0, slave_addr, tx_data, tx_len, true);  // true = Repeated Start (no STOP)
-  i2c_read_blocking(i2c0, slave_addr, rx_data, rx_len, false);  // false = Emit STOP
-  ```
-
-### 3.3 GPIO & Pin Interrupt Controller (`hal_gpio.cpp`)
-* **Headers**: `#include "hardware/gpio.h"`, `#include "hardware/irq.h"`, `#include "hardware/structs/sio.h"`
-* **Pin Configuration (Output / Input)**:
-  ```c
-  gpio_init(pin);
-  if (mode == PinMode::Output) {
-      gpio_set_dir(pin, GPIO_OUT);
-  } else {
-      gpio_set_dir(pin, GPIO_IN);
-      if (pull == PinPull::PullUp) gpio_pull_up(pin);
-      else if (pull == PinPull::PullDown) gpio_pull_down(pin);
-  }
-  ```
-* **Single-Cycle Atomic Output Operations (Set, Xor, Clear) via SIO Hardware**:
-  RP2350 provides dedicated single-cycle hardware atomic registers in the Single-cycle IO (SIO) block:
-  ```c
-  // Atomic SET (drive HIGH)
-  sio_hw->gpio_set = (1u << pin);
-
-  // Atomic CLEAR (drive LOW)
-  sio_hw->gpio_clr = (1u << pin);
-
-  // Atomic XOR (toggle state)
-  sio_hw->gpio_togl = (1u << pin);
-  ```
-* **Attaching Edge ISRs (Positive / Rising, Negative / Falling, Both)**:
-  ```c
-  uint32_t event_mask = 0;
-  if (trigger == EdgeTrigger::Rising)  event_mask = GPIO_IRQ_EDGE_RISE;
-  if (trigger == EdgeTrigger::Falling) event_mask = GPIO_IRQ_EDGE_FALL;
-  if (trigger == EdgeTrigger::Both)    event_mask = GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL;
-
-  gpio_set_irq_enabled_with_callback(pin, event_mask, true, &target_gpio_irq_handler);
-  ```
-* **Ingress TLP Event Generation in Top-Half ISR**:
-  When an edge occurs, the top-half ISR:
-  1. Captures monotonic nanoseconds: `uint64_t ts_ns = time_us_64() * 1000ULL;`
-  2. Constructs a 64-byte `ASP_CHANNEL_GPIO_BRIDGE` event TLP (`Tlp64::make_gpio_event(pin, level, edge, ts_ns)`).
-  3. Pushes into `ingress_rx_ring`.
-  4. Zero polling / zero coroutine calls in top-half ISR!
-
-### 3.4 UART Streaming (`hal_uart.cpp`)
-* **Header**: `#include "hardware/uart.h"`
-* **Initialization**:
-  ```c
-  uart_init(uart0, baud_rate);
-  gpio_set_function(0, GPIO_FUNC_UART); // TX
-  gpio_set_function(1, GPIO_FUNC_UART); // RX
-  uart_set_hw_flow(uart0, false, false);
-  uart_set_format(uart0, 8, 1, UART_PARITY_NONE);
-  ```
-* **Receive interrupt, ring, end of frame and errors**: `[SPEC-PICO-HAL-05]`. The SDK's
-  `uart_set_irqs_enabled()` is not used: each call rewrites the whole `UARTIMSC` and the receive
-  FIFO trigger level.
-
-### 3.5 Monotonic Hardware Timer (`hal_timer.cpp`)
-* **Header**: `#include "hardware/timer.h"`
-* **Timestamping**:
-  ```c
-  uint64_t get_time_ns() {
-      return time_us_64() * 1000ULL; // Microseconds to Nanoseconds
-  }
-  ```
-
-### 3.6 Inter-Core Multicore Launch & Wake
-* **Headers**: `#include "pico/multicore.h"` and `#include "hardware/sync.h"`
-* **Launching Core 1**:
-  ```c
-  multicore_launch_core1(core1_coroutine_entry);
-  ```
-* **Signaling the other core**: `__sev()` ends its `wfe` (`[SPEC-PICO-CORE-01]`). The SIO FIFO is not used
-  as a doorbell: drivers, their interrupts and the dispatcher run on the same core.
+A coroutine never calls a blocking SDK function (`i2c_write_blocking()`, `spi_write_blocking()`): `[SPEC-ARCH-01]`.
 
 ### [SPEC-PICO-TRACE-01] Zero-Copy Trace & Telemetry over UDP
 The Pico side of `[SPEC-TRACE-07]` (`docs/DESIGN_SPECIFICATION.md`): no memcpy happens
