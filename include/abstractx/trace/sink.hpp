@@ -93,6 +93,7 @@ public:
 private:
     // @impl [SPEC-TRACE-11] docs/DESIGN_SPECIFICATION.md
     void fail(const char* what) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): strerror() is thread-safe since glibc 2.32; called once per file
         if (!failed_.exchange(true, std::memory_order_relaxed)) std::fprintf(stderr, "trace: the file %s: %s\n", what, std::strerror(errno));
     }
     std::FILE* file_{nullptr};

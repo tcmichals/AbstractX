@@ -85,6 +85,10 @@ file is their only source. Register facts come from cubie-a5e and its kernel tre
 * **Requirement**: `arm()` samples the bank's pins at 24 MHz (`PM_INT_DEB` bit 0 = 1, prescale 0). The reset value
   samples at 32 kHz, every 30 us, and the IMU's data-ready pulse is 8 us: on the A7Z (2026-12-23) the pin had 1,008
   pulses per second and the interrupt saw none.
+* **Requirement**: the first `arm()` of a program switches off every pin of port M and clears their edges. The port has
+  one interrupt line, and remoteproc resets neither the port nor the IMU: a pin left on by the program before keeps
+  pulsing, nobody clears it, and the new program never leaves the interrupt. On the A7Z (2026-12-30) `fpga_link_app`,
+  which uses PM4 only, hung in its start after a program that had used PM3.
 * **Requirement**: as a check, the firmware sets a cleared enable bit again on each loop pass and counts it
   (`hal::drdy_rearms()`). The count must stay 0.
 * **Verified by**: `host-tests` (`sim/test_e902_gpio_irq.cpp`), `e902-build-layout`

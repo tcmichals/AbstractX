@@ -5190,3 +5190,21 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * `process-gap`: the non-Zynq RTL replaced by abstractx-fpga on 2026-11-11 stayed here, with its tests and documents, until 2026-12-29 (removed on the owner's word). It hid that the pin map and the complete fabric of the Zynq were tested only through the old top; that test is now missing and is in `TODO.md`.
 * `process-gap`: CI had failed since at least 2026-12-27 for two reasons no local run showed. `py_test_spec_traceability` is not in the local ctest list (163 tests in CI, 154 here), and `test_fpga_link_wire` links only when optimised: CI's `host` preset is Debug, `tools/gate.sh` sets no build type. Fixed: `[SPEC-TRACE-12]` is a `static_assert`, the frame code is in `hal/fpga_wire.hpp`.
 * **Open**: `TriggerMode::Timer` is accepted by every target and nothing starts the transfer (`gps_imu_app` on the E906 sets it for channel 1). `[SPEC-ARCH-14]` says Linux never gets single samples; `[SPEC-ARCH-18]` sends them to Linux, up to 7 in a message. The owner decides which is right.
+
+## [2026-12-30] - An E902 program hung because of the program before it
+
+### 1. Mistake / Bug Observed
+* **Target / Subsystem**: `targets/allwinner_e906/src/gpio_irq.cpp`, on the E902 (Cubie A7Z)
+* `product-bug`: `fpga_link_app` printed its first line and hung in `FpgaLink::init()` when the program before it had used the IMU. PM3 (IMU) and PM4 (FPGA) share one interrupt line. PM3 stayed switched on, the IMU went on pulsing, and the handler leaves pins it does not know alone, so the interrupt never ended.
+
+### 2. Root Cause & Lesson Learned
+* Stopping a program with remoteproc resets the core, not the port and not the chips on it. Anything a program switches on is still on for the next one.
+* Shown by one change: with PM3 switched off first, the same program ran, 20,002 of 20,002 round trips.
+
+### 3. Specification Update (SSOT Defense)
+* `[SPEC-E902-IRQ-02]`: the first `arm()` switches off all pins of port M.
+
+### 4. Implementation & Regression Test
+* `sim_test_e902_gpio_irq`: PM4 is on before `arm(PM3)` and has to be off after it; arming a second pin leaves the first on.
+* The E906 is not changed: its port I goes through the GIC, and another pin there can be Linux's.
+* `process-gap`: the gate's static analysis had failed since `929dc3e` for `mallopt()` and `strerror()`. CI only advises there, so nobody saw it. Both calls are safe as used; the reason stands beside each.

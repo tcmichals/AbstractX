@@ -103,6 +103,12 @@ bool arm(uint32_t gpio, bool rising, Callback cb, void* ctx) noexcept {
         }
         slot->cb = cb;
         slot->ctx = ctx;
+        // @impl [SPEC-E902-IRQ-02] targets/allwinner_e902/SPECIFICATION.md (pins the program before left on)
+        // Only a bank with a line of its own: in a bank behind the GIC another pin can be Linux's.
+        if (bank->gic == 0 && !s_line_attached[line]) {
+            reg(eint(gpio, 0x10U)) = 0;
+            reg(eint(gpio, 0x14U)) = 0xFFFFFFFFU;
+        }
         reg(eint(gpio, 0x10U)) = reg(eint(gpio, 0x10U)) & ~bit;
         reg(cfg_reg(gpio)) = (reg(cfg_reg(gpio)) & ~(0xFU << sh)) | (kFuncEint << sh);
         const uintptr_t ecfg = eint(gpio, ((gpio % 32U) / 8U) * 4U);

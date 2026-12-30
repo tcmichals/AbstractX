@@ -48,8 +48,9 @@ inline RealtimeResult make_realtime(const RealtimeSetup& setup) noexcept {
     }
     if (setup.lock_memory) {
         // Freed memory stays with the process: fetching it again would be a page fault.
-        (void)mallopt(M_TRIM_THRESHOLD, -1);
-        (void)mallopt(M_MMAP_MAX, 0);
+        // Other threads may run: each call sets one limit, and they see the old or the new one. Both are valid.
+        (void)mallopt(M_TRIM_THRESHOLD, -1);  // NOLINT(concurrency-mt-unsafe): see above
+        (void)mallopt(M_MMAP_MAX, 0);         // NOLINT(concurrency-mt-unsafe): see above
         if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0) r.memory = errno;
         volatile unsigned char stack[256 * 1024];
         for (size_t i = 0; i < sizeof(stack); i += 4096) stack[i] = 0;
