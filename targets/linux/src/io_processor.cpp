@@ -49,6 +49,7 @@ public:
 
     // @impl [SPEC-LINUX-GPIO-01] targets/linux/SPECIFICATION.md
     bool init_channel(const hal::AutoChannelConfig& ch) noexcept override {
+        if (ch.trigger_mode == hal::TriggerMode::Timer) return false;
         // The worker before the trigger: creating its thread takes milliseconds under mlockall(),
         // and edges that arrive meanwhile are lost samples (Cubie A7Z, 2026-12-23).
         if (!ensure_worker(ch.bus_type, ch.bus_index, static_cast<uint8_t>(ch.cs_pin), ch.bus_speed_hz)) return false;

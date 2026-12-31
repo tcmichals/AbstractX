@@ -38,6 +38,7 @@ public:
 
     // @impl [SPEC-PICO-HAL-02] targets/pico2w_rp2350/SPECIFICATION.md
     bool init_channel(const hal::AutoChannelConfig& ch) noexcept override {
+        if (ch.trigger_mode == hal::TriggerMode::Timer) return false;
         if (ch.bus_type == hal::BusType::Spi && ch.cs_pin != 0) return false;   // only GP13 (CS0) is wired
         if (ch.trigger_mode == hal::TriggerMode::GpioEdge) {
             // Through PicoGpio's table: the SDK keeps one GPIO callback per core.

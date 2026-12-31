@@ -31,6 +31,7 @@ public:
     // A GPIO-edge channel arms its pin ([SPEC-E906-IRQ-07]); pin = bank * 32 + n (PI8 = 264).
     // @impl [SPEC-E906-HAL-05] targets/allwinner_e906/SPECIFICATION.md
     bool init_channel(const hal::AutoChannelConfig& ch) noexcept override {
+        if (ch.trigger_mode == hal::TriggerMode::Timer) return false;
         if (!dma_ready_) {
             // DMA channels 8..15; the message box belongs to Rpmsg ([SPEC-E906-IRQ-04]).
             ::hal::DmaController::init();

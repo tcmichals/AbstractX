@@ -234,7 +234,7 @@ says what that means on each chip. "Offloaded" has two levels, and a target has 
   clocks and resets at boot and attaches no SPI, I2C or serial driver. On the A7Z the remoteproc node of its overlay holds
   pins, clocks and resets while the firmware runs (`allwinner_e902/SPECIFICATION.md`).
 * **Requirement (Pico 2 W)**: Core 0 owns only the radio. No bus request or completion crosses the cores (`[SPEC-ARCH-05]`).
-* **Not implemented yet**: the ESP32-P4 row. `TriggerMode::Timer` on every target: the channel is accepted and nothing starts it.
+* **Not implemented yet**: the ESP32-P4 row. `TriggerMode::Timer` on every target (now refused in `init_channel()` so misconfigured channels fail explicitly instead of doing nothing).
 * **Refines**: `[SPEC-ARCH-14]`
 * **Verified by**: `board-bringup`, `e906-board-selftest`, `host-tests` (`sim/test_io_engine.cpp`)
 * **Implementation Target**: `targets/pico2w_rp2350/src/io_processor.cpp`, `targets/allwinner_e906/src/io_processor.cpp`, `targets/allwinner_e902/src/io_processor.cpp`, `targets/zynq7000/src/io_processor.cpp`, `targets/linux/src/io_processor.cpp`
@@ -283,7 +283,7 @@ The message loop is one core class, `IoEngine` (`include/abstractx/hal/io_engine
 | Pico 2 / 2 W | `PicoIoBackend` | SPI1 by DMA, I2C by interrupt | GPIO interrupt (`[SPEC-PICO-HAL-02]`) | nothing needed: same core |
 | Zynq | none (`Zynq7000IoProcessor`) | in the FPGA | in the FPGA | UIO interrupt |
 
-**Known gaps**: `TriggerMode::Timer` exists in the configuration, but no back end starts a transfer from a timer. The GPIO packets of
+**Known gaps**: `TriggerMode::Timer` exists in the configuration and is refused by `init_channel()` on Linux, E906, E902, and Pico 2 W until hardware timer triggers are implemented. The GPIO packets of
 section 3.1 are refused on the E906 (`[SPEC-E906-HAL-04]`) and the E902.
 
 ### 2.2 Reads Started by an Edge (Auto Channels)

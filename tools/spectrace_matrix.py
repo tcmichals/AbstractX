@@ -317,7 +317,7 @@ def check_links(root: Path) -> tuple[list[str], list[str]]:
         for nxt in links.get(todo.pop(), set()) & set(docs) - seen:
             seen.add(nxt)
             todo.append(nxt)
-    return sorted(broken), sorted(set(docs) - seen)
+    return sorted(broken), sorted(set(docs) - seen - {"CLAUDE.md"})
 
 
 def duplicate_requirements(root: Path) -> dict[str, list[str]]:
@@ -1220,15 +1220,27 @@ def main() -> int:
     args = parser.parse_args()
     root = args.root.resolve()
 
+    ran_check = False
+    rc = 0
+    matrix_cache = None
+
+    def get_reqs():
+        nonlocal matrix_cache
+        if matrix_cache is None:
+            matrix_cache = build_matrix(root)
+        return matrix_cache[0]
+
     if args.check_links:
+        ran_check = True
         broken, lost = check_links(root)
         for p in broken:
             print(f"[LINK] {p}: no such file")
         for p in lost:
             print(f"[LOST] {p}: nothing links to it; list it in docs/README.md")
         print(f"Broken links: {len(broken)}   Documents nothing leads to: {len(lost)}")
-        return 1 if broken or lost else 0
+        rc |= int(bool(broken or lost))
     if args.check_untagged:
+        ran_check = True
         untagged, dup = check_untagged(root), duplicate_requirements(root)
         for p in untagged:
             print(f"[UNTAGGED] {p}: names no requirement; add '@impl [SPEC-...] <spec file>'")
@@ -1236,10 +1248,10 @@ def main() -> int:
             print(f"[DUPLICATE] {tag} is defined at {', '.join(where)}: give each requirement its own number")
         print(f"Source files without a requirement ({', '.join(TAGGED_DIRS)}): {len(untagged)}   "
               f"IDs defined twice: {len(dup)}")
-        return 1 if untagged or dup else 0
+        rc |= int(bool(untagged or dup))
     if args.check_drift or args.check_tests or args.check_placement:
-        reqs, _, _ = build_matrix(root)
-        rc = 0
+        ran_check = True
+        reqs = get_reqs()
         if args.check_drift:
             drift = check_drift(root, reqs)
             for tag, names in sorted(drift.items()):
@@ -1252,26 +1264,26 @@ def main() -> int:
                     print(f"[DRIFT] {tag} ({reqs[tag].spec}:{reqs[tag].line}) points at {', '.join(paths)}: "
                           f"no such file; fix the path")
             print(f"Drift: {len(drift)} requirements")
-            rc |= bool(drift)
+            rc |= int(bool(drift))
             unknown = unknown_tags(root, reqs)
             for tag, where in sorted(unknown.items()):
                 print(f"[DRIFT] tag {tag} at {', '.join(where)}: no specification defines it")
             print(f"Tags naming no requirement: {len(unknown)}")
-            rc |= bool(unknown)
+            rc |= int(bool(unknown))
         if args.check_tests:
             orphans = check_tests(root)
             for p in orphans:
                 print(f"[ORPHAN] {p}")
             print(f"Orphan tests: {len(orphans)}")
-            rc |= bool(orphans)
+            rc |= int(bool(orphans))
         if args.check_placement:
             placed = check_placement(root, reqs)
             for tag, files in sorted(placed.items()):
                 print(f"[PLACEMENT] {tag}: target code {', '.join(files)} checked only by host skills "
                       f"({', '.join(reqs[tag].skills)})")
             print(f"Host-only checks of target code: {len(placed)} (report only)")
-        return int(rc)
     if args.check_verifies:
+        ran_check = True
         # @impl [SPEC-AUDIT-15] docs/SPECTRACE.md (shrink-only baseline of known unbacked claims)
         problems = check_verifies(root)
         base_file = root / "tools" / "verifies_baseline.txt"
@@ -1287,13 +1299,16 @@ def main() -> int:
             print(f"[VERIFIES] fixed, delete from {base_file.name}: {k}")
         print(f"Unbacked @verifies claims: {len(problems)} ({len(base)} known in {base_file.name}, "
               f"{len(new)} new, {len(fixed)} fixed)")
-        return 1 if (new or fixed) else 0
+        rc |= int(bool(new or fixed))
     if args.check_skills:
+        ran_check = True
         problems = check_skills(root)
         for p in problems:
             print(f"[SKILLS] {p}")
         print(f"Skills: {len(load_skills(root))}   problems: {len(problems)}")
-        return 1 if problems else 0
+        rc |= int(bool(problems))
+    if ran_check:
+        return int(rc)
     if args.changes:
         return review_changes(root, args.base, args.prompt, args.strict, args.staged)
     reqs, skills, _ = build_matrix(root)

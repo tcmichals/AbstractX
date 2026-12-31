@@ -692,6 +692,39 @@ def test_broken_anchor_and_dangling_skill_symlink():
         assert any("ghost: broken symlink" in p for p in probs), probs
 
 
+def test_multi_check_flags_and_claude_md_not_lost():
+    """Passing multiple --check-* flags runs all of them; root CLAUDE.md is not [LOST]."""
+    import subprocess
+    import sys
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "README.md").write_text("# Demo\n")
+        (root / "CLAUDE.md").write_text("# Agent Entry\n")
+        (root / ".agents" / "skills" / "ghost").mkdir(parents=True)
+        (root / ".agents" / "skills" / "ghost" / "SKILL.md").write_text("---\nname: wrong\nruns_on: host\n---\n")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+            cwd=root,
+            check=True,
+        )
+
+        broken, lost = sm.check_links(root)
+        assert broken == [] and "CLAUDE.md" not in lost, (broken, lost)
+
+        tool = Path(sm.__file__).resolve()
+        res = subprocess.run(
+            [sys.executable, str(tool), "--root", str(root), "--check-links", "--check-skills"],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert "Broken links: 0" in res.stdout, res.stdout
+        assert "Skills:" in res.stdout and "problems:" in res.stdout, res.stdout
+
+
 if __name__ == "__main__":
     test_orphan_check_ignores_untracked_files()
     test_matrix_verdicts()
@@ -715,6 +748,7 @@ if __name__ == "__main__":
     test_untagged_target_files_and_duplicate_ids()
     test_broken_links_and_lost_documents()
     test_broken_anchor_and_dangling_skill_symlink()
+    test_multi_check_flags_and_claude_md_not_lost()
     test_repo_is_honest()
     print("[PASS] spectrace_matrix")
 

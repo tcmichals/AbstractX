@@ -10,11 +10,12 @@ shopt -s globstar nullglob
 [ -f ~/.tools/oss-cad-suite/environment ] && source ~/.tools/oss-cad-suite/environment
 command -v verilator >/dev/null || { echo "verilator not found: SKIPPED (not a pass)"; exit 2; }
 
-INCS=(-Irtl -Irtl/pio_tlp -Irtl/pio/src/rtl -Irtl/pio/third_party/verilog-axi/rtl
-      -Irtl/pio/third_party/verilog-axis/rtl -Ihw/zynq7000/qmtech_zynq7020/rtl)
+PIO2_DIR="${PIO2_DIR:-rtl/pio}"
+INCS=(-Irtl -Irtl/pio_tlp -I"${PIO2_DIR}/src/rtl" -I"${PIO2_DIR}/third_party/verilog-axi/rtl"
+      -I"${PIO2_DIR}/third_party/verilog-axis/rtl" -Ihw/zynq7000/qmtech_zynq7020/rtl)
 PKG=(rtl/asp_tlp_pkg.sv)   # packages are not found through -I: always read first ([SPEC-TLP-04])
 WAIVE=(-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-WIDTHTRUNC -Wno-WIDTHEXPAND)
-CFG=(rtl/pio/src/rtl/third_party.vlt rtl/pio_tlp/asp_pio_wrap.vlt)   # waivers with reasons in each file
+CFG=("${PIO2_DIR}/src/rtl/third_party.vlt" rtl/pio_tlp/asp_pio_wrap.vlt)   # waivers with reasons in each file
 
 files=("$@")
 [ ${#files[@]} -eq 0 ] && files=(rtl/*.sv rtl/*/*.sv hw/**/rtl/*.sv)

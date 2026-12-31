@@ -81,6 +81,17 @@ int main() {
     CHECK(target::linux_trigger_simulated(kDrdyPin));
     CHECK(!target::linux_simulate_edge(kDrdyPin + 1));   // no trigger on another pin
 
+    // TriggerMode::Timer is not implemented yet and must be refused explicitly ([SPEC-TGT-07]).
+    AutoChannelConfig timer_ch = ch;
+    timer_ch.trigger_mode = TriggerMode::Timer;
+    timer_ch.timer_period_us = 1000;
+    IoProcessorSetup timer_setup = setup;
+    timer_setup.channels = std::span<const AutoChannelConfig>(&timer_ch, 1);
+    CHECK(!io.configure(timer_setup));
+    // Restore the GPIO-edge configuration before continuing the streaming checks.
+    CHECK(io.configure(setup));
+    CHECK(io.start());
+
     const uint32_t overruns0 = io.auto_overruns();
     const uint32_t dropped0 = io.ingress_dropped();
     uint64_t prev_ts = 0;

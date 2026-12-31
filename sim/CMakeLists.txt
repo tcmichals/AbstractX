@@ -323,9 +323,16 @@ find_program(ABX_VERILATOR verilator)
 find_program(ABX_COCOTB_CONFIG cocotb-config)
 find_program(ABX_MAKE NAMES make gmake)
 set(_cocotb_dir ${CMAKE_CURRENT_SOURCE_DIR}/cocotb)
-set(_pio_rtl ${PROJECT_SOURCE_DIR}/rtl/pio/third_party/verilog-axi/rtl/axil_reg_if.v)  # submodule files the RTL needs
-set(_pio_toplevels asp_pio_wrap asp_sys_regs asp_ctrl_plane)                 # suites that read rtl/pio
-set(_pio_vlt ${PROJECT_SOURCE_DIR}/rtl/pio/src/rtl/third_party.vlt)  # cocotb/Makefile passes it to every suite
+if(NOT DEFINED PIO2_DIR OR PIO2_DIR STREQUAL "")
+    if(DEFINED ENV{PIO2_DIR} AND NOT "$ENV{PIO2_DIR}" STREQUAL "")
+        set(PIO2_DIR "$ENV{PIO2_DIR}")
+    else()
+        set(PIO2_DIR "${PROJECT_SOURCE_DIR}/rtl/pio")
+    endif()
+endif()
+set(_pio_rtl ${PIO2_DIR}/third_party/verilog-axi/rtl/axil_reg_if.v)  # submodule files the RTL needs
+set(_pio_toplevels asp_pio_wrap asp_sys_regs asp_ctrl_plane)                 # suites that read pio2
+set(_pio_vlt ${PIO2_DIR}/src/rtl/third_party.vlt)  # cocotb/Makefile passes it to every suite
 
 macro(add_cocotb_test TARGET_NAME TOPLEVEL_MODULE TEST_FILE)
     add_custom_target(${TARGET_NAME}

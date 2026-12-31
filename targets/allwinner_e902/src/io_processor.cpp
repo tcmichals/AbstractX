@@ -18,6 +18,7 @@ public:
     void attach(hal::IoEngine& e) noexcept { engine_ = &e; }
 
     bool init_channel(const hal::AutoChannelConfig& ch) noexcept override {
+        if (ch.trigger_mode == hal::TriggerMode::Timer) return false;
         if (ch.bus_type == hal::BusType::I2c) return i2c_.init(ch.bus_speed_hz);
         if (ch.bus_type != hal::BusType::Spi || (ch.bus_index != 0 && ch.bus_index != 2)) return false;
         ::hal::SpiBus* b = bus(ch.bus_index);
