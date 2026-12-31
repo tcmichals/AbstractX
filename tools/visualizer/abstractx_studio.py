@@ -4087,7 +4087,7 @@ def main():
         g_state.enable_sim()
     g_state.board_ip = args.board_ip
     g_state.elf_path = args.elf
-    g_state.host_ip = args.host_ip
+    g_state.host_ip = args.host_ip or _host_ip(args.board_ip)   # None crashed the address field
     g_state.udp_port = args.port
 
     import atexit

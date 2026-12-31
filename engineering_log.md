@@ -5208,3 +5208,15 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * `sim_test_e902_gpio_irq`: PM4 is on before `arm(PM3)` and has to be off after it; arming a second pin leaves the first on.
 * The E906 is not changed: its port I goes through the GIC, and another pin there can be Linux's.
 * `process-gap`: the gate's static analysis had failed since `929dc3e` for `mallopt()` and `strerror()`. CI only advises there, so nobody saw it. Both calls are safe as used; the reason stands beside each.
+
+---
+
+## 2026-12-30: Studio ended in its first frame when started without `--host-ip`
+### 1. Mistake / Bug Observed
+* `product-bug`: `main()` overwrote the PC's address with the missing argument (`None`); the address field then raised `TypeError`.
+### 2. Root Cause & Lesson Learned
+* `test-gap`: every GUI test builds the window itself and never goes through `main()`, so the way a user starts Studio was not tested.
+### 3. Specification Update (SSOT Defense)
+* None: `[SPEC-STUDIO-01]` already asks for it.
+### 4. Implementation & Regression Test
+* `main()` works the address out as the help text says; `test_a_normal_start_has_an_address_for_this_pc` fails with the old line.

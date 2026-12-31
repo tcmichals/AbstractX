@@ -963,3 +963,17 @@ def test_membrowse_missing_heap_result_is_not_a_pass(tmp_path, monkeypatch):
     state = studio.TelemetryState()
     assert state.mem_targets["T"]["zero_heap_compliant"] is False
     assert state.mem_targets["T"]["heap_status"] == "not checked"
+
+
+def test_a_normal_start_has_an_address_for_this_pc(monkeypatch):
+    """Without --host-ip the address was None and the first frame ended Studio.
+
+    @verifies [SPEC-STUDIO-01] tools/visualizer/SPECIFICATION.md
+    """
+    monkeypatch.setattr("sys.argv", ["abstractx_studio.py", "--board-ip", "127.0.0.1"])
+    monkeypatch.setattr(studio.immapp, "run", lambda _: None)
+    monkeypatch.setattr(studio.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    for name in ("host_ip", "board_ip", "elf_path", "udp_port", "cli_sender"):
+        monkeypatch.setattr(studio.g_state, name, getattr(studio.g_state, name))   # put back afterwards
+    studio.main()
+    assert isinstance(studio.g_state.host_ip, str) and studio.g_state.host_ip
