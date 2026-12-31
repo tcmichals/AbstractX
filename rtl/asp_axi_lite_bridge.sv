@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tim Michals
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-`default_nettype wire
+`default_nettype none
 
 // AbstractX AXI4-Lite to 64-Byte TLP Bridge
 //

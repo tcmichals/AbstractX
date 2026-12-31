@@ -50,7 +50,7 @@ protected:
 };
 
 static LinuxTimerDriver g_linux_timer;
-ITimer& get_timer_driver() {
+ITimer& get_timer_driver() noexcept {
     return g_linux_timer;
 }
 

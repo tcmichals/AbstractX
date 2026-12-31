@@ -877,6 +877,7 @@ public:
         bool active{false};
         uint32_t target_addr{0};
         std::coroutine_handle<> awaiting_coro{nullptr};
+        Tlp64* result_slot{nullptr};
         Tlp64 response_tlp{};
     };
 
@@ -915,11 +916,13 @@ public:
     void release_tag(uint8_t tag) noexcept {
         pending_requests_[tag].active = false;
         pending_requests_[tag].awaiting_coro = nullptr;
+        pending_requests_[tag].result_slot = nullptr;
     }
 
-    void register_awaiter(uint8_t tag, uint32_t addr, std::coroutine_handle<> coro) noexcept {
+    void register_awaiter(uint8_t tag, uint32_t addr, std::coroutine_handle<> coro, Tlp64* result_slot = nullptr) noexcept {
         pending_requests_[tag].target_addr = addr;
         pending_requests_[tag].awaiting_coro = coro;
+        pending_requests_[tag].result_slot = result_slot;
     }
 
     // [SPEC-ARCH-16] 9: stream packets dropped on a channel, by reason. Data for a channel nobody
@@ -989,6 +992,10 @@ public:
                         }
                     } else {
                         latest_stream_tlp_[ch] = tlp;
+                        if (stream_result_slot_[ch] != nullptr) {
+                            *stream_result_slot_[ch] = tlp;
+                            stream_result_slot_[ch] = nullptr;
+                        }
                         auto coro = stream_awaiters_[ch];
                         stream_awaiters_[ch] = nullptr;
                         (void)abstractx::post(coro);  // [SPEC-ARCH-10]: never resume inline
@@ -998,11 +1005,15 @@ public:
                 continue;
             }
 
-            // Otherwise, match based on PCIe Tag for split transaction (MemRd / MemWr completion)
+            // Otherwise, match based on PCIe Tag for split transaction (MemRd / Transact completion)
             uint8_t tag = tlp.wire.tag;
             if (tag < MAX_PENDING_TAGS && pending_requests_[tag].active) {
                 // [SPEC-ARCH-16] 8: the tag is freed even when its awaiter is gone (no coroutine)
                 pending_requests_[tag].response_tlp = tlp;
+                if (pending_requests_[tag].result_slot != nullptr) {
+                    *pending_requests_[tag].result_slot = tlp;
+                    pending_requests_[tag].result_slot = nullptr;
+                }
                 pending_requests_[tag].active = false;
                 auto coro = pending_requests_[tag].awaiting_coro;
                 pending_requests_[tag].awaiting_coro = nullptr;
@@ -1019,9 +1030,14 @@ public:
         uint32_t address;
         uint8_t tag{0};
         bool refused{false};  // [SPEC-ARCH-09] submit failed: await_resume returns an error
-        // [SPEC-ARCH-16] 8: destroyed while waiting: the response will find no coroutine to resume.
+        std::coroutine_handle<> mine_{};
+        Tlp64 result{};
+        // [SPEC-ARCH-16] 8: destroyed while waiting: withdraw only if this awaiter still owns the tag.
         ~MemReadAwaiter() {
-            if (tag != 0 && !refused) engine.pending_requests_[tag].awaiting_coro = nullptr;
+            if (tag != 0 && !refused && mine_ && engine.pending_requests_[tag].awaiting_coro == mine_) {
+                engine.pending_requests_[tag].awaiting_coro = nullptr;
+                engine.pending_requests_[tag].result_slot = nullptr;
+            }
         }
         bool sent{false};
 
@@ -1033,12 +1049,14 @@ public:
             tag = engine.allocate_tag();
             if (tag == 0) { refused = true; return false; }  // no free tag: don't suspend
 
-            engine.register_awaiter(tag, address, coro);
+            mine_ = coro;
+            engine.register_awaiter(tag, address, coro, &result);
 
             // Construct and enqueue MemRd 64-byte TLP into TX ring
             Tlp64 req = Tlp64::make_mem_read(address, tag);
             if (!engine.push_tx(req)) {
                 engine.release_tag(tag);
+                mine_ = nullptr;
                 refused = true;
                 return false;
             }
@@ -1047,44 +1065,32 @@ public:
 
         Tlp64 await_resume() noexcept {
             if (refused) return CoroutineIoEngine::refused_completion();
-            return engine.pending_requests_[tag].response_tlp;
+            return result;
         }
     };
 
-    // Awaitable for Split-Transaction Register Write (MemWr)
+    // Awaitable for Posted Register Write (MemWr): neither IoEngine nor asp_tlp_axil_master emits a completion.
     struct MemWriteAwaiter {
         CoroutineIoEngine& engine;
         uint32_t address;
         uint32_t value;
-        uint8_t tag{0};
         bool refused{false};  // [SPEC-ARCH-09] submit failed: await_resume returns an error
-        // [SPEC-ARCH-16] 8: destroyed while waiting: the response will find no coroutine to resume.
-        ~MemWriteAwaiter() {
-            if (tag != 0 && !refused) engine.pending_requests_[tag].awaiting_coro = nullptr;
-        }
 
         MemWriteAwaiter(CoroutineIoEngine& eng, uint32_t addr, uint32_t val)
             : engine(eng), address(addr), value(val) {}
 
         bool await_ready() const noexcept { return false; }
 
-        bool await_suspend(std::coroutine_handle<> coro) {
-            tag = engine.allocate_tag();
-            if (tag == 0) { refused = true; return false; }
-
-            engine.register_awaiter(tag, address, coro);
-            Tlp64 req = Tlp64::make_mem_write(address, value, tag);
-            if (!engine.push_tx(req)) {
-                engine.release_tag(tag);
-                refused = true;
-                return false;
-            }
-            return true;
+        // waker: returns false (posted write never suspends)
+        bool await_suspend(std::coroutine_handle<> /*coro*/) {
+            Tlp64 req = Tlp64::make_mem_write(address, value, 0);
+            refused = !engine.push_tx(req);
+            return false;
         }
 
         Tlp64 await_resume() noexcept {
             if (refused) return CoroutineIoEngine::refused_completion();
-            return engine.pending_requests_[tag].response_tlp;
+            return Tlp64::make_completion_data(0, value);
         }
     };
 
@@ -1100,9 +1106,13 @@ public:
         bool refused{false};
 
         std::coroutine_handle<> mine_{};
+        Tlp64 result{};
         ~StreamAwaiter() {  // [SPEC-ARCH-16] 8: destroyed while waiting: withdraw
             const auto ch = static_cast<uint8_t>(channel);
-            if (mine_ && ch < 8 && engine.stream_awaiters_[ch] == mine_) engine.stream_awaiters_[ch] = nullptr;
+            if (mine_ && ch < 8 && engine.stream_awaiters_[ch] == mine_) {
+                engine.stream_awaiters_[ch] = nullptr;
+                engine.stream_result_slot_[ch] = nullptr;
+            }
         }
 
         // One waiter per channel: a second one is refused (empty TLP) instead of overwriting the first.
@@ -1113,6 +1123,7 @@ public:
                 return false;
             }
             engine.stream_batch_out_[ch] = {};
+            engine.stream_result_slot_[ch] = &result;
             engine.register_stream_awaiter(ch, coro);
             mine_ = coro;
             return true;
@@ -1120,7 +1131,7 @@ public:
 
         Tlp64 await_resume() noexcept {
             if (refused) return Tlp64{};
-            return engine.latest_stream_tlp_[static_cast<uint8_t>(channel)];
+            return result;
         }
     };
 
@@ -1170,9 +1181,14 @@ public:
         Tlp64 req;
         uint8_t tag{0};
         bool refused{false};  // [SPEC-ARCH-09] submit failed: await_resume returns an error
-        // [SPEC-ARCH-16] 8: destroyed while waiting: the response will find no coroutine to resume.
+        std::coroutine_handle<> mine_{};
+        Tlp64 result{};
+        // [SPEC-ARCH-16] 8: destroyed while waiting: withdraw only if this awaiter still owns the tag.
         ~TransactAwaiter() {
-            if (tag != 0 && !refused) engine.pending_requests_[tag].awaiting_coro = nullptr;
+            if (tag != 0 && !refused && mine_ && engine.pending_requests_[tag].awaiting_coro == mine_) {
+                engine.pending_requests_[tag].awaiting_coro = nullptr;
+                engine.pending_requests_[tag].result_slot = nullptr;
+            }
         }
 
         TransactAwaiter(CoroutineIoEngine& eng, const Tlp64& r) noexcept : engine(eng), req(r) {}
@@ -1183,9 +1199,11 @@ public:
             tag = engine.allocate_tag();
             if (tag == 0) { refused = true; return false; }
             req.wire.tag = tag;
-            engine.register_awaiter(tag, req.wire.target_address, coro);
+            mine_ = coro;
+            engine.register_awaiter(tag, req.wire.target_address, coro, &result);
             if (!engine.push_tx(req)) {
                 engine.release_tag(tag);
+                mine_ = nullptr;
                 refused = true;
                 return false;
             }
@@ -1194,7 +1212,7 @@ public:
 
         Tlp64 await_resume() noexcept {
             if (refused) return CoroutineIoEngine::refused_completion();
-            return engine.pending_requests_[tag].response_tlp;
+            return result;
         }
     };
 
@@ -1245,6 +1263,7 @@ private:
     uint8_t next_tag_{1};
     std::array<PendingRequest, MAX_PENDING_TAGS> pending_requests_{};
     std::array<std::coroutine_handle<>, 8> stream_awaiters_{};
+    std::array<Tlp64*, 8> stream_result_slot_{};
     std::array<Tlp64, 8> latest_stream_tlp_{};
     std::array<std::span<Tlp64>, 8> stream_batch_out_{};
     std::array<size_t, 8> stream_batch_min_{};

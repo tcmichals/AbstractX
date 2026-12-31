@@ -15,9 +15,11 @@ add_abstractx_sim(test_baremetal_isr_spsc   test_baremetal_isr_spsc.cpp)
 add_abstractx_sim(test_spsc_channel_array   test_spsc_channel_array.cpp)
 add_abstractx_sim(test_halo_worker_pool     test_halo_worker_pool.cpp)
 add_abstractx_sim(test_tlp_msg              test_tlp_msg.cpp)
+add_abstractx_sim(test_tlp_sequence         test_tlp_sequence.cpp)   # [SPEC-TLP-08]
 target_link_libraries(test_tlp_msg PRIVATE abstractx_drivers)
 add_abstractx_sim(test_io_processor        test_io_processor.cpp)
 add_abstractx_sim(test_io_engine           test_io_engine.cpp)
+add_abstractx_sim(test_coro_io_engine      test_coro_io_engine.cpp)
 # [SPEC-E906-HAL-03] real E906 spi.cpp against fake registers (sim/e906_shim) and a fake DMAC
 add_executable(test_e906_spi1_ownership test_e906_spi1_ownership.cpp
                ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/src/spi.cpp)
@@ -49,7 +51,7 @@ target_include_directories(test_e902_fpga_cosim BEFORE PRIVATE
                ${CMAKE_SOURCE_DIR}/targets/allwinner_e902/include ${CMAKE_SOURCE_DIR}/targets/allwinner_e906/include)
 target_compile_definitions(test_e902_fpga_cosim PRIVATE TARGET_ALLWINNER_E902=1)
 target_link_libraries(test_e902_fpga_cosim PRIVATE abstractx_core ${CMAKE_DL_LIBS})
-set(ABSTRACTX_FPGA_DIR "${CMAKE_SOURCE_DIR}/../abstractx-fpga" CACHE PATH "abstractx-fpga repository, for the E902 and FPGA simulation")
+set(ABSTRACTX_FPGA_DIR "$ENV{ABSTRACTX_FPGA_DIR}" CACHE PATH "abstractx-fpga repository, for the E902 and FPGA simulation")
 add_test(NAME sim_test_e902_fpga_cosim COMMAND sh -c
          "test -f '${ABSTRACTX_FPGA_DIR}/designs/tang_nano20k_link.json' || exit 77; AXF_LIB=$(PYTHONPATH='${ABSTRACTX_FPGA_DIR}/src' python3 -m axfpga.sim tang_nano20k_link) || exit 1; export AXF_LIB; exec '$<TARGET_FILE:test_e902_fpga_cosim>'")
 set_tests_properties(sim_test_e902_fpga_cosim PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)

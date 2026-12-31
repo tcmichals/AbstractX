@@ -46,11 +46,13 @@ trace::NullTraceSink g_null_sink;
 trace::ITraceSink*   g_active_sink{&g_null_sink};
 
 void trace_flush_callback(const uint8_t* data, size_t len, void* /*context*/) {
-    if (g_active_sink && data && len > 0) {
+    if (!data || len == 0) {
+        return;
+    }
+    if (g_active_sink && g_active_sink != &g_null_sink) {
         g_active_sink->write(data, len);
         g_active_sink->flush();
-    }
-    if (data && len > 0) {
+    } else {
         hal::platform_send_telemetry(data, len);
     }
 }
@@ -265,7 +267,14 @@ bool init(const Config& config) noexcept {
     if (g_config.trace.writer_thread) {
         trace::ITraceTransport* writer = hal::platform_trace_writer(
             +[](const uint8_t* data, size_t len) { trace_flush_callback(data, len, nullptr); }, g_config.trace.writer_cores);
-        if (writer == nullptr) return false;  // [SPEC-TRACE-11]: never write in this thread instead
+        if (writer == nullptr) {  // [SPEC-TRACE-11]: never write in this thread instead
+            if (g_active_sink && g_active_sink != &g_null_sink) {
+                g_active_sink->close();
+                g_active_sink = &g_null_sink;
+            }
+            g_initialized = false;
+            return false;
+        }
         trace::g_tracer.set_transport(writer);
     } else if (trace::ITraceTransport* transport = hal::platform_trace_transport()) {
         trace::g_tracer.set_transport(transport);
@@ -345,12 +354,13 @@ bool spawn(coro::Task<void> task) noexcept {
     task.set_completion_hook(&on_spawned_task_done, nullptr);
     g_tasks.push_back(std::move(task));
     // Kick off the coroutine into the cooperative scheduler
+    const auto h = g_tasks.back().handle();
     {
-        stats::ResumeScope charge(g_tasks.back().handle().address());  // [SPEC-TRACE-08]
+        stats::ResumeScope charge(h.address());  // [SPEC-TRACE-08]
         // resume: spawn() starts a never-run task ([SPEC-ARCH-10])
-        g_tasks.back().resume();
+        h.resume();
     }
-    if (g_tasks.back().done()) {
+    if (h.done()) {
         g_pending_work.fetch_or(kWorkTaskDone, std::memory_order_release);
     }
     return true;
@@ -482,6 +492,8 @@ void run(coro::Task<void> main_app_task) {
 
     // Final cleanup and flush
     step();
+    (void)trace_finish(1000);
+    (void)hal::platform_trace_writer(nullptr, 0);
     if (g_active_sink) {
         g_active_sink->close();
         g_active_sink = &g_null_sink;

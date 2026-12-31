@@ -182,7 +182,10 @@ void* operator new(std::size_t size) {
 }
 
 void operator delete(void* ptr) noexcept { std::free(ptr); }
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
+#pragma GCC diagnostic pop
 
 // ============================================================================
 // 7. MAIN FLIGHT CORE REACTOR LOOP

@@ -860,6 +860,28 @@ sequenceDiagram
   only one ran on the removed `asp_top` (2026-12-29); the Zynq top has no simulation.
 * **Implementation Target**: `rtl/asp_router.sv`, `rtl/asp_ctrl_plane.sv`, `rtl/asp_pio_pins.sv`
 
+### `[SPEC-TLP-08]` One Number for Every Packet of a Sender on a Link
+* **Requirement (sender)**: a sender that numbers its packets on a link puts the next number into the header's
+  `sequence` of every packet it gives to that link, whatever the packet's kind: 1 for the first, one more for
+  each, and after 65,535 comes 0. 0 is a number like any other. The sender also knows how many it has numbered
+  (32 bits), so that a page of counts or a status can carry it.
+* **Requirement (receiver)**: the receiver looks at the number of every packet in the order they come. Numbers
+  missing in front of a packet are counted at once and returned with the first missing number, so the lost
+  packets can be named. The first packet only sets the place. A number that is not ahead of the one before
+  (the same again, or up to 32,768 back: the sender started again, or a packet came twice) is counted as that
+  and sets the place anew; nothing is counted as missing then.
+* **Limit**: a number shows a loss only when a later packet comes. A link that went silent needs a deadline at
+  the receiver and the sender's own count; both are the user's. 32,768 or more missing in one piece look like
+  going back, and exactly 65,536 like nothing: the sender's 32-bit count tells.
+* **Limit**: this is one way to use `sequence`. A stream of the I/O engine numbers per channel
+  ([SPEC-ARCH-16] requirement 4); a link that carries such packets on and numbers them itself writes over that.
+* **Why**: flight, 2026-12-31: every packet on every link must have an identity, so that a lost one is seen at
+  the next packet and can be named. Stamping and gap counting know nothing about what a packet means.
+* **Verified by**: `host-tests` (`sim/test_tlp_sequence.cpp`), `sanitizer-gate`
+* **Implementation Target**: `include/abstractx/tlp_sequence.hpp`
+
+---
+
 ## 3. Hardware Abstraction Layer Specifications (`SPEC-HAL`)
 
 ### `[SPEC-HAL-01]` DMA/ISR Split-Queue Driver Base

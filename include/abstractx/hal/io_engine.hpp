@@ -153,6 +153,7 @@ public:
     void run() override {
         while (running_.load(std::memory_order_acquire)) {
             drain_egress();
+            retry_pending();
             if (backend_.poll_events(0) == 0) backend_.idle_wait();
         }
     }
@@ -417,10 +418,12 @@ private:
         emit(cpl);
     }
 
-    bool bus_locked(BusType bus) const noexcept {
+    bool bus_locked(BusType bus, uint8_t bus_index) const noexcept {
         InterruptGuard guard;
         for (size_t i = 0; i < num_channels_; ++i) {
-            if (autos_[i].cfg.bus_type == bus && autos_[i].cfg.auto_mode) return true;
+            if (autos_[i].cfg.bus_type == bus && autos_[i].cfg.bus_index == bus_index && autos_[i].cfg.auto_mode) {
+                return true;
+            }
         }
         return false;
     }
@@ -467,9 +470,9 @@ private:
     }
 
     void handle_spi(const Tlp64& tlp) noexcept {
-        if (bus_locked(BusType::Spi)) { reject(tlp, BusType::Spi, ASP_STATUS_BUS_LOCKED); return; }
         TlpSpiView view(tlp);
         const auto* hdr = view.req_header();
+        if (bus_locked(BusType::Spi, hdr->bus_id)) { reject(tlp, BusType::Spi, ASP_STATUS_BUS_LOCKED); return; }
         const auto tx = view.tx_data();                         // clamped to 36 by the view
         size_t rx_len = hdr->rx_len > kSpiBridgeMax ? kSpiBridgeMax : hdr->rx_len;
         const size_t xfer = tx.size() > rx_len ? tx.size() : rx_len;
@@ -499,9 +502,9 @@ private:
     }
 
     void handle_i2c(const Tlp64& tlp) noexcept {
-        if (bus_locked(BusType::I2c)) { reject(tlp, BusType::I2c, ASP_STATUS_BUS_LOCKED); return; }
         TlpI2cView view(tlp);
         const auto* hdr = view.req_header();
+        if (bus_locked(BusType::I2c, hdr->bus_id)) { reject(tlp, BusType::I2c, ASP_STATUS_BUS_LOCKED); return; }
         BridgeSlot* s = alloc_slot();
         if (!s) { reject(tlp, BusType::I2c, ASP_STATUS_QUEUE_FULL); return; }
         s->bus = BusType::I2c;

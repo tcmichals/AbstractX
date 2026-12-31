@@ -19,8 +19,9 @@ public:
 
     bool init_channel(const hal::AutoChannelConfig& ch) noexcept override {
         if (ch.bus_type == hal::BusType::I2c) return i2c_.init(ch.bus_speed_hz);
-        if (ch.bus_type != hal::BusType::Spi || ch.bus_index > 2) return false;
-        if (!bus(ch.bus_index).init()) return false;
+        if (ch.bus_type != hal::BusType::Spi || (ch.bus_index != 0 && ch.bus_index != 2)) return false;
+        ::hal::SpiBus* b = bus(ch.bus_index);
+        if (!b || !b->init()) return false;
         if (ch.trigger_mode != hal::TriggerMode::GpioEdge) return true;
         armed_ = ::hal::gpio_irq::arm(ch.trigger_pin, ch.trigger_rising, &E902IoBackend::on_edge, this);
         pin_ = ch.trigger_pin;
@@ -30,17 +31,18 @@ public:
     // Main loop or edge handler; the completion comes from the SPI interrupt.
     bool start_transfer(const hal::IoTransfer& x) noexcept override {
         if (x.bus == hal::BusType::I2c) return i2c_.start(x);
-        if (x.bus != hal::BusType::Spi || x.bus_index > 2 || x.device != 0 || x.rx.empty()) return false;
+        if (x.bus != hal::BusType::Spi || (x.bus_index != 0 && x.bus_index != 2) || x.device != 0 || x.rx.empty()) return false;
         abstractx::InterruptGuard guard;
-        ::hal::SpiBus& b = bus(x.bus_index);
-        if (b.busy()) {
+        ::hal::SpiBus* b = bus(x.bus_index);
+        if (!b) return false;
+        if (b->busy()) {
             busy_drops_ = busy_drops_ + 1U;
             return false;
         }
         Job& j = jobs_[x.bus_index == 2 ? 1 : 0];
         j = Job{x.done, x.rx.size(), ::hal::Timer::get_time_ns()};
         const ::hal::SpiBus::Phase p{.tx = x.tx.empty() ? nullptr : x.tx.data(), .rx = x.rx.data(), .len = x.rx.size()};
-        return b.start(p, true, ::hal::SpiBus::Done::create<Job, &Job::finish>(j));
+        return b->start(p, true, ::hal::SpiBus::Done::create<Job, &Job::finish>(j));
     }
 
     size_t serial_xfer(uint8_t, uint32_t baud_hz, std::span<const uint8_t> tx, std::span<uint8_t> rx) noexcept override {
@@ -82,7 +84,11 @@ private:
         }
     };
 
-    static ::hal::SpiBus& bus(uint8_t index) noexcept { return index == 2 ? ::hal::spi2() : ::hal::s_spi0(); }
+    static ::hal::SpiBus* bus(uint8_t index) noexcept {
+        if (index == 0) return &::hal::s_spi0();
+        if (index == 2) return &::hal::spi2();
+        return nullptr;
+    }
     static void on_edge(void* ctx, uint32_t gpio, uint32_t) noexcept {   // interrupt context: starts a read only
         auto& self = *static_cast<E902IoBackend*>(ctx);
         if (self.engine_ != nullptr) self.engine_->on_trigger(gpio, ::hal::Timer::get_time_ns());

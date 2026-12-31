@@ -31,6 +31,8 @@
 
 namespace abstractx {
 
+bool post(std::coroutine_handle<> h) noexcept;
+
 // Queue policy contract for the domain bridge: every queue must expose both the
 // coroutine-domain (locked) and the I/O-domain (already masked) entry points.
 template <typename QueuePolicy>
@@ -155,6 +157,7 @@ public:
     }
 
     static inline void reset() noexcept {
+        InterruptGuard lock;
         queue_.clear();
         dropped_.store(0, std::memory_order_relaxed);
         high_water_.store(0, std::memory_order_relaxed);
@@ -188,11 +191,11 @@ using Dispatcher = DomainDispatcher<IsrSafeSpscQueue>;
 // Backward-compatible alias for the current RISC-V ISR-safe implementation.
 using IsrDispatcher = Dispatcher;
 
-// Dispatcher-aware yield awaiter: yields control and reschedules the coroutine in Dispatcher.
+// Dispatcher-aware yield awaiter: yields control and reschedules the coroutine via abstractx::post().
 struct DispatcherYieldAwaiter {
     bool await_ready() const noexcept { return false; }
     void await_suspend(std::coroutine_handle<> h) noexcept {
-        Dispatcher::push(h);
+        (void)abstractx::post(h);
     }
     void await_resume() const noexcept {}
 };

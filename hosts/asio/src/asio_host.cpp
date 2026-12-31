@@ -15,6 +15,7 @@
 #include <chrono>
 #include <ctime>
 #include <optional>
+#include <thread>
 
 #include "abstractx/abstractx.hpp"
 
@@ -25,6 +26,8 @@ namespace asio = boost::asio;
 
 // shared: attach/detach (owner thread) write, wake_hook (any thread) reads; atomic
 std::atomic<asio::io_context*> s_ioc{nullptr};
+// shared: wake_hook increments/decrements, detach spins until zero before destroying io_context; atomic
+std::atomic<uint32_t> s_in_wake{0};
 std::atomic<bool> s_post_pending{false};   // shared: wake_hook sets, pump clears; one post in flight
 std::atomic<uint32_t> s_waits{0};          // shared: pump counts, anyone reads
 std::atomic<bool> s_stop{false};           // shared: stop() from any thread, pump reads
@@ -50,8 +53,10 @@ void post_pump(asio::io_context& ioc) noexcept {
 }
 
 void wake_hook() noexcept {
+    s_in_wake.fetch_add(1, std::memory_order_acq_rel);
     asio::io_context* ioc = s_ioc.load(std::memory_order_acquire);
     if (ioc != nullptr) post_pump(*ioc);   // io_context::post is thread-safe
+    s_in_wake.fetch_sub(1, std::memory_order_release);
 }
 
 // One AbstractX pass; the host's whole loop is this handler re-armed by post, timer or wake.
@@ -101,6 +106,9 @@ void attach(asio::io_context& ioc) noexcept {
 void detach() noexcept {
     set_wake({});
     s_ioc.store(nullptr, std::memory_order_release);
+    while (s_in_wake.load(std::memory_order_acquire) != 0) {
+        std::this_thread::yield();
+    }
     if (s_timer) s_timer->cancel();
     s_timer.reset();
     s_guard.reset();

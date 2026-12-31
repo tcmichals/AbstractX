@@ -114,6 +114,7 @@ void Timer::cancel_alarm() noexcept {
 void Timer::schedule_waiter(SleepAwaiter* node) noexcept {
     if (node == nullptr) return;
     abstractx::InterruptGuard guard;
+    const bool was_front = !g_waiters.empty() && (&g_waiters.front() == node);
     if (node->is_linked()) {
         g_waiters.erase(*node);
     }
@@ -122,7 +123,7 @@ void Timer::schedule_waiter(SleepAwaiter* node) noexcept {
         ++it;
     }
     g_waiters.insert(it, *node);
-    if (g_waiters.front().target_ticks < g_coro_target) {
+    if (was_front || g_waiters.front().target_ticks < g_coro_target) {
         g_coro_target = g_waiters.front().target_ticks;
     }
     reprogram();

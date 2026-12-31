@@ -71,8 +71,8 @@ public:
             const uint64_t val = 1;
             [[maybe_unused]] auto n = ::write(wake_fd_, &val, sizeof(val));
         }
-        InterruptGuard lock;
         uio_reading_.wait(true, std::memory_order_acquire);   // never close the device while it is being read
+        InterruptGuard lock;
         bridge_.close_uio();
     }
 

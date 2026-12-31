@@ -141,7 +141,7 @@ private:
             }
         }
 #else
-        (void)output; (void)pull; (void)level;
+        (void)pin; (void)output; (void)pull; (void)level;
 #endif
         if (!linux_bus_sim_allowed()) io_errors_.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -155,6 +155,7 @@ private:
                        level ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE) == 0;
         }
 #else
+        (void)pin; (void)level;
         // @impl [SPEC-LINUX-GPIO-02] targets/linux/SPECIFICATION.md (no libgpiod: no request_line to count it)
         if (!linux_bus_sim_allowed()) io_errors_.fetch_add(1, std::memory_order_relaxed);
 #endif
