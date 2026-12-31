@@ -977,3 +977,226 @@ def test_a_normal_start_has_an_address_for_this_pc(monkeypatch):
         monkeypatch.setattr(studio.g_state, name, getattr(studio.g_state, name))   # put back afterwards
     studio.main()
     assert isinstance(studio.g_state.host_ip, str) and studio.g_state.host_ip
+
+
+def test_tlp_crc32_verification():
+    """[SPEC-STUDIO-04] verify_tlp_crc distinguishes '-', 'ok', and 'BAD'."""
+    import struct
+    import zlib
+    # @verifies [SPEC-STUDIO-04] tools/visualizer/SPECIFICATION.md
+    body = struct.pack("<BBBBIHHQ", 0x10, 0, 1, 2, 0x40001000, 14, 7, 12345).ljust(60, b"\x5A")
+    assert studio.verify_tlp_crc(body + b"\x00\x00\x00\x00") == ("-", True)
+    good_crc = struct.pack("<I", zlib.crc32(body) & 0xFFFFFFFF)
+    assert studio.verify_tlp_crc(body + good_crc) == ("ok", True)
+    bad_crc = struct.pack("<I", (zlib.crc32(body) ^ 1) & 0xFFFFFFFF)
+    assert studio.verify_tlp_crc(body + bad_crc) == ("BAD", False)
+
+
+def test_sdk_dual_import_identity_and_hooks(monkeypatch):
+    """[SPEC-STUDIO-06] Both SDK import paths share identity, and lifecycle hooks are invoked safely."""
+    # @verifies [SPEC-STUDIO-06] tools/visualizer/SPECIFICATION.md
+    import sdk.plugin as sdk_short
+    import tools.visualizer.sdk.plugin as sdk_full
+    assert sdk_short is sdk_full
+    assert sdk_short.AbstractXStudioPlugin is sdk_full.AbstractXStudioPlugin
+
+    calls = []
+
+    class HookPlugin(sdk_full.AbstractXStudioPlugin):
+        def __init__(self):
+            super().__init__("Hook Test", "1.0")
+
+        def on_init(self, context):
+            calls.append(("init", "state" in context))
+
+        def on_tlp_packet(self, tlp_header, payload_dict):
+            calls.append(("tlp", tlp_header["seq"]))
+
+        def render_ui(self, delta_time=0.0, state=None):
+            raise RuntimeError("boom")
+
+        def render_menu_items(self):
+            calls.append(("menu", True))
+
+        def on_shutdown(self):
+            calls.append(("shutdown", True))
+
+    p = HookPlugin()
+    monkeypatch.setattr(studio, "g_custom_plugins", [p])
+    monkeypatch.setattr(studio, "g_initialized_plugins", set())
+    monkeypatch.setattr(studio, "g_plugin_render_errors", {})
+    studio._init_plugins()
+    assert ("init", True) in calls
+    # Error inside render_ui is caught and does not crash Studio.
+    monkeypatch.setattr(studio.imgui, "text_colored", lambda *a, **k: None)
+    studio._render_plugin_safe(p, 0.016)
+    assert id(p) in studio.g_plugin_render_errors
+    studio._shutdown_plugins()
+    assert ("shutdown", True) in calls
+
+
+def test_sim_cli_stats_and_membrowse_fail_status():
+    """CLI stats/flow/rate() use fps_packet_rate; membrowse_ci_passed() reflects failures."""
+    st = studio.TelemetryState()
+    st.enable_sim()
+    st.packet_count = 42
+    st.fps_packet_rate = 10
+    st.execute_cli_command("stats")
+    assert any("10.0 pkts/s" in line for _, line in st.cli_history)
+
+    st.mem_targets = {"e906": {"zero_heap_compliant": False, "heap_policy": "strict"}}
+    assert st.membrowse_ci_passed() is False
+    st.mem_targets = {"e906": {"zero_heap_compliant": True, "heap_policy": "strict"}}
+    assert st.membrowse_ci_passed() is True
+
+
+def test_studio_decoupled_from_flight_plugin_bridge():
+    """Core Studio uses sdk.board_bridge directly instead of importing bridge funcs from flight_plugin."""
+    import io
+    from tools.visualizer.sdk import board_bridge as bb
+
+    src = (Path(__file__).resolve().parents[1] / "tools" / "visualizer" / "abstractx_studio.py").read_text()
+    for sym in ("start_board_bridge", "stop_board_bridge", "get_bridge_status", "send_cli"):
+        assert f"from flight_plugin import" not in src or sym not in src.split("from flight_plugin import")[1].splitlines()[0]
+        assert f"from tools.visualizer.flight_plugin import" not in src or sym not in src.split("from tools.visualizer.flight_plugin import")[1].splitlines()[0]
+
+    got = []
+    saved_proc = bb.g_bridge_proc
+    saved_handler = bb.g_cli_handler
+
+    class Proc:
+        stdout = io.StringIO("[SDK] ready\n!CLI:1:OUT:ok\n")
+        stdin = io.StringIO()
+
+        def poll(self):
+            return None
+
+    try:
+        proc = Proc()
+        bb.set_cli_handler(got.append)
+        bb._drain_bridge_output(proc)
+        assert got == ["!CLI:1:OUT:ok"]
+        assert bb.g_bridge_log[-1] == "[SDK] ready"
+        bb.g_bridge_proc = proc
+        assert bb.get_bridge_status() is True
+        assert bb.send_cli("2", "31") is True
+        assert proc.stdin.getvalue() == "CLI 2 31\n"
+        bb.g_bridge_proc = None
+        assert bb.get_bridge_status() is False
+        assert bb.send_cli("3", "32") is False
+    finally:
+        bb.g_bridge_proc = saved_proc
+        bb.g_cli_handler = saved_handler
+
+
+def test_studio_context_registration_and_source_roots(tmp_path):
+    """StudioContext preserves dict access and supports tabs, transports, and extra source roots."""
+    from tools.visualizer.sdk import StudioContext
+
+    extra_dir = tmp_path / "ext_src"
+    extra_dir.mkdir()
+    sample_cpp = extra_dir / "sensor_node.cpp"
+    sample_cpp.write_text("int main() { return 0; }\n")
+    outside_cpp = tmp_path / "secret.cpp"
+    outside_cpp.write_text("secret\n")
+
+    saved_errors = list(studio.g_state.plugin_errors)
+    connected = {"up": False}
+    try:
+        studio._reset_plugin_registrations()
+        ctx = studio._plugin_context("DemoPlugin")
+        assert isinstance(ctx, StudioContext)
+        assert isinstance(ctx, dict)
+        assert ctx["state"] is studio.g_state
+        assert ctx.get("repo_root") == studio.REPO_ROOT
+        assert ctx.board_bridge is not None
+
+        tab = ctx.register_tab("Demo Tab", lambda dt, st: None, tab_id="demo_tab")
+        assert any(t.tab_id == "demo_tab" and t.plugin_name == "DemoPlugin" for t in studio.g_plugin_tabs)
+        assert tab.label == "Demo Tab"
+
+        ctx.register_transport(
+            "demo-link",
+            connect_cb=lambda: connected.__setitem__("up", True),
+            disconnect_cb=lambda: connected.__setitem__("up", False),
+            status_cb=lambda: connected["up"],
+            label_cb=lambda: "UP" if connected["up"] else "DOWN",
+        )
+        assert any(t.name == "demo-link" for t in studio.g_plugin_transports)
+        tr = next(t for t in studio.g_plugin_transports if t.name == "demo-link")
+        tr.connect_cb()
+        assert tr.status_cb() is True and tr.label_cb() == "UP"
+
+        ctx.add_source_root(extra_dir, mode="CPP", label="ext")
+        files = studio.list_source_files("CPP")
+        assert "@ext/sensor_node.cpp" in files
+        assert studio.load_source_lines("@ext/sensor_node.cpp") == ["int main() { return 0; }"]
+        # Path traversal outside registered root must be rejected
+        assert studio.load_source_lines("@ext/../secret.cpp") == []
+    finally:
+        studio._reset_plugin_registrations()
+        studio.g_state.plugin_errors[:] = saved_errors
+
+
+def test_discover_entry_point_plugins(monkeypatch):
+    """discover_entry_point_plugins loads classes/factories and isolates broken entry points."""
+    import importlib.metadata
+    from tools.visualizer.sdk import AbstractXStudioPlugin
+
+    class ClassPlugin(AbstractXStudioPlugin):
+        def __init__(self):
+            super().__init__("ClassPlug", "1.0")
+
+        def render_ui(self, delta_time=0.0, state=None):
+            pass
+
+    class FactoryPlugin(AbstractXStudioPlugin):
+        def __init__(self):
+            super().__init__("FactoryPlug", "2.0")
+
+        def render_ui(self, delta_time=0.0, state=None):
+            pass
+
+    class FakeEP:
+        def __init__(self, name, loader):
+            self.name = name
+            self._loader = loader
+
+        def load(self):
+            return self._loader()
+
+    eps = [
+        FakeEP("cls_ep", lambda: ClassPlugin),
+        FakeEP("fac_ep", lambda: (lambda: FactoryPlugin())),
+        FakeEP("bad_ep", lambda: (_ for _ in ()).throw(RuntimeError("boom"))),
+    ]
+    saved_errors = list(studio.g_state.plugin_errors)
+    try:
+        studio.g_state.plugin_errors.clear()
+        monkeypatch.setattr(importlib.metadata, "entry_points", lambda group=None: eps if group == "abstractx.studio_plugins" else [])
+        found = studio.discover_entry_point_plugins()
+        assert [p.name for p in found] == ["ClassPlug", "FactoryPlug"]
+        assert any("bad_ep" in e for e in studio.g_state.plugin_errors)
+    finally:
+        studio.g_state.plugin_errors[:] = saved_errors
+
+
+def test_sdk_tlp_helpers():
+    """sdk.tlp exposes CRC32 verification and 64-byte Auto-DMA config builder."""
+    import struct
+    import zlib
+    from tools.visualizer.sdk import tlp as sdk_tlp
+
+    payload = bytes(range(60))
+    good = payload + struct.pack("<I", zlib.crc32(payload) & 0xFFFFFFFF)
+    bad = payload + struct.pack("<I", (zlib.crc32(payload) ^ 1) & 0xFFFFFFFF)
+    zero = payload + b"\x00\x00\x00\x00"
+    assert sdk_tlp.verify_tlp_crc(good) == ("ok", True)
+    assert sdk_tlp.verify_tlp_crc(bad) == ("BAD", False)
+    assert sdk_tlp.verify_tlp_crc(zero) == ("-", True)
+    assert sdk_tlp.verify_tlp_crc(b"\x00" * 16) == ("BAD", False)
+
+    frame = sdk_tlp.build_auto_dma_cfg_tlp(sdk_tlp.ASP_DMA_CMD_SETUP, trigger_pin=264)
+    assert len(frame) == 64
+    assert frame[0] == sdk_tlp.ASP_TLP_TYPE_DMA_CFG
+

@@ -6,8 +6,16 @@ Base class and interfaces for building Level 2 extensible domain instruments
 on top of the AbstractX Studio Dear ImGui framework.
 """
 
+import sys
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional
+
+# Ensure both import paths (`sdk.plugin` and `tools.visualizer.sdk.plugin`)
+# share the exact same module object so issubclass checks never fail.
+_mod = sys.modules.get(__name__)
+if _mod is not None:
+    sys.modules.setdefault("sdk.plugin", _mod)
+    sys.modules.setdefault("tools.visualizer.sdk.plugin", _mod)
 
 class AbstractXStudioPlugin(ABC):
     """
@@ -32,15 +40,14 @@ class AbstractXStudioPlugin(ABC):
 
     def on_tlp_packet(self, tlp_header: Dict[str, Any], payload_dict: Dict[str, Any]) -> None:
         """
-        Called by the CTF Schema Loader when a new 64-byte TLP matching
-        this domain or application arrives over UDP / shared SRAM.
+        Called when a new 64-byte TLP frame arrives over UDP / shared SRAM.
         """
         pass
 
     @abstractmethod
     def render_ui(self, delta_time: float = 0.0, state: Optional[Any] = None) -> None:
         """
-        Called per-frame (at 120 FPS) to render domain-specific ImGui / ImPlot widgets.
+        Called per-frame to render domain-specific ImGui / ImPlot widgets.
         Can receive an optional shared application state dictionary/object.
         """
         pass
@@ -48,5 +55,12 @@ class AbstractXStudioPlugin(ABC):
     def render_menu_items(self) -> None:
         """
         Optional: Called inside the main Studio menu bar to inject plugin-specific tools or actions.
+        """
+        pass
+
+    def on_shutdown(self) -> None:
+        """
+        Optional: Called once when Studio exits so plugins can close sockets,
+        stop worker threads, or terminate subprocesses cleanly.
         """
         pass

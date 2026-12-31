@@ -1,0 +1,27 @@
+[project]
+name = "abstractx"
+version = "0.1.0"
+description = "AbstractX C++20 coroutine runtime, SpecTrace verification tools, and AbstractX Studio workbench + plugin SDK"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+studio = [
+    "imgui-bundle>=1.92",
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# Downstream packages can register Studio plugins via entry points:
+# [project.entry-points."abstractx.studio_plugins"]
+# my_plugin = "my_pkg.studio_plugin:create_plugin"

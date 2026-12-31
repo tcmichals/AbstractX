@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import abstractx_studio as studio  # noqa: E402
-import flight_plugin as fp  # noqa: E402
+from sdk import board_bridge as bb  # noqa: E402
 from imgui_bundle import hello_imgui, imgui, immapp, implot  # noqa: E402
 from PIL import Image  # noqa: E402
 
@@ -58,9 +58,9 @@ def main() -> int:
     st = studio.g_state
     st.board_ip, st.udp_port = args.board_ip, args.port
     st.host_ip = args.host_ip or _host_ip(args.board_ip)
-    st.cli_sender = fp.send_cli
-    fp.g_cli_handler = st.on_cli_line
-    fp.start_board_bridge(args.board_ip, args.host_ip, args.port)
+    st.cli_sender = bb.send_cli
+    bb.set_cli_handler(st.on_cli_line)
+    bb.start_board_bridge(args.board_ip, args.host_ip, args.port)
     threading.Thread(target=studio.udp_receiver_thread, args=(args.port, False), daemon=True).start()
 
     stills = {}
@@ -137,7 +137,7 @@ def main() -> int:
         immapp.run(runner)
     finally:
         implot.destroy_context()
-        fp.stop_board_bridge()
+        bb.stop_board_bridge()
 
     for name, img in stills.items():
         img.save(out / f"studio-{name}.png", optimize=True)

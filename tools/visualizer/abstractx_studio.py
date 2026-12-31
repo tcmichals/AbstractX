@@ -37,6 +37,8 @@ import struct
 import threading
 import argparse
 import subprocess
+import traceback
+import zlib
 try:
     import numpy as np
 except ImportError:
@@ -59,9 +61,23 @@ try:
 except ImportError:
     from tools.visualizer.flight_plugin import FlightVisualizerPlugin
 try:
-    from sdk.plugin import AbstractXStudioPlugin
+    from sdk import (
+        AbstractXStudioPlugin,
+        PluginTab,
+        PluginTransport,
+        StudioContext,
+        board_bridge as _board_bridge,
+        tlp as _sdk_tlp,
+    )
 except ImportError:
-    from tools.visualizer.sdk.plugin import AbstractXStudioPlugin
+    from tools.visualizer.sdk import (
+        AbstractXStudioPlugin,
+        PluginTab,
+        PluginTransport,
+        StudioContext,
+        board_bridge as _board_bridge,
+        tlp as _sdk_tlp,
+    )
 try:
     import runtime_stats
     import event_streams
@@ -214,8 +230,13 @@ class TelemetryState:
         self.gps_lon = 0.0
         self.gps_alt_m = 0.0
         self.gps_speed_mps = 0.0
+        self.gps_heading_deg = 0.0
         self.gps_sats = 0
         self.gps_fix_type = 0
+        self.plugin_errors = []
+        self._membrowse_running = False
+        self._spectrace_running = False
+        self.connect_board_cb = None
 
         # Logging & TLP Debugger State
         self.logs = []
@@ -923,7 +944,7 @@ class TelemetryState:
         elif op == "tlp":
             self.add_cli_line("OK", "[TLP] Injected 64-byte frame Tag=0x00 Channel=3 (asp_router.sv accepted)")
         elif op in ("stats", "flow"):
-            self.add_cli_line("OUT", f"Bus Flow Stats: Packets={self.packet_count:,} Rate={self.packet_rate_smoothed:.1f} pkts/s")
+            self.add_cli_line("OUT", f"Bus Flow Stats: Packets={self.packet_count:,} Rate={self.fps_packet_rate:.1f} pkts/s")
             if self.sim_mode:
                 self.add_cli_line("OUT", "HoL Max Stall: 1.4 us | Ring Fill: 42% | Dynamic Heap: 0 B")
         elif op in ("clear", "cls"):
@@ -959,7 +980,7 @@ class TelemetryState:
                 return 1.85
             @staticmethod
             def rate():
-                return state_ref.packet_rate_smoothed
+                return state_ref.fps_packet_rate
             @staticmethod
             def heap():
                 return "0 B (Freestanding)"
@@ -991,7 +1012,9 @@ class TelemetryState:
             self.add_cli_line("ERR", f"MicroPython Exception: {type(e).__name__}: {e}")
 
 
-    def add_tlp_packet(self, raw_bytes: bytes, tlp_type: int, tag: int, channel: int, seq: int, ts_ns: int, crc_ok: bool):
+    def add_tlp_packet(self, raw_bytes: bytes, tlp_type: int, tag: int, channel: int, seq: int, ts_ns: int, crc_ok: bool, crc_status: str | None = None):
+        if crc_status is None:
+            crc_status = "ok" if crc_ok else "BAD"
         with self.lock:
             self.tlp_tag_counts[tag] = self.tlp_tag_counts.get(tag, 0) + 1
             if self.tlp_stream_paused:
@@ -1006,7 +1029,8 @@ class TelemetryState:
                 "ts_ns": ts_ns,
                 "raw": raw_bytes,
                 "hex": raw_bytes.hex(),
-                "crc_ok": crc_ok
+                "crc_ok": crc_ok,
+                "crc_status": crc_status,
             })
 
     def push_sensor_sample(self, t_sec, ax, ay, az, gx, gy, gz):
@@ -1097,6 +1121,49 @@ class TelemetryState:
         else:
             self.membrowse_status_msg = f"Memory audit: FAIL ({', '.join(failing) or 'see report'})"
             self.add_log("WARN", "Memory", f"Memory audit failed: {', '.join(failing) or 'see report'}")
+
+    def run_membrowse_analysis_async(self, script_path=None):
+        """Run memory audit off the Dear ImGui render thread."""
+        with self.lock:
+            if self._membrowse_running:
+                return
+            self._membrowse_running = True
+            self.membrowse_status_msg = "Running local memory audit..."
+
+        def _worker():
+            try:
+                self.run_membrowse_analysis(script_path=script_path)
+            finally:
+                with self.lock:
+                    self._membrowse_running = False
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def run_spectrace_dashboard_async(self):
+        """Run SpecTrace dashboard refresh off the Dear ImGui render thread."""
+        with self.lock:
+            if self._spectrace_running:
+                return
+            self._spectrace_running = True
+            self.membrowse_status_msg = "Running SpecTrace dashboard..."
+
+        def _worker():
+            try:
+                self.run_spectrace_dashboard()
+            finally:
+                with self.lock:
+                    self._spectrace_running = False
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def membrowse_ci_passed(self) -> bool:
+        """True iff memory metrics are loaded and every strict target passes zero-heap."""
+        if not self.mem_targets:
+            return False
+        for t in self.mem_targets.values():
+            if t.get("heap_policy") != "report" and not t.get("zero_heap_compliant", True):
+                return False
+        return True
 
     def run_spectrace_dashboard(self):
         """Executes track_quality_trends.py locally to refresh quality trends and running profile."""
@@ -1238,29 +1305,201 @@ def connect_board(start_bridge, board_ip, host_ip, port):
 
 
 g_custom_plugins = []
+g_initialized_plugins = set()
+g_plugin_render_errors = {}
+g_plugin_tabs: list[PluginTab] = []
+g_plugin_transports: list[PluginTransport] = []
+g_extra_source_roots: dict[str, list[tuple[str, Path]]] = {"CPP": [], "RTL": []}
 g_initial_tab = "platform"
+
+verify_tlp_crc = _sdk_tlp.verify_tlp_crc
+
+
+def _reset_plugin_registrations() -> None:
+    """Clear plugin-registered tabs, transports, and extra source roots (used by tests)."""
+    g_plugin_tabs.clear()
+    g_plugin_transports.clear()
+    g_extra_source_roots["CPP"].clear()
+    g_extra_source_roots["RTL"].clear()
+    _source_file_cache.clear()
+
+
+def _register_plugin_tab(tab: PluginTab) -> PluginTab:
+    for i, existing in enumerate(g_plugin_tabs):
+        if existing.tab_id == tab.tab_id:
+            g_plugin_tabs[i] = tab
+            return tab
+    g_plugin_tabs.append(tab)
+    return tab
+
+
+def _register_plugin_transport(transport: PluginTransport) -> PluginTransport:
+    for i, existing in enumerate(g_plugin_transports):
+        if existing.name == transport.name:
+            g_plugin_transports[i] = transport
+            return transport
+    g_plugin_transports.append(transport)
+    return transport
+
+
+def _add_plugin_source_root(root: Path, mode: str, label: str) -> Path:
+    mode = mode.upper()
+    roots = g_extra_source_roots.setdefault(mode, [])
+    entry = (label, root)
+    for i, (existing_lbl, _) in enumerate(roots):
+        if existing_lbl == label:
+            roots[i] = entry
+            _source_file_cache.clear()
+            return root
+    roots.append(entry)
+    _source_file_cache.clear()
+    return root
+
+
+def _plugin_context(plugin_name: str = "") -> StudioContext:
+    initial = {
+        "state": g_state,
+        "board_ip": g_state.board_ip,
+        "host_ip": g_state.host_ip,
+        "udp_port": g_state.udp_port,
+        "sim_mode": g_state.sim_mode,
+        "elf_path": g_state.elf_path,
+        "repo_root": REPO_ROOT,
+        "add_log": g_state.add_log,
+        "board_bridge": _board_bridge,
+    }
+    return StudioContext(
+        initial,
+        on_register_tab=lambda tab: _register_plugin_tab(
+            PluginTab(tab.tab_id, tab.label, tab.render_fn, tab.plugin_name or plugin_name)
+        ),
+        on_register_transport=lambda tr: _register_plugin_transport(
+            PluginTransport(
+                tr.name, tr.connect_cb, tr.disconnect_cb, tr.status_cb, tr.label_cb,
+                tr.plugin_name or plugin_name,
+            )
+        ),
+        on_add_source_root=_add_plugin_source_root,
+        board_bridge=_board_bridge,
+    )
+
+
+def _init_plugins():
+    for plugin in g_custom_plugins:
+        pid = id(plugin)
+        if pid in g_initialized_plugins:
+            continue
+        g_initialized_plugins.add(pid)
+        try:
+            plugin.on_init(_plugin_context(plugin.name))
+        except Exception as e:
+            tb = traceback.format_exc()
+            g_state.add_log("ERROR", "PLUGIN", f"{plugin.name}.on_init failed: {e}")
+            g_plugin_render_errors[pid] = f"on_init error: {e}"
+            print(f"[Studio] Plugin '{plugin.name}' on_init failed:\n{tb}", file=sys.stderr)
+
+
+def _shutdown_plugins():
+    for plugin in list(g_custom_plugins):
+        pid = id(plugin)
+        if pid not in g_initialized_plugins:
+            continue
+        try:
+            plugin.on_shutdown()
+        except Exception as e:
+            g_state.add_log("ERROR", "PLUGIN", f"{plugin.name}.on_shutdown failed: {e}")
+        g_initialized_plugins.discard(pid)
+
+
+def _render_plugin_safe(plugin, delta_time: float):
+    pid = id(plugin)
+    try:
+        plugin.render_ui(delta_time, g_state)
+    except Exception as e:
+        if pid not in g_plugin_render_errors:
+            g_plugin_render_errors[pid] = f"{type(e).__name__}: {e}"
+            g_state.add_log("ERROR", "PLUGIN", f"{plugin.name}.render_ui failed: {e}")
+            print(traceback.format_exc(), file=sys.stderr)
+        imgui.text_colored(imgui.ImVec4(1.0, 0.3, 0.3, 1.0), f"Plugin error ({plugin.name}): {type(e).__name__}: {e}")
+
 
 def load_external_plugin(plugin_path: str):
     p = Path(plugin_path).resolve()
     if not p.exists():
-        print(f"Warning: External plugin path '{plugin_path}' does not exist.")
+        msg = f"External plugin path '{plugin_path}' does not exist."
+        print(f"Warning: {msg}")
+        g_state.plugin_errors.append(msg)
         return None
     try:
         import importlib.util
-        spec = importlib.util.spec_from_file_location(p.stem, str(p))
+        plugin_dir = str(p.parent)
+        if plugin_dir not in sys.path:
+            sys.path.insert(0, plugin_dir)
+        mod_name = f"abstractx_studio_plugin_{abs(hash(str(p)))}"
+        spec = importlib.util.spec_from_file_location(mod_name, str(p))
         if spec and spec.loader:
             mod = importlib.util.module_from_spec(spec)
-            sys.modules[p.stem] = mod
+            sys.modules[mod_name] = mod
             spec.loader.exec_module(mod)
+            if hasattr(mod, "create_plugin") and callable(mod.create_plugin):
+                inst = mod.create_plugin()
+                print(f"[Studio] Loaded dynamic domain plugin: {inst.name} v{inst.version} from {p}")
+                return inst
+            if hasattr(mod, "PLUGIN_CLASS") and isinstance(mod.PLUGIN_CLASS, type):
+                inst = mod.PLUGIN_CLASS()
+                print(f"[Studio] Loaded dynamic domain plugin: {inst.name} v{inst.version} from {p}")
+                return inst
             for attr in dir(mod):
                 obj = getattr(mod, attr)
                 if isinstance(obj, type) and issubclass(obj, AbstractXStudioPlugin) and obj is not AbstractXStudioPlugin:
                     inst = obj()
                     print(f"[Studio] Loaded dynamic domain plugin: {inst.name} v{inst.version} from {p}")
                     return inst
+        msg = f"No AbstractXStudioPlugin subclass found in '{plugin_path}'."
+        print(f"Warning: {msg}")
+        g_state.plugin_errors.append(msg)
+        g_state.add_log("ERROR", "PLUGIN", msg)
     except Exception as e:
-        print(f"Error loading external plugin from '{plugin_path}': {e}")
+        msg = f"Error loading external plugin from '{plugin_path}': {e}"
+        print(msg)
+        print(traceback.format_exc(), file=sys.stderr)
+        g_state.plugin_errors.append(msg)
+        g_state.add_log("ERROR", "PLUGIN", msg)
     return None
+
+
+def discover_entry_point_plugins(group: str = "abstractx.studio_plugins") -> list[AbstractXStudioPlugin]:
+    """Discover and instantiate Studio plugins registered via importlib.metadata entry points."""
+    from importlib.metadata import entry_points
+
+    discovered: list[AbstractXStudioPlugin] = []
+    try:
+        eps = entry_points(group=group)
+    except Exception as e:
+        msg = f"Error querying plugin entry points '{group}': {e}"
+        g_state.plugin_errors.append(msg)
+        g_state.add_log("ERROR", "PLUGIN", msg)
+        return discovered
+
+    for ep in eps:
+        try:
+            obj = ep.load()
+            if isinstance(obj, AbstractXStudioPlugin):
+                inst = obj
+            elif isinstance(obj, type) and issubclass(obj, AbstractXStudioPlugin) and obj is not AbstractXStudioPlugin:
+                inst = obj()
+            elif callable(obj):
+                inst = obj()
+            else:
+                raise TypeError(f"Unsupported entry point object type: {type(obj).__name__}")
+            discovered.append(inst)
+            print(f"[Studio] Discovered entry-point plugin: {inst.name} v{inst.version} ({ep.name})")
+        except Exception as e:
+            msg = f"Error loading entry-point plugin '{getattr(ep, 'name', ep)}': {e}"
+            print(msg, file=sys.stderr)
+            g_state.plugin_errors.append(msg)
+            g_state.add_log("ERROR", "PLUGIN", msg)
+    return discovered
 
 def udp_receiver_thread(port: int, sim_mode: bool):
     """
@@ -1410,8 +1649,21 @@ def udp_receiver_thread(port: int, sim_mode: bool):
                         # One byte order: every TLP is little-endian ([SPEC-TLP-01], 2026-11-05). The
                         # big-endian branch for the removed FPGA IMU auto-DMA core is gone ([SPEC-TLP-07]).
                         le_type, le_flags, le_tag, le_ch, le_addr, le_len, le_seq, le_ts = struct.unpack("<BBBBIHHQ", frame[:20])
+                        crc_status, crc_ok = verify_tlp_crc(frame)
 
-                        g_state.add_tlp_packet(frame, le_type, le_tag, le_ch, le_seq, le_ts, True)
+                        g_state.add_tlp_packet(frame, le_type, le_tag, le_ch, le_seq, le_ts, crc_ok, crc_status)
+                        if g_custom_plugins:
+                            tlp_hdr = {
+                                "type": le_type, "flags": le_flags, "tag": le_tag,
+                                "channel": le_ch, "addr": le_addr, "length_dw": le_len,
+                                "seq": le_seq, "ts_ns": le_ts, "crc_status": crc_status, "crc_ok": crc_ok,
+                            }
+                            tlp_payload = {"raw": frame, "payload": frame[20:60]}
+                            for plugin in list(g_custom_plugins):
+                                try:
+                                    plugin.on_tlp_packet(tlp_hdr, tlp_payload)
+                                except Exception as e:
+                                    g_state.add_log("ERROR", "PLUGIN", f"{plugin.name}.on_tlp_packet failed: {e}")
 
                         # Software C++20 SITL / live hardware telemetry
                         if le_type == 0x10 and (le_tag == 4 or le_tag == 5):
@@ -1438,6 +1690,7 @@ def udp_receiver_thread(port: int, sim_mode: bool):
                                     g_state.gps_lon = lon_i * 1e-7
                                     g_state.gps_alt_m = alt_i * 0.001
                                     g_state.gps_speed_mps = spd_i * 0.001
+                                    g_state.gps_heading_deg = (head_i * 1e-5) % 360.0
                                     g_state.gps_sats = sats_b
                                     g_state.gps_fix_type = fix_b
                                     g_state._gps_count += 1
@@ -1543,6 +1796,7 @@ def udp_receiver_thread(port: int, sim_mode: bool):
                                     g_state.gps_lon = lon / 1e7
                                     g_state.gps_alt_m = alt * 0.001
                                     g_state.gps_speed_mps = spd * 0.001
+                                    g_state.gps_heading_deg = (head * 1e-5) % 360.0
                                     g_state.gps_sats = sats
                                     g_state.gps_fix_type = fix
                                     g_state._gps_count += 1
@@ -1871,10 +2125,9 @@ def _render_connection_bar(prefix: str = "core"):
     Renders unified hardware connection and live UDP streaming toolbar.
     Provides clear status, IP/Port inputs, Connect, Disconnect, and Reconnect controls.
     """
-    try:
-        from flight_plugin import get_bridge_status, start_board_bridge, stop_board_bridge
-    except ImportError:
-        from tools.visualizer.flight_plugin import get_bridge_status, start_board_bridge, stop_board_bridge
+    get_bridge_status = _board_bridge.get_bridge_status
+    start_board_bridge = _board_bridge.start_board_bridge
+    stop_board_bridge = _board_bridge.stop_board_bridge
 
     is_bridge_running = get_bridge_status()
     is_live = g_state.connected and g_state.fps_packet_rate > 0
@@ -1939,6 +2192,22 @@ def _render_connection_bar(prefix: str = "core"):
 
     imgui.same_line(0, 14)
     imgui.text_colored(imgui.ImVec4(0.7, 0.8, 0.9, 1.0), f"| Packets: {g_state.packet_count:,} ({g_state.fps_packet_rate} pkts/s)")
+    for tr in g_plugin_transports:
+        imgui.same_line(0, 12)
+        try:
+            active = bool(tr.status_cb())
+            lbl = tr.label_cb() if tr.label_cb else ("●" if active else "○")
+            col = imgui.ImVec4(0.1, 0.95, 0.3, 1.0) if active else imgui.ImVec4(0.7, 0.75, 0.8, 1.0)
+            imgui.text_colored(col, f"{tr.name}: {lbl}")
+            imgui.same_line(0, 4)
+            if not active:
+                if imgui.small_button(f"Connect##tr_{prefix}_{tr.name}"):
+                    tr.connect_cb()
+            else:
+                if imgui.small_button(f"Disconnect##tr_{prefix}_{tr.name}"):
+                    tr.disconnect_cb()
+        except Exception as e:
+            imgui.text_colored(imgui.ImVec4(1.0, 0.35, 0.35, 1.0), f"{tr.name}: err ({type(e).__name__})")
     imgui.end_group()
 
 def _render_status_bar():
@@ -1953,12 +2222,24 @@ def _render_status_bar():
     label, known = g_state.target_label()
     imgui.text_colored(imgui.ImVec4(0.3, 0.85, 1.0, 1.0) if known else imgui.ImVec4(0.95, 0.6, 0.2, 1.0), f"| {label}")
     imgui.same_line()
-    membrowse_lbl = "MemBrowse CI: 0 B Heap (Pass)" if g_state.mem_targets else "MemBrowse CI: no metrics"
+    if not g_state.mem_targets:
+        membrowse_lbl = "MemBrowse CI: no metrics"
+        mb_col = None
+    elif g_state.membrowse_ci_passed():
+        membrowse_lbl = "MemBrowse CI: 0 B Heap (Pass)"
+        mb_col = imgui.ImVec4(0.2, 0.9, 0.4, 1.0)
+    else:
+        membrowse_lbl = "MemBrowse CI: Heap Violation (FAIL)"
+        mb_col = imgui.ImVec4(1.0, 0.3, 0.3, 1.0)
+    if mb_col is not None:
+        imgui.push_style_color(imgui.Col_.text, mb_col)
     if imgui.small_button(membrowse_lbl):
         g_state.requested_studio_tab = "memory"
         w_core = _runner_window("core")
         if w_core is not None:
             w_core.is_visible = True
+    if mb_col is not None:
+        imgui.pop_style_color()
 
     # Dynamic Window Layout Preset Chips
     imgui.same_line(0, 20)
@@ -2666,10 +2947,10 @@ def _render_level1_memory():
     # CI Action & Status Bar
     imgui.begin_group()
     if imgui.button("▶ Run Local Memory Audit"):
-        g_state.run_membrowse_analysis()
+        g_state.run_membrowse_analysis_async()
     imgui.same_line()
     if imgui.button("📊 Run SpecTrace Dashboard"):
-        g_state.run_spectrace_dashboard()
+        g_state.run_spectrace_dashboard_async()
     imgui.same_line()
     if imgui.button("🔄 Reload CI Metrics"):
         g_state.load_membrowse_metrics()
@@ -3536,6 +3817,18 @@ def _render_core_studio_window():
                         g_state.canvas_windows[key] = True
                     globals()[fn]()
                 imgui.end_tab_item()
+        for tab in g_plugin_tabs:
+            flag = imgui.TabItemFlags_.set_selected if requested == tab.tab_id else 0
+            if imgui.begin_tab_item(tab.label, None, flag)[0]:
+                try:
+                    tab.render_fn(imgui.get_io().delta_time, g_state)
+                except Exception as e:
+                    err_key = f"tab:{tab.tab_id}"
+                    if err_key not in g_plugin_render_errors:
+                        g_plugin_render_errors[err_key] = f"{type(e).__name__}: {e}"
+                        g_state.add_log("ERROR", "PLUGIN", f"Tab '{tab.label}' failed: {e}")
+                    imgui.text_colored(imgui.ImVec4(1.0, 0.3, 0.3, 1.0), f"Tab error ({tab.label}): {type(e).__name__}: {e}")
+                imgui.end_tab_item()
         imgui.end_tab_bar()
 
     if tool_available("sim_or_fpga"):
@@ -3628,10 +3921,13 @@ def _render_tlp_debugger_window():
         imgui.next_column()
         imgui.text(f"{pkt['ts_ns'] & 0xFFFFFFFF}")
         imgui.next_column()
-        if pkt["crc_ok"]:
-            imgui.text_colored(imgui.ImVec4(0.2, 1.0, 0.4, 1.0), "CRC OK")
+        crc_status = pkt.get("crc_status", "ok" if pkt["crc_ok"] else "BAD")
+        if crc_status == "ok":
+            imgui.text_colored(imgui.ImVec4(0.2, 1.0, 0.4, 1.0), "ok")
+        elif crc_status == "-":
+            imgui.text_colored(imgui.ImVec4(0.65, 0.65, 0.65, 1.0), "-")
         else:
-            imgui.text_colored(imgui.ImVec4(1.0, 0.2, 0.2, 1.0), "CRC ERR")
+            imgui.text_colored(imgui.ImVec4(1.0, 0.2, 0.2, 1.0), "BAD")
         imgui.next_column()
 
     imgui.columns(1)
@@ -3678,8 +3974,12 @@ def _render_event_log_window():
     """
     g_state.update_rates()
     imgui.begin_group()
-    # Row 1: Level chips and action buttons
-    levels = ["ALL", "INFO", "TLP", "CORO", "ISR", "WARN"]
+    # Row 1: Dynamic level chips ([SPEC-STUDIO-05]) and action buttons
+    base_levels = ["ALL", "INFO", "TLP", "CORO", "ISR", "WARN"]
+    with g_state.lock:
+        logs = list(g_state.logs)
+    seen_levels = {entry["level"] for entry in logs}
+    levels = base_levels + sorted(seen_levels - set(base_levels))
     for lvl in levels:
         is_active = (lvl == g_state.log_filter_level)
         if is_active:
@@ -3696,6 +3996,20 @@ def _render_event_log_window():
     if imgui.button("Clear Log##btn"):
         with g_state.lock:
             g_state.logs.clear()
+        logs = []
+    imgui.same_line(0, 8)
+    flt_lvl = g_state.log_filter_level
+    flt_txt = g_state.log_search_text.lower()
+    filtered_logs = [
+        entry for entry in logs
+        if (flt_lvl == "ALL" or entry["level"] == flt_lvl)
+        and (not flt_txt or flt_txt in entry["message"].lower() or flt_txt in entry["source"].lower())
+    ]
+    if imgui.button("Copy Filtered##btn"):
+        clip = "\n".join(
+            f"[{e['time']}] [{e['level']}] [{e['source']}]: {e['message']}" for e in filtered_logs
+        )
+        imgui.set_clipboard_text(clip)
 
     # Row 2: Search filter input
     imgui.text("Search Filter:")
@@ -3707,10 +4021,6 @@ def _render_event_log_window():
 
     # Log Entries Scroll Region
     imgui.begin_child("LogScrollChild", imgui.ImVec2(-1, -1), True)
-    with g_state.lock:
-        logs = list(g_state.logs)
-    flt_lvl = g_state.log_filter_level
-    flt_txt = g_state.log_search_text.lower()
 
     col_map = {
         "INFO": imgui.ImVec4(0.3, 0.8, 1.0, 1.0),
@@ -3718,14 +4028,11 @@ def _render_event_log_window():
         "CORO": imgui.ImVec4(0.2, 1.0, 0.4, 1.0),
         "ISR": imgui.ImVec4(1.0, 0.6, 0.2, 1.0),
         "WARN": imgui.ImVec4(1.0, 0.3, 0.3, 1.0),
+        "ERROR": imgui.ImVec4(1.0, 0.2, 0.2, 1.0),
         "MEM": imgui.ImVec4(0.4, 1.0, 0.8, 1.0)
     }
 
-    for entry in logs:
-        if flt_lvl != "ALL" and entry["level"] != flt_lvl:
-            continue
-        if flt_txt and flt_txt not in entry["message"].lower() and flt_txt not in entry["source"].lower():
-            continue
+    for entry in filtered_logs:
 
         c = col_map.get(entry["level"], imgui.ImVec4(0.9, 0.9, 0.9, 1.0))
         imgui.text_colored(imgui.ImVec4(0.5, 0.5, 0.5, 1.0), f"[{entry['time']}]")
@@ -3750,19 +4057,45 @@ _source_text_cache = {}
 def list_source_files(mode: str = "CPP", root: Path = REPO_ROOT) -> list:
     """Repository files the source browser offers ([SPEC-STUDIO-11]), relative to `root`."""
     # @impl [SPEC-STUDIO-11] tools/visualizer/SPECIFICATION.md
-    key = (mode, str(root))
+    extras = tuple((lbl, str(p)) for lbl, p in g_extra_source_roots.get(mode, ()))
+    key = (mode, str(root), extras)
     if key not in _source_file_cache:
         found = []
         for top in SOURCE_ROOTS.get(mode, ()):
             for dirpath, dirnames, filenames in os.walk(root / top):
                 dirnames[:] = sorted(d for d in dirnames if not d.startswith((".", "build")) and d != "third_party")
                 found += [str(Path(dirpath, f).relative_to(root)) for f in filenames if f.endswith(SOURCE_EXTS[mode])]
+        for lbl, extra_root in g_extra_source_roots.get(mode, ()):
+            extra_path = Path(extra_root)
+            if not extra_path.exists():
+                continue
+            for dirpath, dirnames, filenames in os.walk(extra_path):
+                dirnames[:] = sorted(d for d in dirnames if not d.startswith((".", "build")) and d != "third_party")
+                found += [f"@{lbl}/{Path(dirpath, f).relative_to(extra_path)}" for f in filenames if f.endswith(SOURCE_EXTS[mode])]
         _source_file_cache[key] = sorted(found)
     return _source_file_cache[key]
 
 
 def load_source_lines(rel_path: str, root: Path = REPO_ROOT) -> list:
-    path = root / rel_path
+    if rel_path.startswith("@"):
+        lbl, _, sub = rel_path[1:].partition("/")
+        base = None
+        for roots in g_extra_source_roots.values():
+            for name, p in roots:
+                if name == lbl:
+                    base = p.resolve()
+                    break
+            if base is not None:
+                break
+        if base is None or not sub:
+            return []
+        path = (base / sub).resolve()
+        try:
+            path.relative_to(base)
+        except ValueError:
+            return []
+    else:
+        path = root / rel_path
     try:
         mtime = path.stat().st_mtime
     except OSError:
@@ -4036,7 +4369,7 @@ def render_gui():
             opened, _ = imgui.begin_tab_item(f"{plugin.name}", None, 0)
             if opened:
                 _render_window_sizing_bar(plugin.name, f"plugin_{plugin.name.lower()}", 1320.0, 860.0)
-                plugin.render_ui(0.016, g_state)
+                _render_plugin_safe(plugin, 0.016)
                 imgui.end_tab_item()
 
         opened, _ = imgui.begin_tab_item("User Domain Instruments (gps_imu_app)", None, flags_flight)
@@ -4073,6 +4406,10 @@ def main():
                         help="Firmware ELF for the live profiler's source lines (default: the e906_repl_app build)")
     parser.add_argument("--auto-connect", action="store_true", default=False,
                         help="Auto-start live telemetry bridge to physical board on launch")
+    parser.add_argument("--no-builtin-flight", action="store_true", default=False,
+                        help="Do not mount the built-in Flight/Compass User Domain Instruments panel")
+    parser.add_argument("--discover-plugins", action="store_true", default=False,
+                        help="Discover Studio plugins via importlib.metadata entry points (group: abstractx.studio_plugins)")
     args = parser.parse_args()
 
     # Load external dynamic domain plugins
@@ -4081,6 +4418,8 @@ def main():
             inst = load_external_plugin(p_path)
             if inst:
                 g_custom_plugins.append(inst)
+    if args.discover_plugins:
+        g_custom_plugins.extend(discover_entry_point_plugins())
 
     g_initial_tab = args.tab
     if args.sim:
@@ -4091,16 +4430,15 @@ def main():
     g_state.udp_port = args.port
 
     import atexit
-    try:
-        import flight_plugin as fp
-    except ImportError:
-        import tools.visualizer.flight_plugin as fp
-    start_board_bridge, stop_board_bridge = fp.start_board_bridge, fp.stop_board_bridge
-    # CLI runs on the board through the sensor bridge ([SPEC-STUDIO-13])
-    g_state.cli_sender = fp.send_cli
-    fp.g_cli_handler = g_state.on_cli_line
+    start_board_bridge = _board_bridge.start_board_bridge
+    stop_board_bridge = _board_bridge.stop_board_bridge
+    # CLI runs on the board through the shared SDK sensor bridge ([SPEC-STUDIO-13])
+    g_state.cli_sender = _board_bridge.send_cli
+    g_state.connect_board_cb = lambda b_ip, h_ip, port: connect_board(start_board_bridge, b_ip, h_ip, port)
+    _board_bridge.set_cli_handler(g_state.on_cli_line)
 
     atexit.register(stop_board_bridge)
+    atexit.register(_shutdown_plugins)
 
     if not args.sim and args.auto_connect:
         connect_board(start_board_bridge, args.board_ip, args.host_ip, args.port)
@@ -4111,12 +4449,19 @@ def main():
     recv_thread.start()
 
     # Configure HelloImGui Multi-Window Docking Workbench
-    runner_params = create_docking_runner_params(enable_viewports=args.viewports)
+    runner_params = create_docking_runner_params(
+        enable_viewports=args.viewports,
+        include_builtin_flight=not args.no_builtin_flight,
+    )
     implot.create_context()
-    immapp.run(runner_params)
-    implot.destroy_context()
+    _init_plugins()
+    try:
+        immapp.run(runner_params)
+    finally:
+        _shutdown_plugins()
+        implot.destroy_context()
 
-def create_docking_runner_params(enable_viewports: bool = True) -> hello_imgui.RunnerParams:
+def create_docking_runner_params(enable_viewports: bool = True, include_builtin_flight: bool = True) -> hello_imgui.RunnerParams:
     """
     # @impl [SPEC-STUDIO-01] tools/visualizer/abstractx_studio.py
     Creates and configures HelloImGui dynamic docking layout for AbstractX Studio.
@@ -4172,7 +4517,7 @@ def create_docking_runner_params(enable_viewports: bool = True) -> hello_imgui.R
         win = hello_imgui.DockableWindow()
         win.label = plugin.name
         win.dock_space_name = "MainDockSpace"
-        win.gui_function = lambda p=plugin: p.render_ui(imgui.get_io().delta_time, g_state)
+        win.gui_function = lambda p=plugin: _render_plugin_safe(p, imgui.get_io().delta_time)
         win.focus_window_at_next_frame = True
         win_plugins.append(win)
 
@@ -4206,7 +4551,8 @@ def create_docking_runner_params(enable_viewports: bool = True) -> hello_imgui.R
     split_bottom_log.ratio = 0.50
 
     runner_params.docking_params.docking_splits = [split_left, split_bottom, split_bottom_log]
-    runner_params.docking_params.dockable_windows = [win_core, win_user, win_tlp, win_log, *win_plugins]
+    dock_wins = [win_core, win_user, win_tlp, win_log, *win_plugins] if include_builtin_flight else [win_core, win_tlp, win_log, *win_plugins]
+    runner_params.docking_params.dockable_windows = dock_wins
     runner_params.docking_params.layout_condition = hello_imgui.DockingLayoutCondition.application_start
     runner_params.callbacks.show_menus = _render_studio_menus
     runner_params.callbacks.show_status = _render_status_bar
@@ -4227,10 +4573,9 @@ def _render_studio_menus():
     # @impl [SPEC-STUDIO-07] tools/visualizer/abstractx_studio.py
     Renders top menu bar items for hardware connection, profile configuration, and schema management.
     """
-    try:
-        from flight_plugin import get_bridge_status, start_board_bridge, stop_board_bridge
-    except ImportError:
-        from tools.visualizer.flight_plugin import get_bridge_status, start_board_bridge, stop_board_bridge
+    get_bridge_status = _board_bridge.get_bridge_status
+    start_board_bridge = _board_bridge.start_board_bridge
+    stop_board_bridge = _board_bridge.stop_board_bridge
 
     is_bridge = get_bridge_status()
     is_live = g_state.connected and g_state.fps_packet_rate > 0
@@ -4275,6 +4620,21 @@ def _render_studio_menus():
         imgui.separator()
         if imgui.menu_item("🔍 Auto-Detect Target Silicon & FPGA", "", False)[0]:
             g_state.auto_detect_target(g_state.board_ip)
+        if g_plugin_transports:
+            imgui.separator()
+            imgui.text_colored(imgui.ImVec4(0.6, 0.7, 0.8, 1.0), "Plugin Transports:")
+            for tr in g_plugin_transports:
+                try:
+                    active = bool(tr.status_cb())
+                    lbl = tr.label_cb() if tr.label_cb else ("Connected" if active else "Disconnected")
+                    action = "Disconnect" if active else "Connect"
+                    if imgui.menu_item(f"{action} {tr.name} ({lbl})##menu_tr_{tr.name}", "", False)[0]:
+                        if active:
+                            tr.disconnect_cb()
+                        else:
+                            tr.connect_cb()
+                except Exception as e:
+                    imgui.menu_item(f"{tr.name}: error ({type(e).__name__})", "", False, False)
         imgui.end_menu()
 
     # ── 3. Target Hardware & Profile Submenu ──
@@ -4282,25 +4642,21 @@ def _render_studio_menus():
         imgui.text_colored(imgui.ImVec4(0.95, 0.8, 0.3, 1.0), f"Current: {g_state.platform_name}")
         imgui.separator()
 
-        # Selection: Cubie A5E Pure Silicon
-        is_a5e_pure = (g_state.profile_id == "cubie_a5e_pure")
-        if imgui.menu_item("● Cubie A5E Pure Silicon (No FPGA)" if is_a5e_pure else "○ Cubie A5E Pure Silicon (No FPGA)", "", False)[0]:
-            g_state.load_profile_from_json("tools/visualizer/profiles/cubie_a5e_pure.json")
-
-        # Selection: Cubie A5E + Tang 20K FPGA
-        is_a5e_fpga = (g_state.profile_id == "cubie_a5e_fpga")
-        if imgui.menu_item("● Cubie A5E + FPGA X-Fabric (Tang 20K)" if is_a5e_fpga else "○ Cubie A5E + FPGA X-Fabric (Tang 20K)", "", False)[0]:
-            g_state.load_profile_from_json("tools/visualizer/profiles/cubie_a5e_fpga.json")
-
-        # Selection: Pico 2 W
-        is_pico = (g_state.profile_id == "pico2w_rp2350")
-        if imgui.menu_item("● Raspberry Pi Pico 2 W (No FPGA)" if is_pico else "○ Raspberry Pi Pico 2 W (No FPGA)", "", False)[0]:
-            g_state.load_profile_from_json("tools/visualizer/profiles/pico2w_rp2350.json")
-
-        # Selection: Desktop SITL
-        is_sitl = (g_state.profile_id == "desktop_sitl")
-        if imgui.menu_item("● Desktop SITL Simulation (No FPGA)" if is_sitl else "○ Desktop SITL Simulation (No FPGA)", "", False)[0]:
-            g_state.load_profile_from_json("tools/visualizer/profiles/desktop_sitl.json")
+        # Dynamically list all hardware profiles under tools/visualizer/profiles/*.json
+        import json as _json
+        profile_dir = REPO_ROOT / "tools" / "visualizer" / "profiles"
+        for pf in sorted(profile_dir.glob("*.json")):
+            pid_name = pf.stem
+            display_name = pid_name
+            try:
+                pdata = _json.loads(pf.read_text(encoding="utf-8"))
+                display_name = pdata.get("platform_name", pid_name)
+                pid_name = pdata.get("profile_id", pid_name)
+            except Exception:
+                pass
+            is_active = (g_state.profile_id == pid_name)
+            if imgui.menu_item(("● " if is_active else "○ ") + display_name, "", False)[0]:
+                g_state.load_profile_from_json(str(pf))
 
         imgui.separator()
         # Direct FPGA Switch Fabric Toggle Checkbox
@@ -4318,6 +4674,13 @@ def _render_studio_menus():
         if imgui.menu_item("🔄 Reload Default Schema (trace_schema.json)", "", False)[0]:
             g_state.load_barectf_schema("apps/gps_imu_app/trace_schema.json")
         imgui.end_menu()
+
+    # ── 4. External Plugin Menu Items ([SPEC-STUDIO-06]) ──
+    for plugin in g_custom_plugins:
+        try:
+            plugin.render_menu_items()
+        except Exception as e:
+            g_state.add_log("ERROR", "PLUGIN", f"{plugin.name}.render_menu_items failed: {e}")
 
 if __name__ == "__main__":
     main()

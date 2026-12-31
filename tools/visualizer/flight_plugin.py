@@ -3,8 +3,13 @@
 Copyright (C) 2026 Tim Michals
 SPDX-License-Identifier: GPL-3.0-or-later
 
-AbstractX Level 2 Domain Plugin: Pure Compass & GPS Navigation Dashboard
--------------------------------------------------------------------------
+AbstractX Reference Example Studio Plugin (Level 2): Compass, GPS & IMU Dashboard
+----------------------------------------------------------------------------------
+This built-in plugin is a **reference example** targeting an A5E/A7Z board with
+compass, GPS, and IMU sensors. It serves as a template for external plugin authors.
+Downstream domain repos (such as `inav-real` and `abstractx-fpga`) ship their own
+Studio plugins and launch Studio with `--no-builtin-flight --plugin <path>`.
+
 Implemented in Python using Dear ImGui Bundle (imgui-bundle):
 1. Horizontal Situation Indicator (HSI) & Vector Compass Rose:
    - 360° rotating heading card with 5°/10° ticks and cardinal markers
@@ -34,14 +39,8 @@ Implemented in Python using Dear ImGui Bundle (imgui-bundle):
 # @impl [SPEC-USER-PLUGIN-06] tools/visualizer/flight_plugin.py
 # @impl [SPEC-USER-PLUGIN-07] tools/visualizer/flight_plugin.py
 
-import collections
-import threading
 import math
-import socket
-import struct
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 # The e906_repl_app's sensor format (the app owns it, not AbstractX or Studio)
@@ -50,257 +49,71 @@ try:
     import sensor_contract
 except ImportError:  # Studio still runs without the app checked out
     sensor_contract = None
-from pathlib import Path
 import numpy as np
 from imgui_bundle import imgui, implot
 
+try:
+    from .sdk import AbstractXStudioPlugin, board_bridge as _bb, tlp as _tlp
+except (ImportError, ValueError):
+    try:
+        from sdk import AbstractXStudioPlugin, board_bridge as _bb, tlp as _tlp
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).parent))
+        from sdk import AbstractXStudioPlugin, board_bridge as _bb, tlp as _tlp
+
 # ==============================================================================
-# Live Hardware Board Bridge Control
+# Live Hardware Board Bridge Control (delegated to sdk.board_bridge / sdk.tlp)
 # ==============================================================================
 
+_board_ip = _bb._board_ip
+_host_ip = _bb._host_ip
+
+# Backwards-compatible module attributes for legacy callers and unit tests.
 g_bridge_proc = None
-# Last bridge output lines. The pipe must be read: once its 64 KB fill, the bridge blocks
-# on print() and the live stream stops (looked like a disconnect after a few minutes).
-g_bridge_log = collections.deque(maxlen=200)
-
-
-# Studio's handler for '!CLI:...' lines from the sensor bridge ([SPEC-STUDIO-13]).
+g_trace_bridge_proc = None
+g_bridge_log = _bb.g_bridge_log
 g_cli_handler = None
+g_bridge_runtime_mode = _bb.g_bridge_runtime_mode
 
+ASP_TLP_TYPE_DMA_CFG = _tlp.ASP_TLP_TYPE_DMA_CFG
+ASP_DMA_CMD_SETUP = _tlp.ASP_DMA_CMD_SETUP
+ASP_DMA_CMD_ENABLE = _tlp.ASP_DMA_CMD_ENABLE
+ASP_DMA_CMD_DISABLE = _tlp.ASP_DMA_CMD_DISABLE
+build_auto_dma_cfg_tlp = _tlp.build_auto_dma_cfg_tlp
+send_auto_dma_control = _bb.send_auto_dma_control
+get_bridge_status = _bb.get_bridge_status
+start_board_bridge = _bb.start_board_bridge
+stop_board_bridge = _bb.stop_board_bridge
 
-import sys as _sys, pathlib as _pl  # noqa: E401
-_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[2] / "tools"))
-from board_target import board_ip as _board_ip, host_ip as _host_ip  # noqa: E402  # @impl [SPEC-AUDIT-13] docs/SPECTRACE.md
 
 def _drain_bridge_output(proc) -> None:
-    for line in proc.stdout:
-        line = line.rstrip()
-        if line.startswith("!CLI:") and g_cli_handler is not None:
-            g_cli_handler(line)
-        else:
-            g_bridge_log.append(line)
+    prev = _bb.g_cli_handler
+    if g_cli_handler is not None:
+        _bb.g_cli_handler = g_cli_handler
+    try:
+        _bb._drain_bridge_output(proc)
+    finally:
+        _bb.g_cli_handler = prev
 
 
 def send_cli(cid: str, code_hex: str) -> bool:
     """Send one CLI command to the board's MicroPython through the sensor bridge's stdin."""
     # @impl [SPEC-STUDIO-13] tools/visualizer/SPECIFICATION.md
-    proc = g_bridge_proc
-    if proc is None or proc.poll() is not None or proc.stdin is None:
-        return False
-    try:
-        proc.stdin.write(f"CLI {cid} {code_hex}\n")
-        proc.stdin.flush()
-        return True
-    except (BrokenPipeError, OSError, ValueError):
-        return False
-
-g_trace_bridge_proc = None
-g_bridge_runtime_mode = "python"  # "python" (MicroPython raw_sensor_streamer) or "cpp" (C++20 e906_coprocessor + RPMsg)
+    if g_bridge_proc is not None:
+        prev = _bb.g_bridge_proc
+        _bb.g_bridge_proc = g_bridge_proc
+        try:
+            return _bb.send_cli(cid, code_hex)
+        finally:
+            _bb.g_bridge_proc = prev
+    return _bb.send_cli(cid, code_hex)
 
 
 def set_bridge_runtime_mode(mode: str) -> None:
     global g_bridge_runtime_mode
     g_bridge_runtime_mode = mode
+    _bb.set_bridge_runtime_mode(mode)
 
-# ASP_TLP_TYPE_DMA_CFG (0x11) constants matching include/asp_tlp64.h
-ASP_TLP_TYPE_DMA_CFG = 0x11
-ASP_DMA_CMD_SETUP    = 0x01
-ASP_DMA_CMD_ENABLE   = 0x02
-ASP_DMA_CMD_DISABLE  = 0x03
-
-
-def build_auto_dma_cfg_tlp(
-    cmd: int,
-    channel_id: int = 0,
-    trigger_pin: int = 264,  # PI8 on Allwinner A527/T527 E906; two bytes on the wire
-    rising_edge: bool = True,
-    bus_type: int = 0,       # 0 = SPI, 1 = I2C
-    bus_id: int = 1,         # SPI1
-    cs_or_addr: int = 0,
-    tx_cmd: bytes = b"\x9d", # ICM-42688-P TEMP_DATA1 | 0x80 burst read
-    rx_len: int = 14,
-    tlp_channel: int = 2,
-    tlp_tag: int = 1,
-    seq: int = 1,
-) -> bytes:
-    """
-    Constructs a 64-byte ASP_TLP_TYPE_DMA_CFG (0x11) TLP matching asp_tlp_auto_dma_cfg_t
-    in include/asp_tlp64.h for dynamic DRDY Auto-DMA configuration.
-    """
-    hdr = struct.pack(
-        "<BBBBIHHQ",
-        ASP_TLP_TYPE_DMA_CFG,
-        0x00,
-        tlp_tag & 0xFF,
-        tlp_channel & 0xFF,
-        0x40001000,
-        4,
-        seq & 0xFFFF,
-        int(time.time() * 1e9) & 0xFFFFFFFFFFFFFFFF,
-    )
-    tx_padded = (tx_cmd[:8]).ljust(8, b"\x00")
-    edge = 1 if rising_edge else 2
-    cfg_payload = struct.pack(
-        "<BBBBBBBB8sBBB",
-        cmd & 0xFF,
-        channel_id & 0xFF,
-        trigger_pin & 0xFF,
-        edge,
-        bus_type & 0xFF,
-        bus_id & 0xFF,
-        len(tx_cmd) & 0xFF,
-        rx_len & 0xFF,
-        tx_padded,
-        tlp_channel & 0xFF,
-        tlp_tag & 0xFF,
-        (trigger_pin >> 8) & 0xFF,
-    )
-    pad = b"\x00" * (40 - len(cfg_payload))
-    return hdr + cfg_payload + pad + struct.pack("<I", 0xEFBEADDE)
-
-
-def send_auto_dma_control(
-    enable: bool,
-    setup_first: bool = False,
-    board_ip: str = _board_ip(),
-    ctrl_port: int = 9872,
-    trigger_pin: int = 264,
-) -> bool:
-    """
-    Sends Auto-DMA (PI8 DRDY -> DMA -> SPI1 -> TLP ring) configuration to BOTH:
-      1. C++20 E906 firmware / RPMsg bridge via 64-byte ASP_TLP_TYPE_DMA_CFG (0x11) UDP datagrams on :9872
-      2. MicroPython E906 raw_sensor_streamer via CLI EXEC ('setup_drdy()' / 'set_auto_dma(True/False)')
-    """
-    ok_udp = False
-    try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        targets = {(board_ip, ctrl_port), ("127.0.0.1", ctrl_port)}
-        if setup_first:
-            setup_tlp = build_auto_dma_cfg_tlp(ASP_DMA_CMD_SETUP, trigger_pin=trigger_pin)
-            for tgt in targets:
-                try:
-                    sock.sendto(setup_tlp, tgt)
-                except OSError:
-                    pass
-        cmd_code = ASP_DMA_CMD_ENABLE if enable else ASP_DMA_CMD_DISABLE
-        cmd_tlp = build_auto_dma_cfg_tlp(cmd_code, trigger_pin=trigger_pin)
-        for tgt in targets:
-            try:
-                sock.sendto(cmd_tlp, tgt)
-                ok_udp = True
-            except OSError:
-                pass
-        sock.close()
-    except OSError:
-        pass
-
-    py_expr = f"setup_drdy({trigger_pin}, True)" if (setup_first and enable) else f"set_auto_dma({ 'True' if enable else 'False' })"
-    ok_cli = send_cli("dma", py_expr.encode().hex())
-    return ok_udp or ok_cli
-
-
-def get_bridge_status() -> bool:
-    """Returns True if the background SSH telemetry bridge process is actively running."""
-    global g_bridge_proc
-    return g_bridge_proc is not None and g_bridge_proc.poll() is None
-
-def start_board_bridge(board_ip: str = _board_ip(), host_ip: str | None = None, port: int = 9870, runtime_mode: str | None = None):
-    """
-    # @impl [SPEC-USER-PLUGIN-01] tools/visualizer/flight_plugin.py
-    Spawns background telemetry bridge on Radxa Cubie A5E via SSH, supporting:
-      - runtime_mode="python": MicroPython raw_sensor_streamer.py + board_studio_bridge.py
-      - runtime_mode="cpp"   : Native C++20 E906 firmware + e906_rpmsg_studio_bridge / e906_rpmsg_bridge.py studio
-    """
-    global g_bridge_proc, g_bridge_runtime_mode
-    if runtime_mode is not None:
-        g_bridge_runtime_mode = runtime_mode
-    if get_bridge_status():
-        return
-    # Copy the repo's board scripts first: the board must run what is checked in, not stale
-    # copies in /root (2026-10-21: a missing sensor_contract.py stopped the bridge at start).
-    repo = Path(__file__).resolve().parents[2]
-    board_files = [repo / "apps/e906_repl_app/run_e906_script.py", repo / "apps/e906_repl_app/raw_sensor_streamer.py",
-                   repo / "apps/e906_repl_app/flight_sensors.py", repo / "apps/e906_repl_app/sensor_contract.py",
-                   repo / "tools/board_studio_bridge.py", repo / "tools/e906_rpmsg_bridge.py",
-                   repo / "apps/gps_imu_app/platforms/linux/e906_rpmsg_studio_bridge.cpp"]
-    copy = subprocess.run(["scp", "-O", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3",
-                           *map(str, board_files), f"root@{board_ip}:/root/"],
-                          capture_output=True, text=True, timeout=20)
-    g_bridge_log.append(f"[STUDIO] copied {len(board_files)} board files: "
-                        f"{'ok' if copy.returncode == 0 else copy.stderr.strip()}")
-    resolved_host = host_ip or _host_ip(board_ip)
-    if g_bridge_runtime_mode == "cpp":
-        # Native C++20 mode: prefer compiled /root/e906_rpmsg_studio_bridge if present on board,
-        # otherwise fall back to e906_rpmsg_bridge.py studio (bridges abstractx-tlp 1024 + abstractx-trace 1025 + UDP :9872).
-        remote_cmd = (
-            f"EXIT_ON_STDIN_EOF=1 STUDIO_HOST_IP={resolved_host} STUDIO_PORT={port} "
-            f"sh -c 'if [ -x /root/e906_rpmsg_studio_bridge ]; then "
-            f"exec /root/e906_rpmsg_studio_bridge --udp-host {resolved_host} --udp-port {port} --listen-port 9872 --exit-on-stdin-eof; "
-            f"else exec python3 -u /root/e906_rpmsg_bridge.py studio --udp-host {resolved_host} --udp-port {port} --listen-port 9872 --exit-on-stdin-eof; fi'"
-        )
-        cmd = ["ssh", "-o", "StrictHostKeyChecking=no", f"root@{board_ip}", remote_cmd]
-        try:
-            g_bridge_proc = subprocess.Popen(
-                cmd,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-            )
-            threading.Thread(target=_drain_bridge_output, args=(g_bridge_proc,), daemon=True).start()
-        except Exception as e:
-            print(f"Error starting C++ board bridge: {e}", file=sys.stderr)
-        return
-
-    cmd = [
-        "ssh", "-o", "StrictHostKeyChecking=no", f"root@{board_ip}",
-        f"EXIT_ON_STDIN_EOF=1 STUDIO_HOST_IP={resolved_host} STUDIO_PORT={port} STREAM_DURATION=0 python3 -u /root/board_studio_bridge.py"
-    ]
-    try:
-        g_bridge_proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.PIPE,  # closes with Studio, so the board bridge exits too
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1
-        )
-        threading.Thread(target=_drain_bridge_output, args=(g_bridge_proc,), daemon=True).start()
-    except Exception as e:
-        print(f"Error starting board bridge: {e}", file=sys.stderr)
-    # Runtime status and trace: forward the 'abstractx-trace' endpoint unchanged; the bridge
-    # exits when this ssh session closes. @impl [SPEC-E906-REPL-18] apps/e906_repl_app/SPECIFICATION.md
-    global g_trace_bridge_proc
-    try:
-        g_trace_bridge_proc = subprocess.Popen(
-            ["ssh", "-o", "StrictHostKeyChecking=no", f"root@{board_ip}",
-             f"python3 -u /root/e906_rpmsg_bridge.py trace --udp-host {resolved_host} --udp-port {port} --exit-on-stdin-eof"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-        threading.Thread(target=_drain_bridge_output, args=(g_trace_bridge_proc,), daemon=True).start()
-    except Exception as e:
-        print(f"Error starting trace bridge: {e}", file=sys.stderr)
-
-def stop_board_bridge():
-    """Terminates the live telemetry bridge subprocess."""
-    global g_bridge_proc, g_trace_bridge_proc
-    if g_trace_bridge_proc is not None:
-        try:
-            g_trace_bridge_proc.terminate()
-            g_trace_bridge_proc.wait(timeout=1.5)
-        except Exception:
-            g_trace_bridge_proc.kill()
-        g_trace_bridge_proc = None
-    if g_bridge_proc is not None:
-        try:
-            g_bridge_proc.terminate()
-            g_bridge_proc.wait(timeout=1.5)
-        except Exception:
-            try:
-                g_bridge_proc.kill()
-            except Exception:
-                pass
-        g_bridge_proc = None
 
 def rotation_matrix(roll_deg: float, pitch_deg: float, yaw_deg: float) -> np.ndarray:
     """Computes 3D Tait-Bryan rotation matrix."""
@@ -321,15 +134,6 @@ def rotation_matrix(roll_deg: float, pitch_deg: float, yaw_deg: float) -> np.nda
                    [0.0, 0.0, 1.0]], dtype=np.float64)
 
     return rz @ ry @ rx
-
-try:
-    from .sdk import AbstractXStudioPlugin
-except (ImportError, ValueError):
-    try:
-        from sdk import AbstractXStudioPlugin
-    except ImportError:
-        sys.path.insert(0, str(Path(__file__).parent))
-        from sdk import AbstractXStudioPlugin
 
 # ==============================================================================
 # iNav UBX & NMEA Protocol Parser Engine
@@ -582,8 +386,11 @@ class FlightVisualizerPlugin(AbstractXStudioPlugin):
             imu_temp_c = getattr(state, "imu_temp_c", 0.0)
             imu_payload = getattr(state, "imu_payload", b"")
 
-        # Fused Ground Track (COG) with realistic wind drift crab angle
-        cog_deg = (yaw + 7.5 * math.sin(self.sim_phase * 0.4)) % 360.0
+        # Fused Ground Track (COG): only synthesize wind drift in --sim mode; live uses real GPS heading.
+        if getattr(state, "sim_mode", False):
+            cog_deg = (yaw + 7.5 * math.sin(self.sim_phase * 0.4)) % 360.0
+        else:
+            cog_deg = getattr(state, "gps_heading_deg", 0.0) if speed_mps >= 0.5 else yaw
         drift_deg = ((cog_deg - yaw + 180.0) % 360.0) - 180.0
 
         # IMU: decode contract payload when present in live mode
@@ -628,8 +435,12 @@ class FlightVisualizerPlugin(AbstractXStudioPlugin):
             imgui.push_style_color(imgui.Col_.button, imgui.ImVec4(0.1, 0.65, 0.25, 1.0))
             imgui.push_style_color(imgui.Col_.button_hovered, imgui.ImVec4(0.15, 0.75, 0.3, 1.0))
             if imgui.button(f"▶ Connect Board ({b_ip})##nav_connect", imgui.ImVec2(280, 32)):
-                start_board_bridge(b_ip, h_ip, u_port)
-                state.add_log("BRIDGE", "SSH", f"Started live sensor streaming from XuanTie E906 ({b_ip})")
+                cb = getattr(state, "connect_board_cb", None)
+                if cb is not None:
+                    cb(b_ip, h_ip, u_port)
+                else:
+                    start_board_bridge(b_ip, h_ip, u_port)
+                state.add_log("BRIDGE", "SSH", f"Started live sensor streaming ({b_ip})")
             imgui.pop_style_color(2)
         else:
             imgui.push_style_color(imgui.Col_.button, imgui.ImVec4(0.15, 0.5, 0.85, 1.0))
@@ -637,7 +448,11 @@ class FlightVisualizerPlugin(AbstractXStudioPlugin):
             if imgui.button(f"🔄 Reconnect##nav_reconnect", imgui.ImVec2(130, 32)):
                 stop_board_bridge()
                 time.sleep(0.2)
-                start_board_bridge(b_ip, h_ip, u_port)
+                cb = getattr(state, "connect_board_cb", None)
+                if cb is not None:
+                    cb(b_ip, h_ip, u_port)
+                else:
+                    start_board_bridge(b_ip, h_ip, u_port)
                 state.add_log("BRIDGE", "SSH", f"Reconnected live streaming to {b_ip}")
             imgui.pop_style_color(2)
             imgui.same_line(0, 8)
@@ -663,15 +478,21 @@ class FlightVisualizerPlugin(AbstractXStudioPlugin):
         # @impl [SPEC-USER-PLUGIN-02] tools/visualizer/flight_plugin.py
         if imgui.button("⚡ Fast GPS (115.2k @ 10Hz)"):
             cmd = UbxNmeaParser.build_ubx_cfg_prt(115200) + UbxNmeaParser.build_ubx_cfg_rate(10)
-            state.add_log("CFG", "GPS", f"Sent UBX-CFG-PRT (115200 baud) & RATE (10 Hz): {len(cmd)} bytes")
+            if is_streaming:
+                state.add_log("WARN", "GPS", f"Fast GPS command prepared ({len(cmd)} bytes), but UBX forwarding over bridge is not yet implemented")
+            else:
+                state.add_log("WARN", "GPS", f"Bridge not connected — cannot send Fast GPS config ({len(cmd)} bytes)")
 
         imgui.same_line(0, 10)
         if imgui.button("⚡ Fast Compass (200Hz ODR)"):
-            state.add_log("CFG", "MAG", "Sent QMC5883L REG_CONTROL_1 = 0x1D (200 Hz continuous ODR, 8G scale)")
+            if is_streaming:
+                state.add_log("WARN", "MAG", "Fast Compass command (REG_CONTROL_1=0x1D) forwarding over bridge is not yet implemented")
+            else:
+                state.add_log("WARN", "MAG", "Bridge not connected — cannot send Fast Compass config")
 
         # Selectable Auto-DMA (PI8 DRDY -> DMA -> SPI1 -> MpscTlpRing) & Runtime Mode controls
         auto_dma_enabled = getattr(state, "imu_auto_dma_enabled", True)
-        runtime_mode = getattr(state, "e906_runtime_mode", g_bridge_runtime_mode)
+        runtime_mode = getattr(state, "e906_runtime_mode", _bb.g_bridge_runtime_mode)
 
         imgui.same_line(0, 10)
         dma_btn_col = imgui.ImVec4(0.12, 0.68, 0.32, 1.0) if auto_dma_enabled else imgui.ImVec4(0.55, 0.40, 0.12, 1.0)
@@ -731,7 +552,14 @@ class FlightVisualizerPlugin(AbstractXStudioPlugin):
 
         # Column 2: High-Precision Vector Compass Rose (HSI)
         imgui.text_colored(imgui.ImVec4(0.4, 0.9, 0.6, 1.0), "🧭 QMC5883L High-Precision Vector Compass Rose (HSI)")
-        fix_label = "3D DGPS Fix" if gps_fix == 2 else ("3D Fix" if gps_fix == 1 else "No Fix")
+        fix_label = {
+            0: "No Fix",
+            1: "Dead Reckoning",
+            2: "2D Fix",
+            3: "3D Fix",
+            4: "3D DGPS Fix",
+            5: "3D DGPS Fix",
+        }.get(gps_fix, "No Fix")
         self._render_compass_rose(col_w, inst_h, yaw, cog_deg, speed_mps, alt_m, fix_label, gps_sats,
                                   (mag_x, mag_y, mag_z), mag_field_ut, drift_deg, gps_lat, gps_lon)
 
