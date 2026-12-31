@@ -59,7 +59,7 @@ def run_traceability_audit(spec_file=None, root_dir=None):
     # (engineering_log.md 2026-10-23, [SPEC-ARCH-12]).
     # cmake/ added 2026-11-03: toolchain-file tags ([SPEC-BUILD-02]) were not counted.
     # "." is the root CMakeLists.txt only, added 2026-11-06: its [SPEC-BUILD-03] tag was not counted.
-    scan_dirs = [".", "include", "src", "applib", "targets", "apps", "examples", "sim", "tools", "rtl", "hw", "trace", "cmake"]
+    scan_dirs = [".", "include", "src", "hosts", "applib", "targets", "apps", "examples", "sim", "tools", "rtl", "hw", "trace", "cmake"]
     valid_exts = {
         ".hpp", ".cpp", ".h", ".c", ".S", ".s", ".sv", ".py", ".xdc",
         ".ld", ".dts", ".dtsi", ".dtso", ".yaml", ".yml", ".cmake",

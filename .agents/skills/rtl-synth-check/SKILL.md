@@ -12,7 +12,7 @@ description: "Check skill. Synthesis-level structural problems simulation cannot
 ## How to run
 
 ```bash
-yosys -p "read_verilog -sv rtl/<file>.sv; hierarchy -top <module>; proc; check -assert" 
+yosys -p "read_verilog -sv -Irtl -Irtl/pio_tlp rtl/asp_tlp_pkg.sv rtl/<file>.sv; hierarchy -top <module>; proc; check -assert"
 ```
 
 ## Pass criteria

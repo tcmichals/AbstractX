@@ -1,15 +1,15 @@
 # AbstractX: Complete Architecture & Deep-Dive Specification
 
-> **The Architectural Deep Dive: Hardware-Software Co-Design, C++20 Coroutines, Synthesizable SystemVerilog FPGA Fabrics, and Closed-Loop AI SpecTrace.**
+> Architecture overview: C++20 coroutines, I/O offload on coprocessors and FPGAs, CTF 1.8 tracing, and SpecTrace.
 
 ---
 
 ## Table of Contents
-1. [The Vision: Emulating a High-Speed Bus Fabric on Embedded Silicon](#1-the-vision-emulating-a-high-speed-bus-fabric-on-embedded-silicon)
+1. [The Vision: Dedicated I/O Accelerators, Auto-DMA & Packet-Switched Fabrics](#1-the-vision-dedicated-io-accelerators-auto-dma--packet-switched-fabrics)
 2. [Architectural Principles: Limiting Memory & Maximizing Speed](#2-architectural-principles-limiting-memory--maximizing-speed)
-3. [The "Middle Ground": Defeating Vendor SDK & RTOS Bloat](#3-the-middle-ground-defeating-vendor-sdk--rtos-bloat)
+3. [The "Middle Ground": Avoiding Vendor SDK & RTOS Overhead](#3-the-middle-ground-avoiding-vendor-sdk--rtos-overhead)
 4. [The Zephyr Developer's Rosetta Stone](#4-the-zephyr-developers-rosetta-stone)
-5. [Asymmetric Multiprocessing (AMP) & The I/O Switch Architecture](#5-asymmetric-multiprocessing-amp--the-io-switch-architecture)
+5. [Asymmetric Multiprocessing (AMP), Auto-DMA Offloading & The I/O Switch Architecture](#5-asymmetric-multiprocessing-amp-auto-dma-offloading--the-io-switch-architecture)
 6. [Why Traditional RTOSes Miss Distributed Multi-Processor I/O](#6-why-traditional-rtoses-miss-distributed-multi-processor-io)
 7. [Polymorphic I/O: From C++ Coroutines to SystemVerilog RTL](#7-polymorphic-io-from-c-coroutines-to-systemverilog-rtl)
 8. [Unified Design Pattern: Hardware-Software Co-Design](#8-unified-design-pattern-hardware-software-co-design)
@@ -17,9 +17,9 @@
 10. [The Primary-Paced Channel Pattern for Multi-Rate Fusion](#10-the-primary-paced-channel-pattern-for-multi-rate-fusion)
 11. [Cross-Platform Silicon Scaling & Execution Matrix](#11-cross-platform-silicon-scaling--execution-matrix)
 12. [C++ Framework Driver Architecture & Low-Level Silicon Bring-Up](#12-c-framework-driver-architecture--low-level-silicon-bring-up)
-13. [FPGA Switch Fabric, PIO & 64-Byte TLP Integration](#13-fpga-switch-fabric-pio--64-byte-tlp-integration)
+13. [FPGA Offloading: 100% PIO (`pio2`) on the Zynq, Auto-DMA & 64-Byte TLP Integration](#13-fpga-offloading-100-pio-pio2-on-the-zynq-auto-dma--64-byte-tlp-integration)
 14. [Telemetry, Dynamic Barectf CTF 1.8 & AbstractX Studio](#14-telemetry-dynamic-barectf-ctf-18--abstractx-studio)
-15. [100% Specification-to-Code Traceability & SpecTrace](#15-100-specification-to-code-traceability--spectrace)
+15. [Specification-to-Code Traceability & SpecTrace](#15-specification-to-code-traceability--spectrace)
 16. [Repository Architecture & Directory Map](#16-repository-architecture--directory-map)
 17. [Comprehensive Build, Simulation & Verification Guide](#17-comprehensive-build-simulation--verification-guide)
 
@@ -43,27 +43,27 @@ AbstractX brings this exact model to heterogeneous SoCs, dual-core microcontroll
 
 Traditional embedded architectures often rely on a Real-Time Operating System (RTOS) and spawn separate threads for every sensor and I/O bus. While an RTOS is a powerful, proven tool, the "thread-per-bus" approach inherently requires dedicating 2–4 KB of SRAM per task and consumes hundreds of clock cycles for every OS context switch.
 
-AbstractX achieves extreme concurrency differently by introducing the **Coroutine-Native HAL**. Inspired by high-performance server paradigms (like Boost.Asio or epoll), it brings event-driven deterministic scheduling to bare-metal. By replacing OS threads with C++20 compiler-generated state machines, AbstractX achieves two fundamental hardware goals:
-1. **Limit Memory Usage**: A suspended coroutine frame consumes less than 120 bytes of static memory (in `.bss`), running all coroutines on the single startup stack (8 KB on the E906). It enforces **0 bytes of dynamic heap allocation** in AbstractX code.
-2. **Maximize Processor Speed**: By removing OS preemption, a context switch becomes an indirect call from the dispatcher (a full yield round trip through the event loop measured **10.20 µs / 2,040 cycles** on the E906 at 200 MHz; the bare call alone is not measured). Because the CPU never spins in blocking `while(busy)` loops, 100% of the processor's clock cycles are dedicated to useful work (like AHRS matrix math), extracting maximum throughput from the silicon.
+AbstractX handles concurrency differently with a **Coroutine-Native HAL**. Inspired by event-driven server models (like Boost.Asio or epoll), it brings cooperative scheduling to bare metal. By replacing OS threads with C++20 compiler-generated state machines, AbstractX targets two goals:
+1. **Limit Memory Usage**: Suspended coroutines use compiler-sized frames from a static pool (`.bss`), running all coroutines on the single startup stack (8 KB on the E906; exact sizes are measured per build, never promised). It enforces **0 bytes of dynamic heap allocation** in AbstractX code.
+2. **Reduce Scheduling Overhead**: By removing OS preemption, a context switch becomes an indirect call from the dispatcher (a full yield round trip through the event loop measured **10.20 µs / 2,040 cycles** on the E906 at 200 MHz; the bare call alone is not measured). Because tasks suspend instead of spinning in blocking `while(busy)` loops, the CPU spends its cycles on useful work (such as AHRS math) or sleeping in `wfi` rather than polling buses.
 
 ---
 
-## 3. The "Middle Ground": Defeating Vendor SDK & RTOS Bloat
+## 3. The "Middle Ground": Avoiding Vendor SDK & RTOS Overhead
 
-Modern RTOSes (like **Zephyr**) attempt to fix thread bloat using event-driven "Workqueues". However, this forces developers into a painful compromise: write unreadable callback spaghetti to save memory, or spawn heavy threads to get readable, linear code. Furthermore, vendor-provided RTOS environments (like the **Allwinner SDK for the E906 RISC-V core**) often introduce massive binary footprints that suffocate tight silicon.
+Modern RTOSes (like **Zephyr**) offer event-driven "Workqueues" to avoid thread bloat, though that often forces a compromise between callback state machines and allocating full threads for linear control flow. Vendor-provided RTOS environments (such as the **Allwinner SDK for the E906 RISC-V core**) can also carry larger binary footprints than small SRAM budgets comfortably allow.
 
-AbstractX occupies the perfect **"Middle Ground"**: It provides the extreme, ultra-low memory footprint of raw bare-metal callbacks, but delivers the linear, highly-concurrent readability of a modern RTOS thread. AbstractX can run entirely bare-metal to replace a bloated vendor SDK, or it can drop smoothly inside a *single* Zephyr/FreeRTOS thread to handle ultra-high-speed sensor fusion without exhausting the system's memory budget.
+AbstractX sits in the middle: it keeps the low memory footprint of bare-metal callbacks while preserving the linear readability of coroutine tasks. It can run bare-metal in place of a vendor SDK, or run inside a *single* Zephyr/FreeRTOS thread.
 
 ---
 
 ## 4. The Zephyr Developer's Rosetta Stone
 
-If you are coming from **Zephyr RTOS**, the concepts in AbstractX map directly to the tools you already know—elevated with modern C++20 language features and hardware synthesis:
+If you are coming from **Zephyr RTOS**, the concepts in AbstractX map directly to the tools you already know:
 
 | Zephyr Concept | AbstractX Equivalent | Key Difference & Advantage |
 | :--- | :--- | :--- |
-| **Workqueue (`k_work_q`)** | **`abstractx::step()` Event Loop** | Single cooperative loop; runs the entire system on a shared 2 KB stack with zero heap allocation. |
+| **Workqueue (`k_work_q`)** | **`abstractx::step()` Event Loop** | Single cooperative loop; runs the entire system on a shared startup stack (8 KB on the E906) with zero heap allocation. |
 | **Work Item (`k_work`) & Callback** | **C++20 Coroutine (`Task<T>`)** | **No callback spaghetti**: instead of breaking algorithms into `void (*handler)(struct k_work*)`, C++20 `co_await` preserves local state and reads as a sequential, linear function. |
 | **Message Queue (`k_msgq`)** | **Lock-Free Ring (`AsyncQueue`, `SpscTlpRing`)** | Single-Producer Single-Consumer static lock-free circular ring; zero mutexes, zero kernel critical sections, ISR/DMA-safe. |
 | **Zephyr Bus (`zbus`)** | **64-Byte TLP + Switch Fabric** | `zbus` is a pure **software-in-RAM** pub/sub bus passing C structs. AbstractX's **TLP** is a **hardware-synthesizable, PCIe-style data plane** (20B header, 40B payload, 4B CRC32) routable across FPGA crossbars, shared SRAM, and DMA. |
@@ -73,7 +73,7 @@ If you are coming from **Zephyr RTOS**, the concepts in AbstractX map directly t
 **No.** While Zephyr provides `zbus` for intra-MCU pub/sub messaging and `net_buf` for network packets, these are **pure software abstractions** bound to the local processor's memory space. 
 
 In contrast, the AbstractX **64-byte TLP (Transaction Layer Packet)** is a **unified hardware-software bus routing data plane**:
-* **Bus Switch Architecture on the I/O Processor**: The I/O Processor (whether Core 0 on RP2350, XuanTie E906 RISC-V, or an FPGA crossbar) functions as an **on-silicon Bus Switch / Root Complex**. The Application Processor does not invoke ad-hoc RPCs or poke physical peripheral registers; it emits standard bus TLPs. The I/O Processor inspects the routing header (`channel`, `target_address`, `tag`) and **forwards the transaction directly to the actual hardware IP block** (UART IP, SPI DMA engine, I2C core, GPIO/LED controller).
+* **Bus Switch Architecture on the I/O Processor**: The I/O Processor (whether Core 1 on RP2350 with Wi-Fi enabled, XuanTie E906/E902 RISC-V, or an FPGA crossbar) functions as an **on-silicon Bus Switch / Root Complex**. The Application Processor does not invoke ad-hoc RPCs or poke physical peripheral registers; it emits standard bus TLPs. The I/O Processor inspects the routing header (`channel`, `target_address`, `tag`) and **forwards the transaction directly to the actual hardware IP block** (UART IP, SPI DMA engine, I2C core, GPIO/LED controller).
 * **Virtual BAR Address Map**: Just like PCIe endpoints behind a bus switch, peripherals occupy a standardized virtual BAR address map (`bar::LedBase`, `bar::SerialBase`, `bar::ImuBase`, `bar::EscBase`).
 * **Synthesizable in Hardware**: The exact same 64-byte routing logic synthesizes into an FPGA AXI-Stream switch fabric (`rtl/asp_router.sv`) with nanosecond hardware timestamps, split-transaction completions (`CplD`), and hardware CRC32.
 * **Silicon-Agnostic Wire Framing**: Moves across cores via zero-copy shared SRAM rings, over physical SPI/UART busses, or directly into high-speed DMA burst engines without any CPU serialization or software `memcpy`.
@@ -291,7 +291,7 @@ void on_cfg_complete() {
 In AbstractX, C++20 coroutines collapse this entire fragmented mess into a single readable straight line:
 
 ```cpp
-// AbstractX C++20 Coroutine (100% Linear, Readable & Deterministic)
+// AbstractX C++20 coroutine
 Task<void> sensor_lifecycle_task(hal::ISpi& spi, hal::ITimer& timer) {
     // 1. Linearly configure hardware registers without blocking
     co_await sensor.write_reg_async(REG_PWR_MGMT, 0x01);
@@ -331,7 +331,7 @@ Heterogeneous physical data sources operate at vastly differing hardware sample 
 AbstractX eliminates the legacy nightmare of modulus tick counters (`if (++tick % 80 == 0)`), fragmented callback state machines, and spinlocks by introducing the **Primary-Paced Channel Pattern**:
 
 ```cpp
-// 100% Linear, Deterministic Multi-Rate Stream Processing (0 Bytes Dynamic Heap)
+// Multi-rate stream processing (no dynamic heap)
 Task<void> stream_processor_task(hal::ITimer& timer, StateEstimator& estimator) {
     while (true) {
         // 1. Asynchronously await next high-rate packet (Physical Clock Pacer)
@@ -497,14 +497,14 @@ Implemented on the host PC in Python ([`tools/visualizer/abstractx_studio.py`](t
 
 ---
 
-## 15. 100% Specification-to-Code Traceability & SpecTrace
+## 15. Specification-to-Code Traceability & SpecTrace
 
-AbstractX treats Markdown specifications as the absolute **Single Source of Truth (SSOT)**:
+AbstractX treats Markdown specifications as the **Single Source of Truth (SSOT)**:
 1. **Authoritative Specification (`[SPEC-*]`)**: Requirements define architecture before code is written.
-2. **AI Prompts & Workspace Invariants (`AGENTS.md`)**: Automatically loaded by AI coding assistants on every turn.
+2. **AI Prompts & Workspace Invariants (`AGENTS.md`)**: Loaded by coding agents working in the repo.
 3. **In-Code Implementation Traceability (`@impl`)**: Code tags tie directly to specification requirements.
-4. **Automated Verification (`tools/audit_specs.py`)**: CI gate proving 100% specification-to-code parity.
-5. **SpecTrace Closed Loop**: When bugs or defects occur, the mistake is cataloged in `engineering_log.md`, classified, and fed back into the specification *first* so AI agents never repeat the same error.
+4. **Automated Verification (`tools/audit_specs.py`)**: Checks tag coverage and declared planned items (`tools/spectrace_matrix.py --matrix` tracks verification evidence separately).
+5. **SpecTrace Closed Loop**: When bugs or defects occur, the mistake is cataloged in `engineering_log.md`, classified, and fed back into the specification and automated checks.
 
 For comprehensive details on the SpecTrace methodology, read [`docs/SPECTRACE.md`](docs/SPECTRACE.md) and [`docs/SPECTRACE_GUIDE.md`](docs/SPECTRACE_GUIDE.md).
 
@@ -554,9 +554,12 @@ AbstractX/
 ## 17. Comprehensive Build, Simulation & Verification Guide
 
 ### 0. Clone with Submodules
+Do **not** use `git clone --recursive` (it pulls ~40 unused nested MicroPython submodules).
 ```bash
-git clone --recursive https://github.com/tcmichals/AbstractX.git
+git clone https://github.com/tcmichals/AbstractX.git
 cd AbstractX
+git submodule update --init
+git submodule update --init --recursive rtl/pio
 ```
 
 ### 1. Set Up Python Virtual Environment

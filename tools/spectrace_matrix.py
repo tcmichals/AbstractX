@@ -243,26 +243,74 @@ def check_untagged(root: Path) -> list[str]:
 LINK_RE = re.compile(r"\]\(<?([^)\s>]+)")
 
 
+def _heading_anchors(text: str) -> set[str]:
+    """GitHub-style heading slugs plus explicit HTML <a id=...> / <a name=...> anchors."""
+    body = re.sub(r"```.*?```", "", text, flags=re.S)
+    anchors: set[str] = set()
+    for m in re.finditer(r"""<a\s+[^>]*\b(?:id|name)=["']([^"']+)["']""", body, flags=re.I):
+        anchors.add(m.group(1).strip().lower())
+    seen: dict[str, int] = {}
+    for line in body.splitlines():
+        hm = re.match(r"^#{1,6}\s+(.*?)\s*#*$", line)
+        if not hm:
+            continue
+        title = hm.group(1)
+        title = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", title)
+        title = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", title)
+        title = re.sub(r"<[^>]+>", "", title)
+        title = title.replace("`", "").strip().lower()
+        slug = re.sub(r"[^\w\s-]", "", title, flags=re.U)
+        slug = slug.replace(" ", "-")
+        if not slug:
+            continue
+        if slug in seen:
+            seen[slug] += 1
+            anchors.add(f"{slug}-{seen[slug]}")
+        else:
+            seen[slug] = 0
+            anchors.add(slug)
+    return anchors
+
+
 def check_links(root: Path) -> tuple[list[str], list[str]]:
-    """Broken relative links in Markdown, and documents no chain of links from README.md reaches."""
+    """Broken relative links and #anchors in Markdown/HTML, and docs unreachable from README.md."""
     # @impl [SPEC-AUDIT-22] docs/SPECTRACE.md
     modules = [ln.split()[-1] for ln in git(root, "ls-files", "-s").splitlines() if ln.startswith("160000 ")]
     docs = [f for f in tracked_files(root) if f.endswith(".md") and (root / f).is_file()
             and not f.startswith((".agents/", ".claude/", ".github/", "third_party/"))]
     links: dict[str, set[str]] = {}
+    anchor_cache: dict[str, set[str]] = {}
     broken = []
+
+    def anchors_of(path_rel: str) -> set[str]:
+        if path_rel not in anchor_cache:
+            p = root / path_rel
+            anchor_cache[path_rel] = _heading_anchors(p.read_text(encoding="utf-8", errors="ignore")) if p.is_file() else set()
+        return anchor_cache[path_rel]
+
     for rel in docs:
         text = (root / rel).read_text(encoding="utf-8", errors="ignore")
         text = re.sub(r"`[^`\n]*`", "x", re.sub(r"```.*?```", "", text, flags=re.S))
-        for link in LINK_RE.findall(text):
-            if re.match(r"(https?:|mailto:|#)", link):
+        past = os.path.basename(rel) == "engineering_log.md"  # a log may name what is gone
+        all_links = LINK_RE.findall(text) + re.findall(r"""href=["'](#[^"']+)["']""", text, flags=re.I)
+        for link in all_links:
+            if re.match(r"(https?:|mailto:)", link):
                 continue
-            target = os.path.normpath(os.path.join(os.path.dirname(rel), link.split("#")[0]))
+            path_part, _, frag = link.partition("#")
+            frag = frag.strip().lower()
+            if not path_part:
+                if not past and frag and frag not in anchors_of(rel):
+                    broken.append(f"{rel}: {link}")
+                continue
+            target = os.path.normpath(os.path.join(os.path.dirname(rel), path_part))
             if target.startswith(tuple(modules)):  # a submodule may not be checked out
                 continue
-            past = os.path.basename(rel) == "engineering_log.md"  # a log may name what is gone
-            if not past and (link.startswith("file:") or not (root / target).exists()):
+            target_path = root / target
+            if not past and (link.startswith("file:") or not target_path.exists()):
                 broken.append(f"{rel}: {link}")
+            elif not past and frag and target.endswith(".md") and target_path.is_file():
+                if frag not in anchors_of(target):
+                    broken.append(f"{rel}: {link}")
             links.setdefault(rel, set()).add(target)
     seen, todo = {"README.md"}, ["README.md"]
     while todo:
@@ -473,6 +521,10 @@ def check_skills(root: Path) -> list[str]:
     base = root / ".agents" / "skills"
     problems = [f"{p.relative_to(root)}: loose skill file, move it to {p.stem}/SKILL.md"
                 for p in sorted(base.glob("*.md"))]
+    if base.is_dir():
+        for entry in sorted(base.iterdir()):
+            if entry.is_symlink() and not entry.exists():
+                problems.append(f"{entry.relative_to(root)}: broken symlink")
     for p in sorted(base.glob("*/SKILL.md")):
         fm, rel = front_matter(p), p.relative_to(root)
         if "yaml-error" in fm:

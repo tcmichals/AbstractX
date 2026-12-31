@@ -27,7 +27,8 @@ reason given) or `MANUAL`. A stage that did not run is never `PASS`. Exit 1 on a
 | Stage | What it runs | Notes |
 | --- | --- | --- |
 | `gate` | `tools/gate.sh` | build error stops before ctest (no stale binaries); TSan under `setarch -R` |
-| `trace` | `audit_specs`, `spectrace_matrix --check-skills / --check-verifies`, `audit_coro_contracts` (incl. no Asio/Cobalt coroutines), `audit_boundaries`, `audit_interfaces`, `audit_hal_invariants`, `audit_ipc_invariants`, `boundary_review --check` | |
+| `trace` | `audit_specs`, `spectrace_matrix --check-skills / --check-verifies / --check-untagged / --check-links`, `audit_coro_contracts` (incl. no Asio/Cobalt coroutines), `audit_boundaries`, `audit_interfaces`, `audit_hal_invariants`, `audit_ipc_invariants`, `boundary_review --check` | |
+| `drivers` | Driver async/blocking contract checks across targets | |
 | `static` | `run_static_analysis.py` (shrink-only baseline); `cppcheck` advisory | |
 | `coverage` | `--coverage` host build, ctest, `gcovr` over `include/ src/ hosts/ targets/linux/` | REPORT until a threshold is agreed |
 | `mutation` | Mull | SKIPPED until Mull is installed |
@@ -45,9 +46,8 @@ reason given) or `MANUAL`. A stage that did not run is never `PASS`. Exit 1 on a
 2. **concurrency**: `boundary-race-review` checklist for every ISR / cross-core / cross-thread
    boundary; a TSan stress test with random scheduling for each wake handshake; a model check
    (TLA+ or similar) for wake protocols is planned, not set up.
-3. **gui**: tests that click (Dear ImGui Test Engine in `imgui_bundle`): tabs, Pop to Canvas / Pop
-   In (one copy only, AGENTS §8), View menu, connect / disconnect. Rendering frames is not a test of
-   behaviour.
+3. **gui**: run `tests/test_studio_gui_clicks.py` (Dear ImGui Test Engine in `imgui_bundle`): tabs, Pop to Canvas / Pop In (one copy only, AGENTS §8), View menu, connect / disconnect. Rendering frames alone is not a test of behaviour.
+3a. **buses**: verify per target and bus that completions come from interrupts/DMA (never polling or blocking vendor calls) and that the same API works across targets without `#ifdef`.
 4. **board**: every requirement verified on hardware has a board run on the commit it claims.
 5. **platforms** (FreeRTOS, Zephyr, ChibiOS, Linux with Boost.Asio, bare metal). For each OS:
 

@@ -7,6 +7,8 @@ description: "Check skill. Commit-over-commit history of tests, coverage and mem
 
 # Skill: quality-trends
 
+> **Superseded**: Evidence tracking now uses `tools/trac.py` and `docs/verification/evidence/<YYYY-MM>/*.jsonl`. `RUNNING_PROFILE.md` is retained only for legacy references (`tools/track_quality_trends.py` is deprecated).
+
 **What it verifies**: Commit-over-commit history of tests, coverage and memory so regressions are visible.
 
 ## How to run

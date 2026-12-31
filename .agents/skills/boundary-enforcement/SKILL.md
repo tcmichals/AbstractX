@@ -1,13 +1,13 @@
 ---
 name: boundary-enforcement
 runs_on: host
-verifies: "AbstractX Core Framework (include/abstractx/, src/, targets/, rtl/) contains strictly framework primitives and pure abstract HAL interfaces, while all concrete off-chip peripheral drivers (C++ and MicroPython) reside in the Application Library (applib/) ([SPEC-ARCH-01], [SPEC-ARCH-12])."
-description: "Check skill. Verifies architectural layer boundaries: strictly prohibits concrete peripheral chip drivers (ICM42688P, QMC5883L, Ublox, BMP388) from existing inside include/abstractx/ or targets/. All concrete chip drivers must reside in applib/. Run when adding, moving, or refactoring drivers or framework headers."
+verifies: "Checks that include/abstractx/ contains no concrete off-chip peripheral driver filenames and that legacy root drivers/ does not exist ([SPEC-ARCH-01], [SPEC-ARCH-12])."
+description: "Check skill. Verifies architectural layer boundaries enforced by tools/audit_boundaries.py: prohibits concrete peripheral driver headers in include/abstractx/ and checks legacy root drivers/ is absent. Run when adding, moving, or refactoring drivers or framework headers."
 ---
 
 # Skill: boundary-enforcement
 
-**What it verifies**: The core framework (`include/abstractx/`, `src/`, `targets/`, `rtl/`) is strictly separated from application-level peripheral drivers. AbstractX delivers the coroutine runtime, reactor, dispatcher, memory pools, TLP crossbar fabric, and pure abstract interfaces (`ISpi`, `II2c`, `IUart`, `IImuDriver`, `IIoProcessor`). All concrete peripheral drivers (C++ and MicroPython) in this repository live in the Application Library (`applib/`). They are prototypes (AGENTS.md §14).
+**What it verifies**: `tools/audit_boundaries.py` checks that `include/abstractx/` filenames contain no concrete off-chip peripheral drivers (`icm42688p`, `qmc5883l`, `ublox`, `bmp388`, etc.) and that the legacy root `drivers/` directory does not exist (concrete prototype drivers belong in `applib/`, AGENTS.md §14). Note: `src/`, `targets/`, and `rtl/` are reviewed manually / via `audit_interfaces.py`.
 
 ## How to run
 

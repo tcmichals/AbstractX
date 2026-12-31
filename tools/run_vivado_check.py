@@ -10,10 +10,15 @@ and LUT utilization on the target silicon (Xilinx Zynq-7020 XC7Z020-CLG400-1).
 
 import sys
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
-VIVADO_SETTINGS = Path("/home/tcmichals/hdisk/tools/AMD/2025.2/Vivado/settings64.sh")
+VIVADO_SETTINGS = Path(
+    os.environ.get("VIVADO_SETTINGS")
+    or str(Path.home() / "hdisk/tools/AMD/2025.2/Vivado/settings64.sh")
+)
+VIVADO_LIB_PATH = os.environ.get("VIVADO_LIB_PATH") or str(VIVADO_SETTINGS.parents[2] / "lib5")
 DEFAULT_PART = "xc7z020clg400-1"
 
 def run_vivado_check(module_name="asp_router", sv_file="rtl/asp_router.sv", part=DEFAULT_PART):
@@ -48,7 +53,11 @@ exit
     print(f" Source:         {sv_file}")
     print(f"==============================================================================")
 
-    cmd = f"export LD_LIBRARY_PATH=/home/tcmichals/hdisk/tools/AMD/lib5:${{LD_LIBRARY_PATH:-}} && source {VIVADO_SETTINGS} && vivado -mode batch -nolog -nojournal -source {tcl_file}"
+    cmd = (
+        f"export LD_LIBRARY_PATH={shlex.quote(VIVADO_LIB_PATH)}:${{LD_LIBRARY_PATH:-}} "
+        f"&& source {shlex.quote(str(VIVADO_SETTINGS))} "
+        f"&& vivado -mode batch -nolog -nojournal -source {shlex.quote(str(tcl_file))}"
+    )
     try:
         proc = subprocess.run(["bash", "-c", cmd], cwd=root_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         # Filter and print relevant summary lines

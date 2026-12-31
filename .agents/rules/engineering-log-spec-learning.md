@@ -33,6 +33,8 @@ When addressing an error, bug, or architectural lesson, use this clean format:
 ```markdown
 ## [YYYY-MM-DD] - <Component / Issue Title>
 
+* **Category**: `product-bug` | `tool-bug` | `false-alarm` | `process-gap` | `hardware-fact`
+
 ### 1. Mistake / Bug Observed
 * **Target / Subsystem**: e.g., `targets/allwinner_e906`, `include/asp_tlp64.hpp`
 * **Symptoms**: What failed, hung, crashed, or caused jitter?

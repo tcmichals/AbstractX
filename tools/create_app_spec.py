@@ -128,23 +128,47 @@ The application code must compile and execute identically across:
 
 Every requirement below MUST be implemented in code with a matching `@impl` tag:
 
-### `[SPEC-APP-01]` Parallel Hardware Initialization
-Peripherals MUST initialize concurrently using `co_await coro::when_all(...)`.
+### `[SPEC-{spec_prefix}-01]` Parallel Hardware Initialization
+* **Description**: Peripherals MUST initialize concurrently using `co_await coro::when_all(...)`.
+* **Method**: Test
+* **Refines**: `[SPEC-ARCH-06]`
+* **Verified by**: `host-tests`
+* **Implementation Target**: `apps/{app_name}/src/main.cpp`
 
-### `[SPEC-APP-02]` Primary-Paced Execution Loop
-The control loop MUST be paced exclusively by awaiting the primary `{primary_name}` channel.
+### `[SPEC-{spec_prefix}-02]` Primary-Paced Execution Loop
+* **Description**: The control loop MUST be paced exclusively by awaiting the primary `{primary_name}` channel.
+* **Method**: Test
+* **Refines**: `[SPEC-ARCH-06]`
+* **Verified by**: `host-tests`
+* **Implementation Target**: `apps/{app_name}/src/main.cpp`
 
-### `[SPEC-APP-03]` Non-Blocking Auxiliary Ingestion
-Auxiliary sensor channels MUST be drained non-blockingly using `try_pop()`.
+### `[SPEC-{spec_prefix}-03]` Non-Blocking Auxiliary Ingestion
+* **Description**: Auxiliary sensor channels MUST be drained non-blockingly using `try_pop()`.
+* **Method**: Test
+* **Refines**: `[SPEC-ARCH-06]`
+* **Verified by**: `host-tests`
+* **Implementation Target**: `apps/{app_name}/src/main.cpp`
 
-### `[SPEC-APP-04]` Zero Dynamic Heap Allocation
-All buffers, queues, and tasks MUST allocate from static memory during runtime execution.
+### `[SPEC-{spec_prefix}-04]` Zero Dynamic Heap Allocation
+* **Description**: All buffers, queues, and tasks MUST allocate from static memory during runtime execution.
+* **Method**: Analysis
+* **Refines**: `[SPEC-ARCH-01]`
+* **Verified by**: `memory-footprint`
+* **Implementation Target**: `apps/{app_name}/src/main.cpp`
 
-### `[SPEC-APP-05]` Multi-Target Portability Guarantee
-Application MUST compile and execute identically on Pico 2 W, ESP32-P4, and ARM A55 with zero `#ifdef`s.
+### `[SPEC-{spec_prefix}-05]` Multi-Target Portability Guarantee
+* **Description**: Application MUST compile and execute identically across supported targets with zero `#ifdef`s.
+* **Method**: Test
+* **Refines**: `[SPEC-ARCH-12]`
+* **Verified by**: `host-tests`
+* **Implementation Target**: `apps/{app_name}/src/main.cpp`
 
-### `[SPEC-APP-06]` Dynamic CTF 1.8 Telemetry
-Telemetry packets MUST conform to 64-byte TLPs matching `trace_schema.json`.
+### `[SPEC-{spec_prefix}-06]` Dynamic CTF 1.8 Telemetry
+* **Description**: Telemetry packets MUST conform to 64-byte TLPs matching `trace_schema.json`.
+* **Method**: Test
+* **Refines**: `[SPEC-TRACE-04]`
+* **Verified by**: `host-tests`
+* **Implementation Target**: `apps/{app_name}/src/main.cpp`
 """
 
 def parse_sensor(s_str: str):
@@ -192,9 +216,14 @@ def main():
     init_return_vars = ", ".join([f"{prim['name'].lower()}_ok"] + [f"{a['name'].lower()}_ok" for a in aux_list])
     init_call_list = f"    {prim['name'].lower()}.init_async(),\n" + ",\n".join([f"    {a['name'].lower()}.init_async()" for a in aux_list])
 
+    import re as _re
+    spec_prefix = _re.sub(r"[^A-Z0-9]+", "-", app_name.upper()).strip("-")
+    if spec_prefix.endswith("-APP"):
+        spec_prefix = spec_prefix[:-4]
     spec_content = SPEC_TEMPLATE.format(
         app_name=app_name,
         app_title=app_title,
+        spec_prefix=spec_prefix,
         primary_name=prim['name'].upper(),
         primary_name_lower=prim['name'].lower(),
         primary_rate=prim['rate'],

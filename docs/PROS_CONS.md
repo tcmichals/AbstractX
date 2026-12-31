@@ -21,7 +21,7 @@ and legacy protothreads.
 
 ---
 
-## 2. The Three Architectural Pillars
+## 2. The Four Architectural Pillars
 
 ### Pillar 1: Linear Programming (The Evolution Beyond Protothreads)
 
@@ -144,9 +144,9 @@ AbstractX decouples hardware I/O from the application CPU by emulating a packet-
 
 * **AbstractX (C++20 Stackless Coroutines)**:
   * *Code Style*: **Pure linear sequential code (`co_await`)**.
-  * *Memory Model*: **Single processor stack + tiny frames (~96 B)**.
+  * *Memory Model*: **Single processor stack + compiler-sized static frames**.
   * *Local Variables*: **Preserved automatically across yields**.
-  * *Context Switch*: **Minimal suspension (~18 ns), ISR wake in < 25 ns**.
+  * *Context Switch*: **Cooperative indirect call (full yield round trip measured at 10.20 µs on E906 @ 200 MHz)**.
   * *Concurrency Hazards*: **Cooperative & deterministic; no lock contention**.
   * *Observability*: **Native barectf CTF 1.8 & Studio visual Gantt**.
 
@@ -162,8 +162,7 @@ AbstractX decouples hardware I/O from the application CPU by emulating a packet-
    simple sequential scripts from top to bottom.
 3. **Deterministic Cooperative Execution**: No preemptive race conditions, no
    mutex priority inversions, and no lock contention between tasks.
-4. **Zero Dynamic Allocation**: 100% freestanding with 0 heap bytes allocated;
-   fully compliant with MISRA and DO-178C static memory mandates.
+4. **Zero Dynamic Allocation**: Freestanding C++20 with zero heap in AbstractX code (enforced on all E906 images by `track_memory_footprint.py`).
 5. **First-Class Telemetry**: Built-in CTF 1.8 instrumentation provides complete
    transparency into task scheduling and latency without code clutter.
 6. **Flexible Deployment**: Runs bare-metal on a bare RISC-V/ARM core, or inside
@@ -189,7 +188,5 @@ AbstractX decouples hardware I/O from the application CPU by emulating a packet-
      - **Bulk Transfers**: Streaming data larger than the 40-byte payload window
        (e.g., 1 KB ping-pong trace bursts, camera frames, or flash blocks) forces
        software segmentation into dozens of TLPs, increasing CPU framing overhead.
-   * *Architectural Evolution & Audit Gate*: The adversarial audit verifies that
-     payloads > 40 bytes are segmented or routed via the out-of-band coherent
-     DMA burst bypass (`asp_axi_dma.sv` / `asp_axis_fifo.sv`).
+   * *Architectural Evolution*: Payloads > 40 bytes are segmented across multiple TLPs or passed through shared-memory rings / out-of-band DMA (`[SPEC-ARCH-08]`).
 

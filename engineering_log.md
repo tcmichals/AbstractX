@@ -5220,3 +5220,35 @@ Cubie A7Z, `performance`, one 4 s run each, median us per step, SPI interrupt on
 * None: `[SPEC-STUDIO-01]` already asks for it.
 ### 4. Implementation & Regression Test
 * `main()` works the address out as the help text says; `test_a_normal_start_has_an_address_for_this_pc` fails with the old line.
+
+---
+
+## 2026-12-31: One number for every packet of a sender on a link
+### 1. Mistake / Bug Observed
+* `test-gap` (in a user of AbstractX): packets on a link were counted at both ends once a second, and a loss was seen only when the counts were compared. A packet had no identity, so a lost one could not be named, and one kind of packet had a number of its own in its payload.
+### 2. Root Cause & Lesson Learned
+* The header's `sequence` was written by one helper for the I/O engine's streams and read by nobody. Stamping it and counting the gaps knows nothing about what a packet means: it belongs here, once.
+### 3. Specification Update (SSOT Defense)
+* `[SPEC-TLP-08]`: the sender's next number in `sequence`, the receiver counts and names what never came; what a number can not show (a silent link, 32,768 or more in one piece) is written there.
+### 4. Implementation & Regression Test
+* `include/abstractx/tlp_sequence.hpp` (`tlp::SequenceOut`, `tlp::SequenceIn`), `sim_test_tlp_sequence`. The shared-memory ring keeps its own slot numbers and does not write the header: a ring that did would write over the per-channel numbers of [SPEC-ARCH-16].
+
+---
+
+## 2026-12-31: Core runtime, Studio SDK, skills, and SpecTrace review fixes
+### 1. Mistake / Bug Observed
+* `product-bug`: Review of AbstractX found bugs in `SequenceIn::restart()` (overwriting `taken_since_` instead of accumulating), `CoroutineIoEngine` (tag reuse aliasing between `poll_completions()` and deferred `await_resume()`, awaiter destructors clearing a new tag owner, `MemWriteAwaiter` hanging on posted `TLP_MEM_WR`), `asio_host::detach()` (potential UAF racing `wake_hook()`), `runtime.cpp` (`run()` closing `g_active_sink` before `trace_finish()`/stopping `TraceWriter`, re-entrant `spawn()` reading `g_tasks.back()`, Linux `trace_flush_callback()` double-sending UDP), `Zynq7000IoProcessor::stop()` (waiting on `uio_reading_` under `InterruptGuard`), `DomainDispatcher` (unguarded `reset()`, `DispatcherYieldAwaiter` bypassing `abstractx::post()`), `IoEngine::bus_locked()` ignoring `bus_index`, `IoEngine::run()` skipping `retry_pending()`, E906 `schedule_waiter()` front-node target update, E902 `bus_index == 1` aliasing to `spi0`, and `linux/src/hal_timer.cpp` missing `noexcept`.
+* `product-bug`: Studio (`tools/visualizer/abstractx_studio.py` + `flight_plugin.py`) hardcoded `crc_ok=True` (`[SPEC-STUDIO-04]`), crashed on `--sim` CLI `stats`/`rate()` (`packet_rate_smoothed`), showed false MemBrowse PASS badge, hardcoded 6 log levels with no clipboard copy (`[SPEC-STUDIO-05]`), omitted `cubie_a7z_e902.json` from the profile menu, synthesized live `cog_deg`, faked Fast GPS/Compass buttons, bypassed `connect_board` auto-detect, and ran MemBrowse/SpecTrace subprocesses on the render thread.
+* `process-gap`: `AbstractXStudioPlugin`'s `on_init`, `on_tlp_packet`, and `render_menu_items` hooks were never called, `on_shutdown` did not exist, and dual-import paths (`sdk.plugin` vs `tools.visualizer.sdk.plugin`) broke `issubclass`. Six `.agents/skills/` files were stale or broken (`micropython-to-cpp`, `e906-disassembly-check`, `rtl-synth-check`, `full-audit`, `boundary-enforcement`, `quality-trends`); `silicon-api-atlas.md` §1 had wrong signatures; `spectrace_matrix.py` missed dangling skill symlinks and broken `#anchor` links; no `docs/SYSTEM.md` tied runtime, targets, Studio, and SpecTrace together.
+### 2. Root Cause & Lesson Learned
+* Unverified prose/templates and unwired SDK contracts drifted silently from implementation. Every link, anchor, symlink, and SDK hook needs automated checks.
+### 3. Specification Update (SSOT Defense)
+* Added `docs/SYSTEM.md` (linked from `docs/README.md` and `README.md`) as the single top-down overview tying scope, C++ runtime, hosts, targets, Studio/Plugin SDK, and SpecTrace together.
+* Fixed broken anchors and contradictions in `README.md`, `AbstractX.md`, `docs/PROS_CONS.md`, `docs/SPECTRACE.md`, `docs/SPEC_TEMPLATE.md`, `docs/articles/README.md`, `docs/verification/SASHIKO_ADVERSARIAL_REVIEW_AND_CPPUTEST_GUIDE.md`, and regenerated `docs/verification/TRACEABILITY_MATRIX.md`.
+* Updated `.agents/rules/silicon-api-atlas.md`, `.agents/rules/engineering-log-spec-learning.md`, `AGENTS.md`, `tools/log_mistake.py`, `tools/create_app_spec.py`, `tools/audit_specs.py`, `tools/spectrace.py`, `tools/spectrace_matrix.py`, `tools/analyze_map.py`, `tools/run_vivado_check.py`, fixed 6 skills, and added `profile-report` and `studio-gui-test` skills.
+* Added `pyproject.toml` so downstream repos (`abstractx-fpga`, `pio2`, `flight`) can reference AbstractX cleanly without copying files.
+### 4. Implementation & Regression Test
+* Added `sim/test_coro_io_engine.cpp` (posted `async_write`, tag reuse after deferred resume, cancelled awaiter ownership, `StreamAwaiter` isolation), extended `sim/test_tlp_sequence.cpp` (multiple restarts), added 3 Studio tests in `tests/test_visualizer_sdk.py` (`verify_tlp_crc`, dual-import identity & lifecycle hooks, CLI `stats`/MemBrowse FAIL), and added `test_broken_anchor_and_dangling_skill_symlink` in `tests/test_spectrace_matrix.py`.
+* Restored `req.pin < 32` check in `IoEngine::handle_gpio()` because `sim/test_io_engine.cpp:213-223` explicitly mandates rejecting pins >= 32.
+* Verified: `test_visualizer_sdk.py` (38 passed), `test_spectrace_matrix.py` (24 passed), `test_render_diagrams.py` (6 passed), `test_studio_gui_clicks.py` (2 passed under `xvfb-run -s "-screen 0 2560x1440x24"`), `rtl_lint.sh` (10/10 clean), `audit_coro_contracts.py`, `audit_boundaries.py`, `audit_hal_invariants.py`, `audit_ipc_invariants.py`, `boundary_review.py --check`, `check_register_parity.py`, `spec_to_doc.py --target rtl --check`, `render_diagrams.py --check`, `audit_specs.py`, and `spectrace_matrix.py --check-{skills,links,untagged,drift,tests,verifies}`. (Full `./tools/gate.sh` result recorded in task-380.)
+* **Phase-2 Studio SDK decoupling & repo hygiene (`2026-12-31`):** Extracted `tools/visualizer/sdk/board_bridge.py` and `tools/visualizer/sdk/tlp.py` out of `flight_plugin.py` / `abstractx_studio.py` so core Studio no longer depends on `flight_plugin.py` for SSH/RPMsg transport or TLP CRC32; added typed `StudioContext(dict)` (`tools/visualizer/sdk/context.py`) with `register_tab()`, `register_transport()`, and `add_source_root()` wired into CoreStudioTabBar, Connection bar/menu, and Source Browser; added `--discover-plugins` (`importlib.metadata` entry points group `abstractx.studio_plugins`); updated `capture_studio.py` to use `sdk.board_bridge`; fixed `tools/profile_report.py` path in `README.md`; removed hardcoded `/home/tcmichals/` paths from `tools/run_vivado_check.py`, `tools/run_sitl_gui_demo.py`, `tools/render_end_to_end_walkthrough.py`, and `.vscode/*.json`.

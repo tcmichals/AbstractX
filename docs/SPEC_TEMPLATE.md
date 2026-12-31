@@ -1,6 +1,6 @@
 # [Component Name] Specification & Architectural Contract
 
-**Document:** `docs/tier3_targets/[target_name]/SPECIFICATION.md` (or `apps/[app_name]/SPECIFICATION.md`)  
+**Document:** `targets/[target_name]/SPECIFICATION.md` (or `apps/[app_name]/SPECIFICATION.md`)  
 **Status:** [draft / current]  
 **Implementing Target:** `[path/to/source]`
 
@@ -36,12 +36,26 @@ Define virtual PCIe BAR memory regions, peripheral registers, or shared SRAM off
 
 ## 4. Architectural Invariants
 
-* **`[SPEC-XXX-01]` Zero Dynamic Heap**:
-  No `malloc`, `free`, `new`, or `delete`. All task frames, queues, and descriptors are statically allocated in `.bss`/`.data`.
-* **`[SPEC-XXX-02]` Non-Blocking Awaitable Driver**:
-  Driver methods return `coro::Task<bool>`. No blocking spinloops or synchronous bus operations.
-* **`[SPEC-XXX-03]` Symmetrical Wire Framing**:
-  Emits fixed 64-byte `Tlp64` packets with nanosecond timestamps governed by dynamic CTF 1.8 schema.
+### `[SPEC-XXX-01]` Zero Dynamic Heap
+* **Description**: No `malloc`, `free`, `new`, or `delete`. All task frames, queues, and descriptors are statically allocated in `.bss`/`.data`.
+* **Method**: Test
+* **Refines**: `[SPEC-ARCH-01]`
+* **Verified by**: `host-tests`
+* **Implementation Target**: `src/driver.cpp`
+
+### `[SPEC-XXX-02]` Non-Blocking Awaitable Driver
+* **Description**: Driver methods return `coro::Task<bool>`. No blocking spinloops or synchronous bus operations.
+* **Method**: Test
+* **Refines**: `[SPEC-HAL-01]`
+* **Verified by**: `host-tests`
+* **Implementation Target**: `src/driver.cpp`
+
+### `[SPEC-XXX-03]` Symmetrical Wire Framing
+* **Description**: Emits fixed 64-byte `Tlp64` packets with nanosecond timestamps governed by dynamic CTF 1.8 schema.
+* **Method**: Test
+* **Refines**: `[SPEC-TLP-01]`
+* **Verified by**: `host-tests`
+* **Implementation Target**: `src/driver.cpp`
 
 ---
 

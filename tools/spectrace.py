@@ -78,7 +78,7 @@ def parse_specification(spec_file: Path) -> dict:
 
 def scan_codebase_impls(root_dir: Path) -> dict:
     """Scans all source code for // @impl [SPEC-*] tags."""
-    scan_dirs = ["include", "targets", "apps", "examples", "sim", "rtl", "tools", "bsp", "src", "hw", "trace"]
+    scan_dirs = [".", "include", "hosts", "applib", "targets", "apps", "examples", "sim", "rtl", "tools", "src", "hw", "trace", "cmake"]
     code_impls = {}
     impl_regex = re.compile(r"@impl\s+`?\[(SPEC-[A-Z0-9\-]+)\]`?\s*(.*)")
     IGNORED_TAGS = {"SPEC-XXX-YY", "SPEC-X", "SPEC-SAMPLE", "SPEC-TEMPLATE"}

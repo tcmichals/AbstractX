@@ -6,7 +6,7 @@ This file defines the mandatory engineering rules and architectural invariants f
 
 **Supported AI tools**: VS Code / GitHub Copilot (`.github/copilot-instructions.md`),
 Claude Code (`CLAUDE.md`, `.claude/skills` -> `.agents/skills`) and Antigravity / Gemini (`.agents/rules/`, `GEMINI.md`).
-Each of those files only points here; every rule lives in this file.
+This file holds the canonical rules; `.agents/rules/` holds supplementary rules imported by `CLAUDE.md` and Antigravity.
 
 ## 0. The Operating Loop (every agent, every change; read this first)
 
@@ -48,7 +48,7 @@ the tools that check it, are getting better. Details:
 ---
 
 ## 2. Freestanding C++20 Invariants (Zero Heap & No STL Containers)
-All code under `include/`, `drivers/`, `apps/`, and `targets/` must remain freestanding-compatible for bare-metal dual-core MCUs:
+All code under `include/`, `src/`, `applib/`, `apps/`, and `targets/` must remain freestanding-compatible for bare-metal dual-core MCUs:
 * **Strictly Prohibited Headers & Calls**:
   - `<iostream>`, `<mutex>`, `<thread>`, `<condition_variable>`, `<vector>`, `<list>`, `<map>`, `<queue>`, `<string>`.
   - `operator new`, `operator delete`, `malloc()`, `free()`.
@@ -104,7 +104,7 @@ When building applications that ingest multiple sensors running at different rat
 ## 6. Multi-Target Silicon Portability (Zero Application `#ifdef`s)
 Applications written against `abstractx::` MUST compile and run identically across all supported platforms without target preprocessor conditionals:
 1. **Raspberry Pi Pico 2 / Pico 2 W**: Dual ARM Cortex-M33 @ 150 MHz, hardware single-precision FPU. With Wi-Fi on (Pico 2 W): Core 1 runs AbstractX, Core 0 only Wi-Fi. With Wi-Fi off (Pico 2, or a Pico 2 W with the radio unused): a plain SDK program on Core 0, no CYW43 or lwIP (`ABSTRACTX_PICO_WIFI`, [SPEC-PICO-CFG-01]).
-2. **Espressif ESP32-P4**: Dual RISC-V RV32IMAFDC @ 400 MHz, hardware FPU, Core 1 coroutines, Core 0 GDMA + Wi-Fi 6.
+2. **Espressif ESP32-P4**: Dual RISC-V RV32IMAFC @ 400 MHz, single-precision hardware FPU, Core 1 coroutines, Core 0 GDMA + Wi-Fi 6. (Stub target only.)
 3. **Allwinner Cubie A5E (Pure Silicon / No FPGA)**: Quad AArch64 @ 1.4 GHz Linux + XuanTie E906 RISC-V coprocessor, shared SRAM rings + `sun6i-msgbox`, driving on-chip SPI1, TWI1, UART3 (the header ports, [SPEC-E906-HAL-04]).
 4. **Allwinner Cubie A5E + FPGA (Hardware X-Fabric)**: Quad AArch64 @ 1.4 GHz + XuanTie E906 + FPGA over the TLP link: a Gowin FPGA (Tang Nano) runs the Wishbone fabric of [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga); the Zynq-7020 runs `asp_router.sv` with pio2 (section 11).
 5. **Desktop SITL**: Native Linux x86_64 / AArch64 under GDB/ASan with software loopback.
@@ -135,7 +135,7 @@ On targets where AbstractX executes alongside or hosted by an RTOS kernel (e.g. 
 ## 7. Telemetry & CTF 1.8 Dynamic Schema Compliance
 * Real-time flight loops MUST NOT perform string formatting or synchronous socket writes.
 * Fused state and sensor packets are emitted as 64-byte `Tlp64` binary frames into `g_telemetry_ring`.
-* Every telemetry packet must map to the dynamic barectf/CTF 1.8 schema (`trace_schema.json` and `trace/barectf_config.yaml`).
+* Every telemetry packet must map to the dynamic barectf/CTF 1.8 schema (`apps/gps_imu_app/trace_schema.json` and `trace/barectf_config.yaml`).
 * Visualizers and GUI tools (`flight_display.py`, `abstractx_studio.py`) load the schema dynamically to decode fields, units, and widgets without hardcoded offsets.
 
 ---
@@ -213,7 +213,7 @@ Whenever fixing a bug, addressing an algorithmic refinement, resolving a test fa
 ## 11. RTL, Interface and Code Conventions
 * **RTL naming**: SystemVerilog files and top modules use the `asp_` prefix (`asp_foo.sv` contains `module asp_foo`).
 * **Every `.sv` change has a cocotb testbench** in `sim/cocotb/test_<module>_cocotb.py`, registered in `sim/CMakeLists.txt` (unregistered tests never run). AXI-Stream testbenches use randomised backpressure (toggling `tready`) and check `tlast` framing.
-* **Interfaces**: data plane is AXI-Stream (`tdata/tvalid/tready/tlast`); control plane is AXI4-Lite. **No Wishbone in this repository's RTL** (owner decision 2026-11-05; pio2 is AXI-only too): control TLPs become AXI4-Lite in `asp_tlp_axil_master`, behind a Forencich `axil_crossbar` ([SPEC-TLP-04], [SPEC-TLP-07]). TLP field positions come only from `rtl/asp_tlp_pkg.sv`. Every `always_ff`-driven register has exactly one driver (checked by `check-rtl-synth`).
+* **Interfaces**: data plane is AXI-Stream (`tdata/tvalid/tready/tlast`); control plane is AXI4-Lite. **No Wishbone in this repository's RTL** (owner decision 2026-11-05; pio2 is AXI-only too): control TLPs become AXI4-Lite in `asp_tlp_axil_master`, behind a Forencich `axil_crossbar` ([SPEC-TLP-04], [SPEC-TLP-07]). TLP field positions come only from `rtl/asp_tlp_pkg.sv`. Every `always_ff`-driven register has exactly one driver (checked by `rtl-synth-check`).
 * **Which FPGA uses what** (owner decision 2026-11-11, flight `[SPEC-FLIGHT-08]`): pio2 (`rtl/pio`) is used only on the QMTech Zynq-7020 (AXI4-Lite control plane, pio2's own DMA over HP0, [SPEC-ZYNQ-07]). The Tang Nano 9K / 20K and every other non-Zynq FPGA use the Wishbone framework in [abstractx-fpga](https://github.com/tcmichals/abstractx-fpga) (TLP router, `asp_wishbone_master`, fixed-function cores), because pio2 does not fit them; all non-Zynq FPGA work goes there (removed here 2026-12-29).
 * **Host tools** are Python; prefer user-space interfaces (`spidev`, `rpmsg_char`, UIO) over new kernel code.
 * **Comments**: short, and point to the requirement (`// @impl [SPEC-*] <spec file>`); architecture explanations live in the Markdown specs, not in code headers.

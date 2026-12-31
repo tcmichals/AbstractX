@@ -22,7 +22,7 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TABBYPY = Path("/home/tcmichals/.tools/oss-cad-suite/bin/tabbypy3")
+TABBYPY = Path(os.environ.get("TABBYPY") or (Path.home() / ".tools" / "oss-cad-suite" / "bin" / "tabbypy3"))
 FLIGHT_DISPLAY = REPO_ROOT / "apps" / "gps_imu_app" / "tools" / "flight_display.py"
 BUILD_HOST = REPO_ROOT / "build_host"
 

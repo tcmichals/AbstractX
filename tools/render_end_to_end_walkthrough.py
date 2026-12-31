@@ -21,7 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 
-OUTPUT_DIR = Path("/home/tcmichals/.gemini/antigravity-ide/brain/202d7260-9209-4d13-bff2-ca9b6445a21b/media")
+OUTPUT_DIR = Path(os.environ.get("WALKTHROUGH_OUTPUT_DIR") or (Path(__file__).resolve().parent.parent / "docs" / "media"))
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 def setup_canvas(title: str, subtitle: str):

@@ -10,11 +10,12 @@ wins over everything else. Old designs are deleted, not kept here: git has them 
 | | Document | Answers |
 | :--- | :--- | :--- |
 | 1 | [`../README.md`](../README.md) | What is it for, what is built and measured |
-| 2 | [`../AbstractX.md`](../AbstractX.md) | The idea: I/O accelerators, 64-byte packets, coroutines |
-| 3 | [`tier1_vision/SYSTEM_INVARIANTS.md`](tier1_vision/SYSTEM_INVARIANTS.md) | The rules that never change |
-| 4 | [`../targets/SPECIFICATION.md`](../targets/SPECIFICATION.md) | How it runs on a chip: start-up, the loop, sleep and wake, who owns the buses, how to add a target |
-| 5 | [`tier2_contracts/HAL_INTERFACES.md`](tier2_contracts/HAL_INTERFACES.md) | What a driver offers to the application |
-| 6 | [`ARCHITECTURE_AND_EXTENSIBILITY.md`](ARCHITECTURE_AND_EXTENSIBILITY.md) | How to add a driver, a sensor or a plugin |
+| 2 | [`SYSTEM.md`](SYSTEM.md) | Top-down map: scope, C++ runtime, hosts, targets, Studio/plugins, SpecTrace |
+| 3 | [`../AbstractX.md`](../AbstractX.md) | The idea: I/O accelerators, 64-byte packets, coroutines |
+| 4 | [`tier1_vision/SYSTEM_INVARIANTS.md`](tier1_vision/SYSTEM_INVARIANTS.md) | The rules that never change |
+| 5 | [`../targets/SPECIFICATION.md`](../targets/SPECIFICATION.md) | How it runs on a chip: start-up, the loop, sleep and wake, who owns the buses, how to add a target |
+| 6 | [`tier2_contracts/HAL_INTERFACES.md`](tier2_contracts/HAL_INTERFACES.md) | What a driver offers to the application |
+| 7 | [`ARCHITECTURE_AND_EXTENSIBILITY.md`](ARCHITECTURE_AND_EXTENSIBILITY.md) | How to add a driver, a sensor or a plugin |
 
 ## 2. Specifications (What Must Be True)
 

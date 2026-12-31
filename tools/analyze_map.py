@@ -7,8 +7,14 @@ import subprocess
 
 import shutil
 
-DEFAULT_NM = "/home/tcmichals/.tools/xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-nm"
-NM_TOOL = os.environ.get("NM_TOOL") or (DEFAULT_NM if os.path.exists(DEFAULT_NM) else shutil.which("riscv-none-elf-nm") or "riscv-none-elf-nm")
+import glob
+from pathlib import Path
+
+def _find_default_nm():
+    matches = sorted(glob.glob(str(Path.home() / ".tools" / "xpack-riscv-none-elf-gcc-*" / "bin" / "riscv-none-elf-nm")))
+    return matches[-1] if matches else None
+
+NM_TOOL = os.environ.get("NM_TOOL") or _find_default_nm() or shutil.which("riscv-none-elf-nm") or "riscv-none-elf-nm"
 
 def analyze_firmware(map_file, elf_file):
     if not os.path.exists(map_file) or not os.path.exists(elf_file):

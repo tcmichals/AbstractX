@@ -123,6 +123,15 @@ Goal: the same ICM-42688-P work (1 kHz, DRDY-triggered read, gyro + accel) on ea
 - [x] Manual checklists gui and platforms answered (`tests/test_studio_gui_clicks.py`; `docs/reviews/2026-11-06-platforms.md`; Boost.Asio host `hosts/asio`).
 - [ ] Platforms follow-ups: Zephyr and ChibiOS hosts (need their SDK + the six conformance checks on qemu or a board); Dispatcher priorities (P1-02); init levels; SPI deadlines on Pico / E906; optional: Linux drivers on Asio handlers instead of threads.
 
+### 2a-ter. Cubie A7Z Linux Tuning & Fair Linux vs E902 IMU Verdict (2026-12-31)
+Goal: finish tuning Linux on the Cubie A7Z so the head-to-head comparison against the E902 SRAM A2 ring path is fair and conclusive (context: [`docs/articles/A7Z_IMU_LATENCY.md`](docs/articles/A7Z_IMU_LATENCY.md), [`docs/articles/ABSTRACTX_OVERVIEW_AND_ECOSYSTEM.md`](docs/articles/ABSTRACTX_OVERVIEW_AND_ECOSYSTEM.md), harness: `tests/board/imu_latency.cpp`).
+- [ ] Isolate CPU core 7 on the Cubie A7Z (`isolcpus`, `nohz_full`, `rcu_nocbs`) for the IMU reader thread so unrelated Linux tasks cannot preempt it.
+- [ ] Move the IMU GPIO DRDY and SPI interrupts off core 0 onto core 7 (`smp_affinity`) and keep unrelated device IRQs off core 7.
+- [ ] Test fixed CPU frequency (`performance` governor, thermal protection kept enabled) and add a debug kernel with `CONFIG_FTRACE` to trace the cause of remaining sample drops under load.
+- [ ] Evaluate reading through the ICM-42688-P's 2 KB hardware FIFO on Linux (batching / buffering stalls instead of dropping individual samples).
+- [ ] Re-run the `AbstractX on Linux` rows in `A7Z_IMU_LATENCY.md` after the spinlock-to-PI-mutex fix (`6e2cd8a`).
+- [ ] Run matched multi-minute (and thermal-soak) 4 kHz and 8 kHz sweeps across 0 / 7 / 8 loaded cores comparing tuned plain Linux (`spidev`), tuned `AbstractX on Linux`, and `E902 + SRAM A2 ring` (including investigating the ~13 us E902 DRDY-to-SPI start delay), then record the verdict and evidence JSON in `docs/verification/evidence/`, `docs/articles/A7Z_IMU_LATENCY.md`, and `docs/articles/ABSTRACTX_OVERVIEW_AND_ECOSYSTEM.md`.
+
 ### 2b. Articles (`docs/articles/`)
 - [x] **Zero-heap check cannot fail**: fixed 2026-11-06 ([SPEC-AUDIT-19]; whole symbol table, missing ELF fails, exit code; old checker fails 4 of 5 new tests). It now fails on every E906 and Pico image (EL-1027-31).
 - [x] **EL-1027-31 heap linked**: closed for the E906 2026-11-06 ([SPEC-E906-MEM-03]); all 8 E906 images pass and the build fails on a heap symbol. Pico 2 W heap is reported, not failed (owner decision: the E906 is the model platform).

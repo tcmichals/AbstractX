@@ -1,7 +1,8 @@
 ---
 name: micropython-to-cpp
 runs_on: host
-description: "Transforms MicroPython or Python asyncio peripheral drivers and multi-rate tasks into freestanding AbstractX C++20 coroutines with zero dynamic heap allocation."
+verifies: "Translation of MicroPython / Python asyncio peripheral drivers into freestanding AbstractX C++20 coroutines under applib/ with zero dynamic heap allocation."
+description: "Transforms MicroPython or Python asyncio peripheral drivers and multi-rate tasks into freestanding AbstractX C++20 coroutines under applib/ with zero dynamic heap allocation."
 ---
 
 # Skill: micropython-to-cpp
@@ -24,7 +25,7 @@ This skill governs the exact transformation rules, type mappings, zero-heap cons
 | `async def foo(...) -> None:` | `abstractx::coro::Task<void> foo(...) noexcept` | Void task specialization |
 | `await expr` | `co_await expr` | Cooperative yield to dispatcher |
 | `await asyncio.sleep(s)` | `co_await abstractx::hal::get_timer_driver().sleep_ms_async(ms)` | Target timer driver, resumed through the Dispatcher ([SPEC-ARCH-10], [SPEC-HAL-05]) |
-| `await bus.read_reg_async(reg)` | `co_await m_bus.read_reg_async(reg)` | Event-driven bus transaction |
+| `await bus.read_reg_async(reg)` | `co_await m_bus.read_reg_async(reg, out_byte)` | Status-returning event-driven bus transaction (`[SPEC-HAL-11]`) |
 | `await bus.write_reg_async(reg, val)` | `co_await m_bus.write_reg_async(reg, val)` | Non-blocking write transaction |
 | `q = asyncio.Queue(maxsize=N)` | `abstractx::AsyncQueue<T, N> q{};` | Fixed static ring buffer (0 B heap) |
 | `await q.put(item)` | `co_await q.push(item);` | Asynchronous backpressured push |
@@ -33,8 +34,8 @@ This skill governs the exact transformation rules, type mappings, zero-heap cons
 | `struct.unpack(">hhhhhh", b)` | Native C++ `struct` with byte-swaps | Packed binary representation |
 | `dict` / `list` | Fixed `struct` / `std::array<T, N>` / `etl::vector<T, N>` | **No dynamic heap (`std::vector`, `std::map`)** |
 | `try: ... except Exception:` | `std::optional<T>` / `bool` status return | **No C++ exceptions (`-fno-exceptions`)** |
-| `time.ticks_ms()` | `abstractx::hal::get_timestamp_ms()` | Hardware timer register |
-| `time.ticks_us()` / `abstractx.cycles()` | `abstractx::hal::get_cycle_count()` | 64-bit hardware cycle count (`mcycle`) |
+| `time.ticks_ms()` | `abstractx::hal::get_timer_driver().get_time_ms()` | Hardware timer driver |
+| `time.ticks_us()` | `abstractx::hal::get_timer_driver().get_time_us()` | Hardware timer driver (microseconds) |
 
 ---
 
@@ -100,11 +101,11 @@ class Bmp388Driver:
 
 #include <cstdint>
 #include <optional>
-#include "asp_coro.hpp"
 #include "abstractx/coro.hpp"
-#include "hal/spi.hpp"
+#include "abstractx/hal/spi.hpp"
+#include "abstractx/hal/timer.hpp"
 
-namespace abstractx {
+namespace applib::drivers::baro {
 
 struct Bmp388Sample {
     uint32_t pressure_raw{0};
@@ -119,28 +120,30 @@ public:
     static constexpr uint8_t REG_DATA     = 0x04;
     static constexpr uint8_t EXPECTED_ID  = 0x50;
 
-    explicit Bmp388Driver(hal::ISpi &bus) noexcept : m_bus(bus) {}
+    explicit Bmp388Driver(abstractx::hal::ISpi &bus) noexcept : m_bus(bus) {}
 
     // Asynchronous Initialization
-    coro::Task<bool> init_async() noexcept {
-        uint8_t chip_id = co_await m_bus.read_reg_async(REG_CHIP_ID);
-        if (chip_id != EXPECTED_ID) {
+    abstractx::coro::Task<bool> init_async() noexcept {
+        uint8_t chip_id = 0;
+        const bool ok = co_await m_bus.read_reg_async(REG_CHIP_ID, chip_id);
+        if (!ok || chip_id != EXPECTED_ID) {
             co_return false;
         }
 
         // Soft reset
-        co_await m_bus.write_reg_async(REG_CMD, 0xB6);
+        if (!co_await m_bus.write_reg_async(REG_CMD, 0xB6)) {
+            co_return false;
+        }
         co_await abstractx::hal::get_timer_driver().sleep_ms_async(5);
 
         // Enable pressure and temp in normal mode
-        co_await m_bus.write_reg_async(REG_PWR_CTRL, 0x33);
-        co_return true;
+        co_return co_await m_bus.write_reg_async(REG_PWR_CTRL, 0x33);
     }
 
     // Asynchronous Sample Read
-    coro::Task<std::optional<Bmp388Sample>> read_sample_async() noexcept {
+    abstractx::coro::Task<std::optional<Bmp388Sample>> read_sample_async() noexcept {
         uint8_t buf[6]{};
-        bool ok = co_await m_bus.read_bytes_async(REG_DATA, buf, sizeof(buf));
+        bool ok = co_await m_bus.read_regs_async(REG_DATA, buf);
         if (!ok) {
             co_return std::nullopt;
         }
@@ -157,10 +160,10 @@ public:
     }
 
 private:
-    hal::ISpi &m_bus;
+    abstractx::hal::ISpi &m_bus;
 };
 
-} // namespace abstractx
+} // namespace applib::drivers::baro
 ```
 
 ---
@@ -171,11 +174,13 @@ Every translated C++20 driver must undergo standard verification:
 
 1. **Freestanding Check**:
    Ensure zero forbidden headers (`<iostream>`, `<vector>`, `<string>`, `<mutex>`) are included.
-2. **Host Unit & Sanitizer Suite**:
-   Create a test harness in `tests/` using simulated/mock bus transactions pumped through `Dispatcher::process()`.
+2. **Host Unit, Sanitizer & Boundary Gate**:
+   Create a test harness in `sim/` or `tests/` using simulated/mock bus transactions pumped through `Dispatcher::process()`.
+   Concrete drivers belong in `applib/` (never `include/abstractx/` or `targets/`).
    ```bash
-   cmake --build build_host -j && ctest --test-dir build_host
-   cmake --build build_asan -j && ctest --test-dir build_asan
+   ./tools/gate.sh
+   python3 tools/audit_boundaries.py
+   python3 tools/audit_interfaces.py
    ```
 3. **Cross-Compilation & Layout Verification (E906)**:
    Verify the object compiles under `riscv-none-elf-gcc` and fits target SRAM windows:

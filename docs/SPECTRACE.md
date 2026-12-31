@@ -758,8 +758,8 @@ python3 tools/spectrace.py --spec apps/gps_imu_app/SPECIFICATION.md --status
 #### 2. Forward Synchronization (Spec -> Code)
 When new requirements are authored in Markdown, SpecTrace discovers their `* **Implementation Target**:` and automatically injects matching `// @impl [SPEC-*]` tags and function stubs into the target files:
 ```bash
-# Preview code injections:
-python3 tools/spectrace.py --to-code --dry-run
+# Preview code injections (default without --apply):
+python3 tools/spectrace.py --to-code
 
 # Commit code injections:
 python3 tools/spectrace.py --to-code --apply
@@ -768,8 +768,8 @@ python3 tools/spectrace.py --to-code --apply
 #### 3. Reverse Synchronization (Code -> Spec)
 When a programmer writes new C++ methods, device drivers, or register maps first, SpecTrace extracts their contracts, docstrings, and signatures, pushing formal requirement blocks back into `SPECIFICATION.md`:
 ```bash
-# Preview spec additions:
-python3 tools/spectrace.py --to-spec --dry-run
+# Preview spec additions (default without --apply):
+python3 tools/spectrace.py --to-spec
 
 # Commit spec additions:
 python3 tools/spectrace.py --to-spec --apply

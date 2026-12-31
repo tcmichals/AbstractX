@@ -666,12 +666,30 @@ def test_broken_links_and_lost_documents():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         make_repo(root)
-        (root / "README.md").write_text("[index](docs/FIX_SPECIFICATION.md#top) [web](https://example.com) [x](docs/gone.md)\n")
+        (root / "README.md").write_text("[index](docs/FIX_SPECIFICATION.md) [web](https://example.com) [x](docs/gone.md)\n")
         (root / "docs" / "lost.md").write_text("[other pc](file:///home/a/b.md)\n```\n[in code](nope.md)\n```\n")
         run(["git", "add", "-A"], root)
         broken, lost = sm.check_links(root)
         assert broken == ["README.md: docs/gone.md", "docs/lost.md: file:///home/a/b.md"], broken
         assert "docs/lost.md" in lost and "docs/FIX_SPECIFICATION.md" not in lost, lost
+
+
+def test_broken_anchor_and_dangling_skill_symlink():
+    # @verifies [SPEC-AUDIT-11] docs/SPECTRACE.md
+    # @verifies [SPEC-AUDIT-22] docs/SPECTRACE.md
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_repo(root)
+        (root / "README.md").write_text("# Top Heading\n\n[ok](#top-heading)\n[bad](#no-such-heading)\n<a href=\"#also-bad\">x</a>\n")
+        run(["git", "add", "README.md"], root)
+        broken, lost = sm.check_links(root)
+        assert "README.md: #no-such-heading" in broken, broken
+        assert "README.md: #also-bad" in broken, broken
+        assert "README.md: #top-heading" not in broken, broken
+
+        (root / ".agents" / "skills" / "ghost").symlink_to("does-not-exist")
+        probs = sm.check_skills(root)
+        assert any("ghost: broken symlink" in p for p in probs), probs
 
 
 if __name__ == "__main__":
@@ -696,6 +714,7 @@ if __name__ == "__main__":
     test_planned_paths_are_not_drift()
     test_untagged_target_files_and_duplicate_ids()
     test_broken_links_and_lost_documents()
+    test_broken_anchor_and_dangling_skill_symlink()
     test_repo_is_honest()
     print("[PASS] spectrace_matrix")
 

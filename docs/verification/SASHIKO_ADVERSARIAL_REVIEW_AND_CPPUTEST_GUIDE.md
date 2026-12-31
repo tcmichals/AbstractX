@@ -94,7 +94,7 @@ Modeled after the Linux kernel RemoteProc audit protocol, every pull request or 
 ### Stage 4: Hardware Endianness, Alignment & Wire Framing
 - **Objective:** Ensure end-to-end data integrity across MCU, FPGA, and Linux interconnects.
 - **Invariants Checked:**
-  - ASP wire protocol is strictly Big-Endian. Multi-byte header fields must use explicit `etl::endian` conversions or byte-swaps.
+  - ASP wire protocol is strictly Little-Endian (`[SPEC-TLP-01]`). Multi-byte header fields must use explicit little-endian encoding (sensor/stream bytes keep the sensor's own order).
   - Struct Packing: All wire-format structs (TLP headers, CTF payloads) must use `[[gnu::packed]]` and fixed-width types (`uint8_t`, `uint16_t`, `uint32_t`, `uint64_t`). No architecture-dependent `int` or `long`.
   - Arithmetic Overflow: All ring buffer head/tail pointer arithmetic and slice lengths must be guarded against wraparound.
 

@@ -8,11 +8,11 @@
             "servertype": "openocd",
             "cwd": "${workspaceFolder}",
             "executable": "${workspaceFolder}/build_pico2w_debug/apps/gps_imu_app/gps_imu_app.elf",
-            "serverpath": "/home/tcmichals/.tools/oss-cad-suite/bin/openocd",
-            "armToolchainPath": "/home/tcmichals/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin",
-            "gdbPath": "/home/tcmichals/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb",
+            "serverpath": "${env:HOME}/.tools/oss-cad-suite/bin/openocd",
+            "armToolchainPath": "${env:HOME}/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin",
+            "gdbPath": "${env:HOME}/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb",
             "searchDir": [
-                "/home/tcmichals/.tools/oss-cad-suite/share/openocd/scripts"
+                "${env:HOME}/.tools/oss-cad-suite/share/openocd/scripts"
             ],
             "configFiles": [
                 "interface/cmsis-dap.cfg",
@@ -32,11 +32,11 @@
             "servertype": "openocd",
             "cwd": "${workspaceFolder}",
             "executable": "${workspaceFolder}/build_pico2w/apps/gps_imu_app/gps_imu_app.elf",
-            "serverpath": "/home/tcmichals/.tools/oss-cad-suite/bin/openocd",
-            "armToolchainPath": "/home/tcmichals/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin",
-            "gdbPath": "/home/tcmichals/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb",
+            "serverpath": "${env:HOME}/.tools/oss-cad-suite/bin/openocd",
+            "armToolchainPath": "${env:HOME}/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin",
+            "gdbPath": "${env:HOME}/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb",
             "searchDir": [
-                "/home/tcmichals/.tools/oss-cad-suite/share/openocd/scripts"
+                "${env:HOME}/.tools/oss-cad-suite/share/openocd/scripts"
             ],
             "configFiles": [
                 "interface/cmsis-dap.cfg",
@@ -60,7 +60,7 @@
             "environment": [],
             "externalConsole": false,
             "MIMode": "gdb",
-            "miDebuggerPath": "/home/tcmichals/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb",
+            "miDebuggerPath": "${env:HOME}/.tools/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb",
             "miDebuggerServerAddress": "localhost:3333",
             "setupCommands": [
                 {

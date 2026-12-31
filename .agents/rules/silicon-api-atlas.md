@@ -8,17 +8,19 @@ This rule provides an instant, authoritative reference for the AbstractX C++20 c
 
 | API Primitive | Signature / Usage | Role & Behavioral Contract |
 | :--- | :--- | :--- |
-| `abstractx::init(config)` | `void init(const Config &)` | Initializes platform clocks, pinmux, and dispatcher. Called once at boot. |
-| `abstractx::step()` | `void step() noexcept` | Paces the event loop: drains `Dispatcher::process()`, steps reactors, flushes trace. Sole caller of `.resume()`. |
+| `abstractx::init(config)` | `bool init(const Config& config = {}) noexcept` | Initializes platform clocks, pinmux, and dispatcher. Called once at boot. |
+| `abstractx::step()` | `uint64_t step() noexcept` | Paces the event loop: drains `Dispatcher::process()`, steps reactors, flushes trace; returns next deadline (`kNow`, us, or `kNever`). Sole caller of `.resume()`. |
 | `abstractx::step_async()` | `co_await abstractx::step_async()` | Cooperatively yields execution back to the event loop. |
-| `abstractx::spawn(coro)` | `void spawn(coro::Task<void> task)` | Spawns a cooperative coroutine task into the active execution pool. |
+| `abstractx::spawn(coro)` | `bool spawn(coro::Task<void> task) noexcept`<br/>`bool spawn(coro::Task<void> task, const char* name) noexcept` | Spawns a cooperative coroutine task into the active execution pool; returns `false` when full. |
 | `AsyncQueue<T, N>` | `co_await q.pop()`, `q.try_pop(out)`<br/>`co_await q.push(val)`, `q.try_push(val)` | Zero-heap lock-free cooperative SPSC channel. Embedded static buffer. |
 | `DomainDispatcher` | `DomainDispatcher::isr_post_resume(h)` | Lock-free ISR-safe handoff queue (< 100 ns). Pushes handle from interrupt to main loop. |
 | `ITraceTransport` | `acquire(max_bytes)`, `commit(buf, used)` | Zero-copy barectf binary CTF trace packet emission over platform egress. |
 
 ---
 
-## 2. Allwinner T527 / A527 XuanTie E906 (and A733 E902) Co-Processor
+## 2. Allwinner T527 / A527 XuanTie E906 Co-Processor
+
+*(For Allwinner A733 / Cubie A7Z XuanTie E902: RV32EC, no A-ext, no FPU, 128 KB SRAM — see `targets/allwinner_e902/SPECIFICATION.md`.)*
 
 * **Core**: XuanTie E906 (RV32IMAFCX, single-precision FPU, up to 200 MHz, M & U modes, no MMU).
 * **Interrupt Controller**: T-Head CLIC at **`0xE0800000`** (per-irq ctrl at `+0x1000 + 4*irq`). Line 7 = Timer, Line 17 = MSGBOX.
@@ -66,7 +68,7 @@ Drivers take these from `targets/allwinner_e906/include/hal/ports.hpp` ([SPEC-HA
 
 ## 4. Espressif ESP32-P4
 
-* **Architecture**: Dual RISC-V RV32IMAFDC @ 400 MHz + Single-Precision FPU + GDMA + AI extensions.
+* **Architecture**: Dual RISC-V RV32IMAFC @ 400 MHz + Single-Precision FPU + GDMA + AI extensions.
 * **Core Allocation**:
   * **Core 1**: Real-time C++20 coroutines and flight control loop.
   * **Core 0**: General DMA (GDMA), crypto hardware accelerator, and Wi-Fi 6 / Bluetooth 5 companion.

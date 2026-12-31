@@ -20,7 +20,10 @@ def main():
         description="Log a mistake and lesson learned to engineering_log.md and update specifications."
     )
     parser.add_argument("--title", type=str, help="Short title describing the mistake / bug")
-    parser.add_argument("--target", type=str, default="General", help="Affected target or subsystem (e.g. targets/allwinner_e907)")
+    parser.add_argument("--target", type=str, default="General", help="Affected target or subsystem (e.g. targets/allwinner_e906)")
+    parser.add_argument("--category", type=str, default="product-bug",
+                        choices=["product-bug", "tool-bug", "false-alarm", "process-gap", "hardware-fact"],
+                        help="Lesson category required by AGENTS.md section 0.4")
     parser.add_argument("--symptoms", type=str, default="", help="What failed, glitched, or broke?")
     parser.add_argument("--cause", type=str, default="", help="Root cause explanation")
     parser.add_argument("--lesson", type=str, default="", help="Lesson learned / invariant missed")
@@ -44,6 +47,8 @@ def main():
 
     entry = f"""
 ## [{today_str}] - Mistake & Lesson: {title}
+
+* **Category**: `{args.category}`
 
 ### 1. Mistake / Bug Observed
 * **Target / Subsystem**: `{args.target}`
