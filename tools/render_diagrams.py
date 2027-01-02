@@ -342,17 +342,17 @@ def svg_path(src: Path) -> Path:
     return src.with_name(src.name[: -len(".diagram.yaml")] + ".svg")
 
 
-def render_file(src: Path) -> str:
+def render_file(src: Path, root: Path = ROOT) -> str:
     spec = yaml.safe_load(src.read_text())
     if not isinstance(spec, dict):
         raise DiagramError(f"{src}: not a mapping")
-    return render(spec, str(src.relative_to(ROOT) if src.is_relative_to(ROOT) else src))
+    return render(spec, str(src.relative_to(root) if src.is_relative_to(root) else src))
 
 
-def tracked(pattern: str) -> list[Path]:
+def tracked(pattern: str, root: Path = ROOT) -> list[Path]:
     out = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", pattern],
-                         cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    return [ROOT / p for p in out.split() if not p.startswith("third_party/")]
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    return [root / p for p in out.split() if not p.startswith("third_party/")]
 
 
 FENCE = re.compile(r"^(\s*)(```|~~~)(.*)$")
@@ -384,30 +384,31 @@ def ascii_fences(md: Path) -> list[tuple[int, str]]:
     return found
 
 
-def load_baseline() -> set[str]:
-    if not BASELINE.exists():
+def load_baseline(root: Path = ROOT) -> set[str]:
+    baseline_path = root / "tools" / "ascii_diagram_baseline.txt"
+    if not baseline_path.exists():
         return set()
-    return {l.split("#")[0].strip() for l in BASELINE.read_text().splitlines()
+    return {l.split("#")[0].strip() for l in baseline_path.read_text().splitlines()
             if l.split("#")[0].strip()}
 
 
-def check() -> int:
+def check(root: Path = ROOT) -> int:
     bad = 0
-    for src in tracked("*.diagram.yaml"):
-        rel = src.relative_to(ROOT)
+    for src in tracked("*.diagram.yaml", root):
+        rel = src.relative_to(root)
         try:
-            want = render_file(src)
+            want = render_file(src, root)
         except DiagramError as e:
             print(f"ERROR {e}")
             bad += 1
             continue
         out = svg_path(src)
         if not out.exists() or out.read_text() != want:
-            print(f"STALE {out.relative_to(ROOT)} (run: python3 tools/render_diagrams.py {rel})")
+            print(f"STALE {out.relative_to(root)} (run: python3 tools/render_diagrams.py --root . {rel})")
             bad += 1
-    baseline, seen = load_baseline(), set()
-    for md in tracked("*.md"):
-        rel = md.relative_to(ROOT)
+    baseline, seen = load_baseline(root), set()
+    for md in tracked("*.md", root):
+        rel = md.relative_to(root)
         for line, sha in ascii_fences(md):
             key = f"{rel}:{sha}"
             seen.add(key)
@@ -416,7 +417,7 @@ def check() -> int:
                       f"*.diagram.yaml SVG or mark it '<!-- ascii-ok: <reason> -->'")
                 bad += 1
     for key in sorted(baseline - seen):
-        print(f"BASELINE {key} no longer present: delete it from {BASELINE.relative_to(ROOT)}")
+        print(f"BASELINE {key} no longer present: delete it from tools/ascii_diagram_baseline.txt")
         bad += 1
     print("render_diagrams --check:", "FAIL" if bad else "OK", f"({bad} problem(s))")
     return 1 if bad else 0
@@ -425,15 +426,17 @@ def check() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("files", nargs="*", type=Path)
+    ap.add_argument("--root", type=Path, default=ROOT, help="repository root to scan (default: AbstractX)")
     ap.add_argument("--check", action="store_true", help="fail on stale SVGs or ASCII box art")
     args = ap.parse_args()
+    root = args.root.resolve()
     if args.check:
-        return check()
-    srcs = [p.resolve() for p in args.files] or tracked("*.diagram.yaml")
+        return check(root)
+    srcs = [p.resolve() for p in args.files] or tracked("*.diagram.yaml", root)
     rc = 0
     for src in srcs:
         try:
-            svg_path(src).write_text(render_file(src))
+            svg_path(src).write_text(render_file(src, root))
             print(f"wrote {svg_path(src)}")
         except DiagramError as e:
             print(f"ERROR {e}", file=sys.stderr)
